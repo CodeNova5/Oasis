@@ -531,6 +531,31 @@ QJsonObject WebUiBridge::dispatch(const QJsonObject &request, ServiceHost *servi
         return okReply(id, appStatus(services));
     if (method == QStringLiteral("datasaver.status"))
         return okReply(id, dataSaverStatus(services));
+    if (method == QStringLiteral("datasaver.mode.set")) {
+        // The page may pick one of the two contract modes, nothing else: no
+        // numeric modes, no policy objects, no raw enforcement instructions.
+        const QJsonObject modeParams = paramsValue.toObject();
+        const QString requested = modeParams.value(QStringLiteral("mode"))
+                                      .toString()
+                                      .trimmed();
+        DataSaverMode::Mode mode = DataSaverMode::Mode::Off;
+        if (!DataSaverMode::fromToken(requested, &mode)) {
+            return errorReply(id, QStringLiteral("invalid_params"),
+                              QStringLiteral("\"%1\" is not a Data Saver mode; use \"off\" "
+                                             "or \"enforce\".")
+                                  .arg(requested.left(40)));
+        }
+
+        if (!services || !services->network()) {
+            return errorReply(id, QStringLiteral("services_unavailable"),
+                              QStringLiteral("The Data Saver services are not running."));
+        }
+
+        // Persistence, control withdrawal, and the audit record are the
+        // existing NetworkWidget path; repeating the current mode is a no-op.
+        services->setDataSaverMode(mode);
+        return okReply(id, dataSaverStatus(services));
+    }
     if (method == QStringLiteral("overview.status"))
         return okReply(id, overviewStatus(services));
     if (method == QStringLiteral("overview.icon")) {

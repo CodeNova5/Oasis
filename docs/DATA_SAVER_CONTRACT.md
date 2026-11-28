@@ -453,7 +453,17 @@ Rules:
   `mode.token`.
 - `enforcing` remains `mode.token == "enforce"` and is `false` for any unknown value.
 
-Command methods are out of scope here and are defined by DS-014.
+The one command method shipped so far is the mode change (DS-014):
+
+- `datasaver.mode.set` takes `{ "mode": "off" | "enforce" }` and nothing else. Any other token,
+  a numeric value, or a policy-shaped object is rejected with `invalid_params` before native state
+  changes. Unavailable services answer `services_unavailable`.
+- On success it returns the refreshed `datasaver.status` document, so the page adopts the same shape
+  it polls. Repeating the current mode is a no-op. Persistence, automatic-control withdrawal when
+  leaving Enforce, and the `PolicyChange` audit record are the existing `NetworkWidget` path.
+
+Session/pinned overrides, restore, and rule operations remain defined by DS-014 and are not exposed
+yet.
 
 ## 8. Cache contract (consumed by DS-007)
 

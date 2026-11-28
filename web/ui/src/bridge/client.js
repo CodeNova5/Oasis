@@ -115,6 +115,15 @@ export function getDataSaverStatus() {
 }
 
 /**
+ * Requests one of the two contract modes. The native side rejects anything
+ * that is not `"off"` or `"enforce"`, persists the change, withdraws automatic
+ * controls when leaving Enforce, and answers with the refreshed status.
+ */
+export function setDataSaverMode(mode) {
+  return request('datasaver.mode.set', { mode });
+}
+
+/**
  * Applies one action of a delivered Data Saver notice. `action` is the token the
  * notice carried (allow_once, always_allow, inspect); Always Allow additionally
  * needs `confirmed: true`, which is the user's explicit confirmation.

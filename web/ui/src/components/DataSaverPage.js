@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { html } from 'htm/preact';
-import { getDataSaverStatus, isAvailable } from '../bridge/client.js';
+import { getDataSaverStatus, isAvailable, setDataSaverMode } from '../bridge/client.js';
 
 // Shown only when the page runs outside the desktop app (a plain browser or
 // the design preview), the same way Overview falls back to generated traffic.
@@ -89,7 +89,26 @@ function SaverStat({ label, value, detail, icon, tint }) {
   `;
 }
 
-function ModeHero({ status, preview }) {
+function ModeSwitch({ mode, busy, disabled, onChange }) {
+  return html`
+    <div class="saver-mode-switch" role="group" aria-label="Data Saver mode">
+      ${['off', 'enforce'].map((token) => html`
+        <button
+          type="button"
+          key=${token}
+          class=${`saver-mode-option${mode === token ? ' is-selected' : ''}`}
+          aria-pressed=${mode === token}
+          disabled=${disabled || busy}
+          onClick=${() => onChange(token)}
+        >
+          ${token === 'off' ? 'Off' : 'Enforce'}
+        </button>
+      `)}
+    </div>
+  `;
+}
+
+function ModeHero({ status, preview, busy, onChange }) {
   const enforcing = status.enforcing;
 
   return html`
@@ -105,14 +124,18 @@ function ModeHero({ status, preview }) {
       </div>
 
       <div class="saver-mode-state">
-        <span class=${`saver-mode-pill${enforcing ? ' is-enforcing' : ''}`}>
-          <span class="saver-mode-dot"></span>
-          ${enforcing ? 'Enforce' : 'Off'}
-        </span>
+        <${ModeSwitch}
+          mode=${enforcing ? 'enforce' : 'off'}
+          busy=${busy}
+          disabled=${preview}
+          onChange=${onChange}
+        />
         <span class="saver-mode-caption">
-          ${enforcing
-            ? 'Automatic throttling is available'
-            : 'Automatic throttling is withdrawn'}
+          ${busy
+            ? 'Applying the change…'
+            : enforcing
+              ? 'Automatic throttling is available'
+              : 'Automatic throttling is withdrawn'}
         </span>
         ${preview ? html`<span class="saver-preview-tag">Preview data</span>` : null}
       </div>
@@ -202,6 +225,11 @@ export function DataSaverPage() {
   const preview = !isAvailable();
   const [status, setStatus] = useState(() => normalizeStatus(preview ? PREVIEW_STATUS : {}));
   const [error, setError] = useState('');
+  const [commandError, setCommandError] = useState('');
+  const [busy, setBusy] = useState(false);
+  // A poll that started before a mode change must not overwrite the newer
+  // snapshot with the pre-change one when it lands afterwards.
+  const commandSeq = useRef(0);
 
   useEffect(() => {
     if (preview) return undefined;
@@ -214,9 +242,10 @@ export function DataSaverPage() {
     const poll = async () => {
       if (inFlight) return;
       inFlight = true;
+      const seq = commandSeq.current;
       try {
         const payload = await getDataSaverStatus();
-        if (!cancelled) {
+        if (!cancelled && seq === commandSeq.current) {
           setStatus(normalizeStatus(payload));
           setError('');
         }
@@ -237,10 +266,36 @@ export function DataSaverPage() {
     };
   }, [preview]);
 
+  const changeMode = async (next) => {
+    if (preview || busy || next === status.mode) return;
+
+    setBusy(true);
+    setCommandError('');
+    try {
+      const payload = await setDataSaverMode(next);
+      commandSeq.current += 1;
+      setStatus(normalizeStatus(payload));
+      setError('');
+    } catch (modeError) {
+      commandSeq.current += 1;
+      setCommandError(modeError.message || 'The Data Saver mode could not be changed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return html`
     <div class="saver-view">
-      <${ModeHero} status=${status} preview=${preview} />
+      <${ModeHero}
+        status=${status}
+        preview=${preview}
+        busy=${busy}
+        onChange=${changeMode}
+      />
 
+      ${commandError
+        ? html`<p class="saver-error" role="alert">${commandError}</p>`
+        : null}
       ${error ? html`<p class="saver-error" role="alert">${error}</p>` : null}
 
       <section class="saver-stat-grid" aria-label="Data Saver summary">
