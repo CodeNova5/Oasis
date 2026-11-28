@@ -109,6 +109,13 @@ NotificationDecision ServiceHost::post(const AppNotification &notification)
     return decision;
 }
 
+void ServiceHost::requestNoticeInspection(const QString &notificationKey)
+{
+    if (notificationKey.trimmed().isEmpty())
+        return;
+    emit noticeInspectionRequested(notificationKey);
+}
+
 QString ServiceHost::activeAdapterDescription() const
 {
     return m_network ? m_network->activeAdapterDescription() : QString();

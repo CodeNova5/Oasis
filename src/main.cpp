@@ -207,9 +207,10 @@ int main(int argc, char *argv[])
         if (!network)
             return;
 
-        // Inspect renders the retained evidence in the page, so the tray action
-        // only brings the window forward.
+        // Inspect opens the application detail view in the page; the request
+        // travels as a bridge event so the page can fetch the evidence itself.
         if (token == DataSaverNotifications::inspectActionToken()) {
+            services.requestNoticeInspection(noticeKey);
             bringWindowForward();
             return;
         }

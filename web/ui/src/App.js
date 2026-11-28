@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { html } from 'htm/preact';
 import { Sidebar } from './components/Sidebar.js';
+import { ApplicationDetail } from './components/ApplicationDetail.js';
+import { DataSaverPage } from './components/DataSaverPage.js';
 import { NoticeStack } from './components/NoticeCard.js';
 import { SummaryCard } from './components/SummaryCard.js';
 import { TrafficChart } from './components/TrafficChart.js';
@@ -12,7 +14,7 @@ import {
   createEmptyTelemetry,
   createInitialTelemetry,
 } from './state/overviewStore.js';
-import { isAvailable, onEvent, request } from './bridge/client.js';
+import { isAvailable, onEvent, performNoticeAction, request } from './bridge/client.js';
 import { formatBytes } from './utils/formatters.js';
 
 export function App() {
@@ -30,7 +32,51 @@ export function App() {
   // distinct decisions rather than a feed.
   const [notices, setNotices] = useState([]);
   const [noticeStatus, setNoticeStatus] = useState('');
+  const [noticeError, setNoticeError] = useState('');
+  // The application detail the Inspect action opens. Null means the shell shows
+  // the selected section; the window itself keeps hosting the same page.
+  const [applicationView, setApplicationView] = useState(null);
+  // The single page hosts both shell destinations; the sidebar switches between
+  // them without a navigation layer of its own.
+  const [section, setSection] = useState('overview');
   const requestedIcons = useRef(new Set());
+
+  useEffect(() => {
+    document.title = applicationView
+      ? 'Application | Oasis'
+      : section === 'datasaver'
+        ? 'Data Saver | Oasis'
+        : 'Overview | Oasis';
+  }, [applicationView, section]);
+
+  const dismissNotice = (key) => {
+    setNotices((previous) => previous.filter((notice) => notice.key !== key));
+  };
+
+  const resolveNotice = (key, action, result) => {
+    dismissNotice(key);
+    const fallback = action === 'allow_once'
+      ? 'Allowed once. The control is paused for this flow for one hour.'
+      : 'Always allowed. A pinned rule now covers this application.';
+    setNoticeStatus(result?.message || fallback);
+  };
+
+  // Inspect is a read: the native side returns the retained decision and the
+  // application metadata the detail view renders. It applies nothing.
+  const openNoticeApplication = useCallback(async (key) => {
+    if (!key) return;
+    setNoticeError('');
+    try {
+      const result = await performNoticeAction(key, 'inspect');
+      setApplicationView({
+        key,
+        notice: result?.notice ?? null,
+        application: result?.application ?? null,
+      });
+    } catch (error) {
+      setNoticeError(error.message || 'The application detail could not be loaded.');
+    }
+  }, []);
 
   useEffect(() => {
     if (!nativeAvailable) return undefined;
@@ -45,6 +91,12 @@ export function App() {
         return;
       }
 
+      // The tray's Inspect action asks the page to open the same detail view.
+      if (event === 'datasaver.notice.inspect') {
+        openNoticeApplication(payload.key);
+        return;
+      }
+
       if (event !== 'datasaver.notice') return;
       setNoticeStatus('');
       setNotices((previous) => {
@@ -54,19 +106,7 @@ export function App() {
         return next.slice(0, 3);
       });
     });
-  }, [nativeAvailable]);
-
-  const dismissNotice = (key) => {
-    setNotices((previous) => previous.filter((notice) => notice.key !== key));
-  };
-
-  const resolveNotice = (key, action, result) => {
-    dismissNotice(key);
-    const fallback = action === 'allow_once'
-      ? 'Allowed once. The control is paused for this flow for one hour.'
-      : 'Always allowed. A pinned rule now covers this application.';
-    setNoticeStatus(result?.message || fallback);
-  };
+  }, [nativeAvailable, openNoticeApplication]);
 
   useEffect(() => {
     if (paused) return undefined;
@@ -138,62 +178,92 @@ export function App() {
 
   return html`
     <div class="app-shell">
-      <${Sidebar} paused=${paused} onTogglePause=${() => setPaused((value) => !value)} />
+      <${Sidebar}
+        paused=${paused}
+        onTogglePause=${() => setPaused((value) => !value)}
+        section=${section}
+        onNavigate=${(next) => {
+          setApplicationView(null);
+          setSection(next);
+        }}
+      />
 
       <main class="workspace">
-        <header class="workspace-header">
-          <h1 class="workspace-title">Overview</h1>
-          <span
-            class=${`status-pill${paused ? ' is-paused' : ''}${!bridgeOk ? ' is-preview' : ''}`}
-            role="status"
-            title=${bridgeOk ? 'Reading live data from the native service' : 'The native overview service is unavailable; showing preview data'}
-          >
-            <span class="status-dot"></span>
-            ${paused ? 'Monitoring Paused' : bridgeOk ? 'Monitoring Active' : 'Preview Data'}
-          </span>
-        </header>
+        ${applicationView
+          ? html`
+              <${ApplicationDetail}
+                view=${applicationView}
+                backLabel=${section === 'datasaver' ? 'Back to Data Saver' : 'Back to Overview'}
+                onBack=${() => setApplicationView(null)}
+              />
+            `
+          : html`
+              <header class="workspace-header">
+                <h1 class="workspace-title">
+                  ${section === 'datasaver' ? 'Data Saver' : 'Overview'}
+                </h1>
+                <span
+                  class=${`status-pill${paused ? ' is-paused' : ''}${!bridgeOk ? ' is-preview' : ''}`}
+                  role="status"
+                  title=${bridgeOk ? 'Reading live data from the native service' : 'The native overview service is unavailable; showing preview data'}
+                >
+                  <span class="status-dot"></span>
+                  ${paused ? 'Monitoring Paused' : bridgeOk ? 'Monitoring Active' : 'Preview Data'}
+                </span>
+              </header>
 
-        <${NoticeStack}
-          notices=${notices}
-          onDismiss=${dismissNotice}
-          onResolved=${resolveNotice}
-        />
-        ${noticeStatus ? html`<p class="notice-status" role="status">${noticeStatus}</p>` : null}
+              <${NoticeStack}
+                notices=${notices}
+                onDismiss=${dismissNotice}
+                onResolved=${resolveNotice}
+                onInspect=${openNoticeApplication}
+              />
+              ${noticeStatus
+                ? html`<p class="notice-status" role="status">${noticeStatus}</p>`
+                : null}
+              ${noticeError
+                ? html`<p class="notice-error" role="alert">${noticeError}</p>`
+                : null}
 
-        <section class="summary-grid" aria-label="Session totals">
-          <${SummaryCard}
-            label="Total Data Usage"
-            icon="gauge"
-            tint="#a594f9"
-            value=${total.value}
-            unit=${total.unit}
-            caption="Session Total"
-          />
-          <${SummaryCard}
-            label="Download"
-            icon="down"
-            tint="#7371fc"
-            value=${download.value}
-            unit=${download.unit}
-            caption="Total Received"
-          />
-          <${SummaryCard}
-            label="Upload"
-            icon="up"
-            tint="#5ce1e6"
-            value=${upload.value}
-            unit=${upload.unit}
-            caption="Total Sent"
-          />
-        </section>
+              ${section === 'datasaver'
+                ? html`<${DataSaverPage} />`
+                : html`
+                    <section class="summary-grid" aria-label="Session totals">
+                      <${SummaryCard}
+                        label="Total Data Usage"
+                        icon="gauge"
+                        tint="#a594f9"
+                        value=${total.value}
+                        unit=${total.unit}
+                        caption="Session Total"
+                      />
+                      <${SummaryCard}
+                        label="Download"
+                        icon="down"
+                        tint="#7371fc"
+                        value=${download.value}
+                        unit=${download.unit}
+                        caption="Total Received"
+                      />
+                      <${SummaryCard}
+                        label="Upload"
+                        icon="up"
+                        tint="#5ce1e6"
+                        value=${upload.value}
+                        unit=${upload.unit}
+                        caption="Total Sent"
+                      />
+                    </section>
 
-        <${TrafficChart} history=${telemetry.history} />
+                    <${TrafficChart} history=${telemetry.history} />
 
-        <${ProcessTable}
-          processes=${telemetry.processes}
-          processCount=${telemetry.processCount}
-          icons=${icons}
-        />
+                    <${ProcessTable}
+                      processes=${telemetry.processes}
+                      processCount=${telemetry.processCount}
+                      icons=${icons}
+                    />
+                  `}
+            `}
       </main>
     </div>
   `;

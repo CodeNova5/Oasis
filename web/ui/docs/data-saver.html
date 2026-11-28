@@ -3,43 +3,43 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Oasis — Data Saver Automation</title>
+  <title>Oasis NetGuard — Data Saver</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
-      /* Flat, consistent midnight palette (no heavy drop shadows) */
-      --bg-canvas: #131426;
-      --bg-surface: #17192E;
-      --bg-surface-hover: #1D203B;
-      --bg-elevated: #202340;
-      --border-hairline: rgba(255, 255, 255, 0.07);
-      --border-strong: rgba(255, 255, 255, 0.14);
+      --bg-canvas: #121424;
+      --bg-rail: #0f1120;
+      --bg-surface: #181b30;
+      --bg-surface-hover: #1f233d;
+      --bg-elevated: #232744;
+      --border-hairline: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
 
-      /* Accents */
-      --accent-primary: #7371FC;
+      --accent-primary: #7371fc;
       --accent-primary-soft: rgba(115, 113, 252, 0.14);
-      --accent-secondary: #A594F9;
-      --accent-success: #34D399;
+      --accent-secondary: #b4abff;
+      --accent-success: #34d399;
       --accent-success-soft: rgba(52, 211, 153, 0.13);
-      --accent-warning: #FBBF24;
+      --accent-warning: #fbbf24;
       --accent-warning-soft: rgba(251, 191, 36, 0.13);
-      --accent-danger: #F87171;
+      --accent-danger: #f87171;
       --accent-danger-soft: rgba(248, 113, 113, 0.13);
 
-      /* Text */
-      --text-primary: #FFFFFF;
-      --text-secondary: #9498B8;
-      --text-muted: #5E6282;
+      --text-primary: #ffffff;
+      --text-secondary: #989cbd;
+      --text-muted: #646888;
 
-      /* Geometry & Spacing */
-      --rail-width: 72px;
-      --radius-card: 16px;
-      --radius-sm: 10px;
+      --rail-width: 232px;
+      --radius-card: 12px;
+      --radius-control: 8px;
       --radius-pill: 9999px;
-      --gap-grid: 20px;
-      --pad-card: 20px;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-4: 16px;
+      --space-5: 20px;
+      --space-6: 24px;
     }
 
     * {
@@ -49,7 +49,7 @@
     }
 
     body {
-      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
       background-color: var(--bg-canvas);
       color: var(--text-primary);
       height: 100vh;
@@ -62,48 +62,57 @@
       font-variant-numeric: tabular-nums;
     }
 
-    /* ================= LEFT RAIL (Matches Overview Style) ================= */
+    /* Left Navigation Rail */
     .sidebar {
       width: var(--rail-width);
       height: 100vh;
-      background-color: var(--bg-canvas);
+      background-color: var(--bg-rail);
       border-right: 1px solid var(--border-hairline);
       display: flex;
       flex-direction: column;
-      align-items: center;
-      justify-content: space-between;
-      padding: 24px 0;
+      padding: var(--space-6) var(--space-3);
+      gap: var(--space-6);
       flex-shrink: 0;
     }
 
     .brand-logo {
-      width: 36px;
-      height: 36px;
+      height: 40px;
       display: flex;
       align-items: center;
-      justify-content: center;
+      gap: 10px;
+      padding: 0 10px;
       color: var(--accent-primary);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+    }
+
+    .brand-name {
+      color: var(--text-primary);
     }
 
     .nav-group {
       display: flex;
       flex-direction: column;
-      align-items: center;
-      gap: 22px;
+      gap: 6px;
     }
 
     .nav-btn {
-      width: 40px;
-      height: 40px;
-      border-radius: var(--radius-pill);
+      width: 100%;
+      min-height: 40px;
+      padding: 0 var(--space-3);
+      border-radius: var(--radius-control);
       border: none;
       background: transparent;
-      color: var(--text-muted);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
       display: flex;
       align-items: center;
-      justify-content: center;
+      gap: 10px;
       cursor: pointer;
-      transition: all 0.18s ease;
+      transition: background-color 0.16s ease, color 0.16s ease;
     }
 
     .nav-btn:hover {
@@ -112,65 +121,97 @@
     }
 
     .nav-btn.active {
-      background-color: var(--accent-primary);
-      color: #FFFFFF;
+      background-color: var(--accent-primary-soft);
+      color: var(--accent-secondary);
+      box-shadow: inset 2px 0 0 var(--accent-primary);
     }
 
-    /* ================= MAIN WORKSPACE ================= */
+    .nav-btn-status {
+      margin-top: auto;
+    }
+
+    /* Main Workspace */
     .workspace {
       flex: 1;
       height: 100vh;
       overflow-y: auto;
-      padding: 28px 32px;
+      padding: var(--space-6) clamp(20px, 3vw, 44px);
+      max-width: 1760px;
+      margin: 0 auto;
       display: flex;
       flex-direction: column;
-      gap: 22px;
+      gap: var(--space-5);
     }
 
-    /* Custom subtle scrollbar */
     .workspace::-webkit-scrollbar,
-    .scroll-area::-webkit-scrollbar {
+    .scroll-area::-webkit-scrollbar,
+    #auditList::-webkit-scrollbar {
       width: 6px;
       height: 6px;
     }
+
     .workspace::-webkit-scrollbar-thumb,
-    .scroll-area::-webkit-scrollbar-thumb {
-      background: rgba(255, 255, 255, 0.1);
-      border-radius: 99px;
+    .scroll-area::-webkit-scrollbar-thumb,
+    #auditList::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: var(--radius-pill);
     }
 
-    /* ================= HEADER BAR ================= */
+    /* Header */
     .topbar {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       justify-content: space-between;
       flex-wrap: wrap;
-      gap: 16px;
+      gap: var(--space-4);
+      padding-bottom: var(--space-4);
+      border-bottom: 1px solid var(--border-hairline);
     }
 
     .title-area {
       display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: var(--space-2);
+    }
+
+    .title-row {
+      display: flex;
       align-items: center;
-      gap: 14px;
+      flex-wrap: wrap;
+      gap: 10px;
     }
 
     .page-title {
-      font-size: 24px;
+      font-size: 26px;
       font-weight: 700;
       letter-spacing: -0.02em;
+    }
+
+    .sample-tag {
+      display: inline-flex;
+      padding: 3px 8px;
+      border: 1px solid var(--border-hairline);
+      border-radius: 6px;
+      color: var(--text-secondary);
+      background: var(--bg-surface);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
     }
 
     .status-pill {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      padding: 6px 12px;
+      padding: 5px 12px;
       border-radius: var(--radius-pill);
       font-size: 12px;
       font-weight: 600;
       background: var(--accent-primary-soft);
       color: var(--accent-secondary);
-      border: 1px solid rgba(115, 113, 252, 0.25);
+      border: 1px solid rgba(115, 113, 252, 0.28);
     }
 
     .status-pill.is-off {
@@ -193,17 +234,17 @@
     .topbar-controls {
       display: flex;
       align-items: center;
-      gap: 12px;
+      flex-wrap: wrap;
+      gap: 10px;
     }
 
-    /* Two-mode Switcher: Off | Enforce */
     .mode-switch {
       display: inline-flex;
       background: var(--bg-surface);
       border: 1px solid var(--border-hairline);
       border-radius: var(--radius-pill);
-      padding: 4px;
-      gap: 4px;
+      padding: 3px;
+      gap: 3px;
     }
 
     .mode-btn {
@@ -213,15 +254,15 @@
       font-family: inherit;
       font-size: 13px;
       font-weight: 600;
-      padding: 6px 16px;
+      padding: 6px 14px;
       border-radius: var(--radius-pill);
       cursor: pointer;
-      transition: all 0.16s ease;
+      transition: background-color 0.16s ease, color 0.16s ease;
     }
 
     .mode-btn.active {
       background: var(--accent-primary);
-      color: #FFFFFF;
+      color: var(--text-primary);
     }
 
     .mode-btn.active.mode-off {
@@ -239,10 +280,10 @@
       font-family: inherit;
       font-size: 13px;
       font-weight: 500;
-      padding: 8px 14px;
-      border-radius: var(--radius-sm);
+      padding: 8px 13px;
+      border-radius: var(--radius-control);
       cursor: pointer;
-      transition: background 0.16s ease, border-color 0.16s ease;
+      transition: background-color 0.16s ease, border-color 0.16s ease;
     }
 
     .btn-outline:hover {
@@ -252,43 +293,51 @@
 
     .btn-danger-ghost {
       color: var(--accent-danger);
-      border-color: rgba(248, 113, 113, 0.22);
+      border-color: rgba(248, 113, 113, 0.25);
     }
 
     .btn-danger-ghost:hover {
       background: var(--accent-danger-soft);
-      border-color: rgba(248, 113, 113, 0.4);
+      border-color: rgba(248, 113, 113, 0.45);
     }
 
-    /* ================= KPI STRIP ================= */
+    /* KPI Strip */
     .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: var(--gap-grid);
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: var(--space-4);
     }
 
     .flat-card {
       background: var(--bg-surface);
       border: 1px solid var(--border-hairline);
       border-radius: var(--radius-card);
-      padding: var(--pad-card);
+      padding: var(--space-4);
+      min-width: 0;
+    }
+
+    .kpi-grid .flat-card {
+      min-height: 112px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
     }
 
     .kpi-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 8px;
       color: var(--text-secondary);
       font-size: 13px;
       font-weight: 500;
-      margin-bottom: 12px;
     }
 
     .kpi-value {
       font-size: 26px;
       font-weight: 700;
       letter-spacing: -0.02em;
-      margin-bottom: 6px;
+      margin: 6px 0 4px;
     }
 
     .kpi-sub {
@@ -296,20 +345,25 @@
       color: var(--text-secondary);
     }
 
-    /* ================= SPLIT WORKSPACE ================= */
-    .split-grid {
-      display: grid;
-      grid-template-columns: 1fr 370px;
-      gap: var(--gap-grid);
-      align-items: start;
+    .kpi-tag-success {
+      color: var(--accent-success);
+      font-size: 12px;
+      font-weight: 600;
     }
 
+    .kpi-tag-warning {
+      color: var(--accent-warning);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    /* Decisions Table */
     .panel-header {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 16px;
+      gap: var(--space-3);
+      margin-bottom: var(--space-4);
     }
 
     .panel-title {
@@ -321,11 +375,39 @@
       font-size: 12px;
       color: var(--text-secondary);
       margin-top: 2px;
+      line-height: 1.45;
+    }
+
+    .table-tools {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .search-input {
+      width: 220px;
+      background: var(--bg-rail);
+      color: var(--text-primary);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-control);
+      padding: 8px 12px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      outline: none;
+      transition: border-color 0.16s ease;
+    }
+
+    .search-input:focus {
+      border-color: var(--accent-primary);
     }
 
     .filter-pills {
       display: flex;
       gap: 6px;
+      flex-wrap: wrap;
     }
 
     .pill-tab {
@@ -338,6 +420,7 @@
       padding: 5px 11px;
       border-radius: var(--radius-pill);
       cursor: pointer;
+      transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
     }
 
     .pill-tab.active {
@@ -346,7 +429,6 @@
       color: var(--text-primary);
     }
 
-    /* ================= DECISIONS TABLE ================= */
     .table-wrap {
       overflow-x: auto;
     }
@@ -367,7 +449,7 @@
     }
 
     td {
-      padding: 14px 12px;
+      padding: 13px 12px;
       border-bottom: 1px solid var(--border-hairline);
       font-size: 13px;
       vertical-align: middle;
@@ -375,7 +457,7 @@
 
     tbody tr {
       cursor: pointer;
-      transition: background 0.14s ease;
+      transition: background-color 0.14s ease;
     }
 
     tbody tr:hover {
@@ -395,13 +477,13 @@
     .proc-icon {
       width: 30px;
       height: 30px;
-      border-radius: 8px;
+      border-radius: var(--radius-control);
       background: var(--bg-elevated);
       border: 1px solid var(--border-hairline);
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 12px;
+      font-size: 11px;
       font-weight: 700;
       color: var(--accent-secondary);
       flex-shrink: 0;
@@ -418,6 +500,22 @@
       color: var(--text-secondary);
       display: block;
       margin-top: 2px;
+    }
+
+    .flow-metric-main {
+      font-weight: 600;
+    }
+
+    .flow-metric-sub {
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .decision-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      align-items: flex-start;
     }
 
     .badge {
@@ -484,10 +582,10 @@
       font-size: 11px;
       font-weight: 600;
       padding: 5px 9px;
-      border-radius: 7px;
+      border-radius: 6px;
       cursor: pointer;
       white-space: nowrap;
-      transition: all 0.14s ease;
+      transition: border-color 0.14s ease, color 0.14s ease;
     }
 
     .btn-mini:hover {
@@ -495,11 +593,158 @@
       color: var(--accent-secondary);
     }
 
-    /* ================= RIGHT INSPECTOR PANEL ================= */
+    /* Secondary Utilities Strip */
+    .workspace-tools {
+      display: grid;
+      grid-template-columns: minmax(220px, 0.75fr) 2fr;
+      align-items: center;
+      gap: var(--space-4);
+      padding-top: var(--space-4);
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    .tool-actions {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--space-3);
+    }
+
+    .tool-card {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      text-align: left;
+      padding: var(--space-3) var(--space-4);
+      min-height: 72px;
+      border-radius: var(--radius-card);
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      cursor: pointer;
+      font-family: inherit;
+      transition: background-color 0.16s ease, border-color 0.16s ease;
+    }
+
+    .tool-card:hover {
+      background: var(--bg-surface-hover);
+      border-color: rgba(115, 113, 252, 0.45);
+    }
+
+    .tool-card strong,
+    .tool-card small {
+      display: block;
+    }
+
+    .tool-card strong {
+      font-size: 12px;
+    }
+
+    .tool-card small {
+      margin-top: 3px;
+      color: var(--text-secondary);
+      font-size: 11px;
+      line-height: 1.35;
+    }
+
+    .tool-icon {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      flex-shrink: 0;
+      border-radius: var(--radius-control);
+      background: var(--accent-primary-soft);
+      color: var(--accent-secondary);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .tool-arrow {
+      margin-left: auto;
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+
+    /* Dialogs */
+    .app-dialog {
+      width: min(760px, calc(100vw - 32px));
+      max-width: none;
+      max-height: min(86vh, 900px);
+      margin: auto;
+      padding: 0;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-card);
+      color: var(--text-primary);
+      background: var(--bg-surface);
+      overflow: auto;
+    }
+
+    .app-dialog::backdrop {
+      background: rgba(6, 8, 20, 0.78);
+    }
+
+    .dialog-shell {
+      padding: var(--space-6);
+    }
+
+    .dialog-heading {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--space-4);
+      padding-bottom: var(--space-4);
+      margin-bottom: var(--space-4);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .eyebrow {
+      display: block;
+      color: var(--accent-secondary);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+
+    .icon-close {
+      width: 32px;
+      height: 32px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-control);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      font-size: 18px;
+      cursor: pointer;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+
+    .icon-close:hover {
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+    }
+
+    .flow-dialog {
+      width: min(680px, calc(100vw - 32px));
+    }
+
+    .compact-dialog {
+      width: min(560px, calc(100vw - 32px));
+    }
+
+    .audit-dialog {
+      width: min(820px, calc(100vw - 32px));
+    }
+
+    .confirm-dialog {
+      width: min(440px, calc(100vw - 32px));
+    }
+
     .inspector-card {
       display: flex;
       flex-direction: column;
-      gap: 18px;
+      gap: var(--space-4);
     }
 
     .inspector-tabs {
@@ -507,7 +752,7 @@
       grid-template-columns: 1fr 1fr;
       background: var(--bg-canvas);
       border: 1px solid var(--border-hairline);
-      border-radius: 10px;
+      border-radius: var(--radius-control);
       padding: 3px;
     }
 
@@ -519,7 +764,7 @@
       font-size: 12px;
       font-weight: 600;
       padding: 7px;
-      border-radius: 7px;
+      border-radius: 6px;
       cursor: pointer;
     }
 
@@ -528,11 +773,17 @@
       color: var(--text-primary);
     }
 
+    .tab-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
     .reason-box {
       background: var(--bg-canvas);
       border: 1px solid var(--border-hairline);
-      border-radius: 12px;
-      padding: 14px;
+      border-radius: var(--radius-control);
+      padding: var(--space-3);
     }
 
     .reason-label {
@@ -542,6 +793,10 @@
       color: var(--text-muted);
       font-weight: 700;
       margin-bottom: 6px;
+    }
+
+    .reason-label-spaced {
+      margin-bottom: 8px;
     }
 
     .reason-text {
@@ -556,10 +811,15 @@
       gap: 10px;
     }
 
+    .meta-list-spaced {
+      margin-top: 10px;
+    }
+
     .meta-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 12px;
       font-size: 12px;
       padding-bottom: 8px;
       border-bottom: 1px solid var(--border-hairline);
@@ -572,6 +832,17 @@
     .meta-row span:last-child {
       font-weight: 600;
       color: var(--text-primary);
+      text-align: right;
+    }
+
+    .rule-item-title {
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .rule-item-sub {
+      font-size: 11px;
+      color: var(--text-secondary);
     }
 
     .steps-list {
@@ -606,12 +877,12 @@
     .btn-primary {
       background: var(--accent-primary);
       border: none;
-      color: #FFFFFF;
+      color: var(--text-primary);
       font-family: inherit;
       font-size: 12px;
       font-weight: 600;
       padding: 10px 12px;
-      border-radius: 9px;
+      border-radius: var(--radius-control);
       cursor: pointer;
     }
 
@@ -623,15 +894,20 @@
       font-size: 12px;
       font-weight: 600;
       padding: 10px 12px;
-      border-radius: 9px;
+      border-radius: var(--radius-control);
       cursor: pointer;
     }
 
+    .btn-full {
+      width: 100%;
+      justify-content: center;
+    }
+
     .payload-preview {
-      background: #0F1020;
+      background: var(--bg-rail);
       border: 1px solid var(--border-hairline);
-      border-radius: 10px;
-      padding: 12px;
+      border-radius: var(--radius-control);
+      padding: var(--space-3);
       font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
       font-size: 11px;
       line-height: 1.5;
@@ -644,20 +920,17 @@
       display: block;
     }
 
-    /* ================= BOTTOM SECTION: AI & AUDIT ================= */
-    .bottom-grid {
-      display: grid;
-      grid-template-columns: 360px 1fr;
-      gap: var(--gap-grid);
+    .ai-settings-card {
+      background: var(--bg-canvas);
+      padding: var(--space-4);
     }
 
-    .toggle-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 12px 0;
-      border-bottom: 1px solid var(--border-hairline);
+    .ai-card-header {
+      margin-bottom: 8px;
+    }
+
+    .ai-key-source {
+      color: var(--accent-success);
     }
 
     .switch {
@@ -668,7 +941,7 @@
       border-radius: var(--radius-pill);
       border: 1px solid var(--border-hairline);
       cursor: pointer;
-      transition: background 0.18s ease;
+      transition: background-color 0.18s ease;
       flex-shrink: 0;
     }
 
@@ -680,7 +953,7 @@
       width: 18px;
       height: 18px;
       border-radius: 50%;
-      background: #FFFFFF;
+      background: var(--text-primary);
       transition: transform 0.18s ease;
     }
 
@@ -692,12 +965,43 @@
       transform: translateX(18px);
     }
 
-    .audit-item {
+    .privacy-note {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-top: var(--space-3);
+      padding: 12px 14px;
+      border: 1px solid rgba(52, 211, 153, 0.22);
+      border-radius: var(--radius-control);
+      background: var(--accent-success-soft);
+      font-size: 12px;
+      color: var(--text-secondary);
+      line-height: 1.5;
+    }
+
+    .privacy-note strong {
+      color: var(--accent-success);
+    }
+
+    .audit-modal-meta {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding: 10px 0;
+      margin-bottom: 10px;
+    }
+
+    #auditList {
+      max-height: 55vh;
+      overflow: auto;
+      padding-right: 4px;
+    }
+
+    .audit-item {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--space-3);
+      padding: 12px 4px;
       border-bottom: 1px solid var(--border-hairline);
       font-size: 12px;
     }
@@ -706,7 +1010,57 @@
       border-bottom: none;
     }
 
-    /* Enforcement outcome chips — kept separate from the requested action */
+    .audit-item > div:first-child {
+      min-width: 0;
+    }
+
+    .audit-summary {
+      color: var(--text-secondary);
+    }
+
+    .audit-tags {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 6px;
+      flex-shrink: 0;
+      max-width: 42%;
+    }
+
+    .audit-reason {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 4px;
+      line-height: 1.4;
+    }
+
+    .confirm-mark {
+      display: grid;
+      place-items: center;
+      width: 36px;
+      height: 36px;
+      margin-bottom: var(--space-4);
+      border-radius: var(--radius-control);
+      background: var(--accent-warning-soft);
+      color: var(--accent-warning);
+      font-size: 18px;
+      font-weight: 700;
+    }
+
+    .confirm-message {
+      margin-top: 10px;
+      line-height: 1.6;
+      font-size: 13px;
+    }
+
+    .confirm-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: var(--space-6);
+    }
+
     .badge-enforce-applied {
       background: var(--accent-success-soft);
       color: var(--accent-success);
@@ -732,13 +1086,10 @@
     }
 
     .banner {
-      display: flex;
-      align-items: center;
-      gap: 10px;
       background: var(--accent-warning-soft);
       border: 1px solid rgba(251, 191, 36, 0.35);
       color: var(--accent-warning);
-      border-radius: 10px;
+      border-radius: var(--radius-control);
       padding: 10px 14px;
       font-size: 12px;
       line-height: 1.45;
@@ -747,24 +1098,7 @@
     .empty-cell {
       color: var(--text-secondary);
       text-align: center;
-      padding: 26px 12px;
-    }
-
-    .audit-tags {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      flex-wrap: wrap;
-      gap: 6px;
-      flex-shrink: 0;
-      max-width: 45%;
-    }
-
-    .audit-reason {
-      font-size: 11px;
-      color: var(--text-muted);
-      margin-top: 4px;
-      line-height: 1.4;
+      padding: 24px 12px;
     }
 
     .btn-mini:disabled,
@@ -775,201 +1109,218 @@
       cursor: not-allowed;
     }
 
+    button:focus-visible,
+    input:focus-visible,
+    tr:focus-visible {
+      outline: 2px solid var(--accent-secondary);
+      outline-offset: 2px;
+    }
+
     @media (max-width: 1180px) {
       .kpi-grid {
-        grid-template-columns: repeat(2, 1fr);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
       }
-      .split-grid,
-      .bottom-grid {
+      .workspace-tools {
         grid-template-columns: 1fr;
       }
     }
 
-    /* ================= MODERN COMPONENT LAYER ================= */
-    .table-toolbar { display:flex; align-items:center; gap:12px; flex-wrap:wrap; justify-content:flex-end; }
-    .search-field {
-      display:flex; align-items:center; gap:8px; min-width:230px;
-      padding:8px 10px; background:var(--bg-canvas);
-      border:1px solid var(--border-hairline); border-radius:9px;
-      color:var(--text-muted); transition:border-color .18s, box-shadow .18s;
-    }
-    .search-field:focus-within { border-color:var(--accent-primary); box-shadow:0 0 0 3px var(--accent-primary-soft); }
-    .search-field input { min-width:0; width:100%; background:transparent; border:0; outline:0; color:var(--text-primary); font:500 12px inherit; font-family:inherit; }
-    .search-field input::placeholder { color:var(--text-muted); }
-    .search-field kbd { flex-shrink:0; padding:2px 5px; border:1px solid var(--border-strong); border-radius:5px; color:var(--text-muted); font:10px inherit; font-family:inherit; }
-    .dialog-backdrop {
-      position:fixed; inset:0; z-index:1000; display:grid; place-items:center;
-      padding:24px; background:rgba(5,6,17,.72); backdrop-filter:blur(8px);
-      animation:fadeIn .16s ease;
-    }
-    .dialog-backdrop[hidden] { display:none; }
-    .dialog-card {
-      position:relative; width:min(100%,460px); padding:28px;
-      background:var(--bg-elevated); border:1px solid var(--border-strong);
-      border-radius:18px; box-shadow:0 24px 80px rgba(0,0,0,.42);
-      animation:dialogIn .2s ease;
-    }
-    .dialog-icon { width:44px;height:44px;display:grid;place-items:center;border-radius:13px;background:var(--accent-warning-soft);color:var(--accent-warning);margin-bottom:20px; }
-    .dialog-eyebrow { color:var(--text-muted);font-size:10px;font-weight:700;letter-spacing:.12em;margin-bottom:8px; }
-    .dialog-card h2 { font-size:20px;letter-spacing:-.03em;margin-bottom:9px; }
-    .dialog-card>p:not(.dialog-eyebrow) { color:var(--text-secondary);font-size:13px;line-height:1.65; }
-    .dialog-close { position:absolute;right:18px;top:16px;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--text-secondary);font-size:22px;cursor:pointer; }
-    .dialog-close:hover { background:var(--bg-surface-hover);color:var(--text-primary); }
-    .dialog-summary { display:flex;flex-direction:column;gap:5px;margin-top:18px;padding:14px;background:var(--bg-canvas);border:1px solid var(--border-hairline);border-radius:11px;font-size:12px; }
-    .dialog-summary strong { color:var(--text-primary); }
-    .dialog-summary span,.dialog-summary small { color:var(--text-secondary);line-height:1.5; }
-    .dialog-actions { display:flex;justify-content:flex-end;gap:9px;margin-top:24px; }
-    .dialog-actions button { min-height:38px;padding:0 15px; }
-    .btn-danger { background:var(--accent-danger)!important;color:#fff!important; }
-    .btn-danger:hover { filter:brightness(1.08); }
-    .toast-region { position:fixed;right:24px;bottom:24px;z-index:1100;display:flex;flex-direction:column;gap:9px;pointer-events:none; }
-    .toast { display:flex;align-items:center;gap:11px;max-width:min(420px,calc(100vw - 32px));padding:12px 14px;background:var(--bg-elevated);border:1px solid var(--border-strong);border-radius:12px;box-shadow:0 12px 34px rgba(0,0,0,.3);font-size:12px;color:var(--text-primary);opacity:0;transform:translateY(10px);transition:opacity .2s,transform .2s;pointer-events:auto; }
-    .toast.visible { opacity:1;transform:translateY(0); }
-    .toast-mark { width:22px;height:22px;display:grid;place-items:center;flex-shrink:0;border-radius:50%;background:var(--accent-primary-soft);color:var(--accent-secondary);font-weight:700; }
-    .toast-success .toast-mark { background:var(--accent-success-soft);color:var(--accent-success); }
-    .toast-error .toast-mark { background:var(--accent-danger-soft);color:var(--accent-danger); }
-    .toast button { margin-left:auto;border:0;background:transparent;color:var(--text-muted);font-size:18px;cursor:pointer; }
-    body.dialog-open { overflow:hidden; }
-    .pill-tab,.btn-outline,.btn-primary,.btn-secondary,.btn-mini,.nav-btn { outline-offset:3px; }
-    button:focus-visible,input:focus-visible { outline:2px solid var(--accent-secondary);outline-offset:2px; }
-    tbody tr.selected-row td:first-child { box-shadow:inset 3px 0 var(--accent-primary); }
-    .flat-card { transition:border-color .18s ease; }
-    .flat-card:hover { border-color:rgba(255,255,255,.11); }
-    .panel-header { align-items:flex-start; }
-    .pill-tab { transition:background .16s,border-color .16s,color .16s; }
-    .pill-tab:hover:not(.active) { background:var(--bg-surface-hover);color:var(--text-primary); }
-    .btn-mini:focus-visible,.btn-outline:focus-visible,.btn-primary:focus-visible,.btn-secondary:focus-visible { outline:2px solid var(--accent-secondary);outline-offset:2px; }
-    @keyframes fadeIn { from{opacity:0}to{opacity:1} }
-    @keyframes dialogIn { from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)} }
-    @media(max-width:900px) {
-      body { height:auto;min-height:100vh;overflow:auto; }
-      .sidebar { position:sticky;top:0;height:100vh; }
-      .workspace { min-height:100vh;height:auto;overflow:visible;padding:22px 20px; }
-      .table-toolbar { width:100%;justify-content:flex-start; }
-      .search-field { flex:1; }
-      .filter-pills { flex-wrap:wrap; }
-    }
-    @media(max-width:600px) {
-      .workspace { padding:18px 14px;gap:16px; }
-      .topbar,.title-area { align-items:flex-start;flex-direction:column; }
-      .topbar-controls { width:100%;flex-wrap:wrap; }
-      .kpi-grid { grid-template-columns:1fr 1fr;gap:10px; }
-      .flat-card { padding:15px; }
-      .kpi-value { font-size:21px; }
-      .panel-header { flex-direction:column; }
-      .table-toolbar { align-items:stretch; }
-      .search-field { min-width:100%; }
-      .dialog-card { padding:23px 20px; }
-      .toast-region { left:12px;right:12px;bottom:12px; }
-      .toast { max-width:none; }
+    @media (max-width: 850px) {
+      body {
+        height: auto;
+        min-height: 100vh;
+        overflow: auto;
+        flex-direction: column;
+      }
+      .sidebar {
+        width: 100%;
+        height: auto;
+        padding: 10px var(--space-3);
+        flex-direction: row;
+        align-items: center;
+        gap: var(--space-3);
+      }
+      .brand-name {
+        display: none;
+      }
+      .nav-group {
+        flex-direction: row;
+        flex: 1;
+        justify-content: flex-end;
+      }
+      .nav-btn {
+        width: 38px;
+        min-height: 38px;
+        justify-content: center;
+        padding: 0;
+      }
+      .nav-label {
+        display: none;
+      }
+      .nav-btn-status {
+        width: 38px;
+        margin-top: 0;
+      }
+      .workspace {
+        height: auto;
+        overflow: visible;
+        padding: 20px var(--space-4);
+      }
+      .topbar-controls {
+        width: 100%;
+      }
+      .tool-actions {
+        grid-template-columns: 1fr;
+      }
+      .panel-header {
+        flex-direction: column;
+      }
+      .table-tools {
+        justify-content: flex-start;
+        width: 100%;
+      }
+      .search-input {
+        width: 100%;
+      }
     }
 
+    @media (max-width: 520px) {
+      .kpi-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      .flat-card {
+        padding: var(--space-3);
+      }
+      .kpi-value {
+        font-size: 22px;
+      }
+      .page-title {
+        font-size: 22px;
+      }
+      .mode-switch {
+        flex: 1;
+      }
+      .mode-btn {
+        flex: 1;
+      }
+      .app-dialog {
+        max-height: 92vh;
+      }
+      .dialog-shell {
+        padding: var(--space-4);
+      }
+    }
   </style>
 </head>
 <body>
 
-  <!-- LEFT RAIL NAVIGATION -->
+  <!-- Left Navigation Rail -->
   <aside class="sidebar">
     <div class="brand-logo" title="Oasis NetGuard">
-      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
         <line x1="4" y1="10" x2="4" y2="14"></line>
         <line x1="8" y1="6" x2="8" y2="18"></line>
         <line x1="12" y1="3" x2="12" y2="21"></line>
         <line x1="16" y1="7" x2="16" y2="17"></line>
         <line x1="20" y1="10" x2="20" y2="14"></line>
       </svg>
+      <span class="brand-name">OASIS / NETGUARD</span>
     </div>
 
-    <nav class="nav-group">
-      <!-- Overview -->
+    <nav class="nav-group" aria-label="Primary">
       <button class="nav-btn" title="Overview">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
           <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
           <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
           <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
           <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
         </svg>
+        <span class="nav-label">Overview</span>
       </button>
 
-      <!-- Data Saver (Active) -->
-      <button class="nav-btn active" title="Data Saver Automation">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+      <button class="nav-btn active" title="Data Saver Automation" aria-current="page">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
           <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
         </svg>
+        <span class="nav-label">Data Saver Automation</span>
       </button>
 
-      <!-- Activity / Traffic -->
       <button class="nav-btn" title="Live Traffic">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
           <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
         </svg>
+        <span class="nav-label">Live Traffic</span>
       </button>
 
-      <!-- Rules & Policies -->
       <button class="nav-btn" title="Firewall & Rules">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
           <circle cx="12" cy="12" r="3"></circle>
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
         </svg>
+        <span class="nav-label">Firewall &amp; Rules</span>
       </button>
     </nav>
 
-    <button class="nav-btn" title="Service Status">
-      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+    <button class="nav-btn nav-btn-status" title="Service Status">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
         <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
         <line x1="12" y1="2" x2="12" y2="12"></line>
       </svg>
+      <span class="nav-label">Service Status</span>
     </button>
   </aside>
 
-  <!-- MAIN WORKSPACE -->
+  <!-- Main Workspace -->
   <main class="workspace">
 
-    <!-- HEADER & MODE CONTROL -->
     <header class="topbar">
       <div class="title-area">
-        <h1 class="page-title">Data Saver</h1>
-        <span id="statusPill" class="status-pill">
+        <div class="title-row">
+          <h1 class="page-title">Data Saver</h1>
+          <span class="sample-tag">Sample data</span>
+        </div>
+        <div id="statusPill" class="status-pill">
           <span class="status-dot"></span>
           <span id="statusLabel">Enforce • Automatic controls active</span>
-        </span>
+        </div>
       </div>
 
       <div class="topbar-controls">
-        <!-- Strictly Two Modes per PRD: Off | Enforce -->
+        <button class="btn-outline" onclick="openDialog('auditDialog')">Audit log</button>
+        <button class="btn-outline" onclick="openDialog('aiDialog')">AI classifier</button>
+
         <div class="mode-switch" role="group" aria-label="Data Saver Mode">
           <button id="btnOff" class="mode-btn" onclick="setMode('off')">Off</button>
           <button id="btnEnforce" class="mode-btn active" onclick="setMode('enforce')">Enforce</button>
         </div>
 
-        <button id="restoreBtn" class="btn-outline btn-danger-ghost" onclick="emergencyRestore()" title="Withdraw automatic & AI policies while keeping pinned rules">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <button id="restoreBtn" class="btn-outline btn-danger-ghost" onclick="emergencyRestore()" title="Withdraw automatic and AI policies while keeping pinned rules">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
             <path d="M3 3v5h5"></path>
           </svg>
-          <span id="restoreLabel">Emergency Restore</span>
+          <span id="restoreLabel">Restore defaults</span>
         </button>
       </div>
     </header>
 
-    <!-- Any control that is not applied (or not withdrawn) is explained here -->
     <p id="enforcementBanner" class="banner" hidden></p>
 
-    <!-- 4 KPI METRIC CARDS -->
-    <section class="kpi-grid">
+    <section class="kpi-grid" aria-label="Summary metrics">
       <div class="flat-card">
         <div class="kpi-header">
-          <span>Data Saved (Session)</span>
-          <span style="color: var(--accent-success);">↓ Prevented</span>
+          <span>Data Saved</span>
+          <span class="kpi-tag-success">Prevented</span>
         </div>
         <div class="kpi-value tabular">418.4 MB</div>
-        <div class="kpi-sub">Session total</div>
+        <div class="kpi-sub">Current session</div>
       </div>
 
       <div class="flat-card">
         <div class="kpi-header">
           <span>Active Throttles</span>
-          <span style="color: var(--accent-warning);">50 KiB/s cap</span>
+          <span class="kpi-tag-warning">50 KiB/s cap</span>
         </div>
         <div class="kpi-value tabular" id="activeThrottleCount">—</div>
         <div class="kpi-sub" id="throttleSub">—</div>
@@ -994,1008 +1345,203 @@
       </div>
     </section>
 
-    <!-- PRIMARY SPLIT: DECISIONS TABLE + CONTEXTUAL INSPECTOR -->
-    <section class="split-grid">
-
-      <!-- LEFT: ACTIVE & RECENT POLICY DECISIONS -->
-      <div class="flat-card">
-        <div class="panel-header">
-          <div>
-            <h2 class="panel-title">Evaluated Flows &amp; Policy Decisions</h2>
-            <p class="panel-subtitle">Click any flow to inspect evidence, precedence tier, or override rules</p>
-          </div>
-          <div class="table-toolbar">
-            <label class="search-field" aria-label="Search evaluated flows">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
-              <input id="flowSearch" type="search" placeholder="Search processes or domains…" oninput="setFlowSearch(this.value)">
-              <kbd>⌘ K</kbd>
-            </label>
-            <div class="filter-pills">
+    <section class="flat-card" aria-label="Evaluated flows">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Evaluated Flows</h2>
+          <p class="panel-subtitle">Select a row to inspect signals, precedence tier, or overrides.</p>
+        </div>
+        <div class="table-tools">
+          <input id="flowSearch" class="search-input" type="search" placeholder="Filter app or domain" aria-label="Filter evaluated flows" oninput="searchFlows(this.value)">
+          <div class="filter-pills">
             <button class="pill-tab active" data-filter="all" onclick="filterTable('all', this)">All</button>
             <button class="pill-tab" data-filter="throttled" onclick="filterTable('throttled', this)">Throttled</button>
             <button class="pill-tab" data-filter="foreground" onclick="filterTable('foreground', this)">Foreground</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Process &amp; Domain</th>
-                <th>State</th>
-                <th>Milestone / Cap</th>
-                <th>Decision &amp; Tier</th>
-                <th>Quick Override</th>
-              </tr>
-            </thead>
-            <tbody id="decisionsBody">
-              <!-- Populated via JS -->
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- RIGHT: EVIDENCE & RULE INSPECTOR -->
-      <aside class="flat-card inspector-card">
-        <div class="inspector-tabs">
-          <button id="tabEvidence" class="insp-tab active" onclick="switchInspectorTab('evidence')">Flow Evidence</button>
-          <button id="tabRules" class="insp-tab" onclick="switchInspectorTab('rules')">Pinned &amp; Session</button>
-        </div>
-
-        <!-- TAB 1: SELECTED FLOW EVIDENCE -->
-        <div id="viewEvidence" style="display: flex; flex-direction: column; gap: 16px;">
-          <div class="reason-box">
-            <div class="reason-label" id="inspClass">CLASSIFICATION • APP_UPDATE (0.94)</div>
-            <p class="reason-text" id="inspReason">VS Code core update download detected crossing 10 MB milestone.</p>
-          </div>
-
-          <div class="meta-list">
-            <div class="meta-row">
-              <span>Executable &amp; PID</span>
-              <span class="tabular" id="inspExe">Code.exe (14820)</span>
-            </div>
-            <div class="meta-row">
-              <span>Attribution (SNI / DNS)</span>
-              <span id="inspSni">update.code.visualstudio.com</span>
-            </div>
-            <div class="meta-row">
-              <span>Foreground &amp; UX Profile</span>
-              <span id="inspState">foreground_active • deferrable</span>
-            </div>
-            <div class="meta-row">
-              <span>Precedence &amp; Cache TTL</span>
-              <span id="inspTier">Tier 3 Profile • 30d signature</span>
-            </div>
-            <div class="meta-row">
-              <span>Enforcement Channel</span>
-              <span id="inspChannel">WinDivert (50 KiB/s RX)</span>
-            </div>
-            <div class="meta-row">
-              <span>Enforcement Result</span>
-              <span id="inspEnforcement"><span class="badge badge-enforce-applied">Applied</span></span>
-            </div>
-          </div>
-
-          <p id="inspEnforceNote" class="panel-subtitle">WinDivert rate cap active on the receive direction.</p>
-
-          <div>
-            <div class="reason-label" style="margin-bottom: 8px;">Recommended Next Steps</div>
-            <ul class="steps-list" id="inspSteps">
-              <li>Set Update: Mode to manual or none in VS Code settings</li>
-              <li>Run updates when connected to an unmetered network</li>
-            </ul>
-          </div>
-
-          <div class="inspector-actions">
-            <button id="allowOnceBtn" class="btn-secondary" onclick="allowOnce(selectedId)">Allow Once (Session)</button>
-            <button id="alwaysAllowBtn" class="btn-primary" onclick="alwaysAllow(selectedId)">Always Allow (Pin)</button>
-          </div>
-
-          <button id="payloadBtn" class="btn-outline" style="width: 100%; justify-content: center;" onclick="togglePayloadPreview()" hidden>
-            Preview Bounded AI Payload
-          </button>
-          <p id="payloadHint" class="panel-subtitle">Optional AI classifier is off (default); no request leaves this machine.</p>
-
-          <pre id="payloadBox" class="payload-preview"></pre>
-        </div>
-
-        <!-- TAB 2: PINNED & SESSION OVERRIDES -->
-        <div id="viewRules" style="display: none; flex-direction: column; gap: 12px;">
-          <p class="panel-subtitle">Tier 1 pinned rules override AI and profile rules and survive Emergency Restore.</p>
-          <div class="reason-label" style="margin-top: 4px;">Pinned rules</div>
-          <div id="rulesList" class="meta-list"></div>
-
-          <div class="reason-label" style="margin-top: 4px;">Session overrides</div>
-          <div id="sessionsList" class="meta-list"></div>
-          <p class="panel-subtitle">Session overrides expire when the app exits and never become pinned rules.</p>
-        </div>
-      </aside>
-    </section>
-
-    <!-- BOTTOM: GROQ OPT-IN CONFIG + IMMUTABLE AUDIT LOG -->
-    <section class="bottom-grid">
-      <!-- GROQ CLOUD AI OPT-IN -->
-      <div class="flat-card">
-        <div class="panel-header" style="margin-bottom: 8px;">
-          <div>
-            <h2 class="panel-title">Optional AI Classifier</h2>
-            <p class="panel-subtitle">Advisory only • Local rules run first</p>
-          </div>
-          <div id="aiSwitch" class="switch" role="switch" tabindex="0" aria-checked="false" aria-label="Opt in to the optional AI classifier" onclick="toggleAiOptIn()" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleAiOptIn(); }" title="Toggle Cloud AI Opt-In"></div>
-        </div>
-
-        <div class="meta-list" style="margin-top: 10px;">
-          <div class="meta-row">
-            <span>Classifier State</span>
-            <span id="aiStateLabel">Off (default)</span>
-          </div>
-          <div class="meta-row">
-            <span>Provider Endpoint</span>
-            <span>api.groq.com (HTTPS)</span>
-          </div>
-          <div class="meta-row">
-            <span>API Key Source</span>
-            <span style="color: var(--accent-success);">ENV: GROQ_API_KEY</span>
-          </div>
-          <div class="meta-row">
-            <span>Privacy Guardrail</span>
-            <span>No paths, IPs, or payloads</span>
-          </div>
-          <div class="meta-row">
-            <span>Timeout Fallback</span>
-            <span>Safe local rule (15s cap)</span>
           </div>
         </div>
       </div>
 
-      <!-- IMMUTABLE METADATA AUDIT TRAIL -->
-      <div class="flat-card">
-        <div class="panel-header" style="margin-bottom: 8px;">
-          <div>
-            <h2 class="panel-title">Policy Audit Trail</h2>
-            <p class="panel-subtitle">Metadata-only immutable commit log</p>
-          </div>
-          <span class="tier-tag">Schema v1.0</span>
-        </div>
-
-        <div id="auditList"></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Process &amp; Domain</th>
+              <th>State</th>
+              <th>Milestone / Cap</th>
+              <th>Decision &amp; Tier</th>
+              <th>Override</th>
+            </tr>
+          </thead>
+          <tbody id="decisionsBody"></tbody>
+        </table>
       </div>
     </section>
 
-  </main>
-
-  <!-- Reusable application dialog -->
-  <div class="dialog-backdrop" id="appDialog" hidden aria-hidden="true">
-    <section class="dialog-card" role="dialog" aria-modal="true" aria-labelledby="dialogTitle" aria-describedby="dialogDescription">
-      <div class="dialog-icon" id="dialogIcon">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 9v4m0 4h.01"></path><path d="M10.3 3.9 2.5 17.4A2 2 0 0 0 4.2 20h15.6a2 2 0 0 0 1.7-2.6L13.7 3.9a2 2 0 0 0-3.4 0Z"></path></svg>
+    <section class="workspace-tools" aria-label="Policy tools">
+      <div>
+        <h2 class="panel-title">Policy tools</h2>
+        <p class="panel-subtitle">Open rules, classifier settings, or audit entries when needed.</p>
       </div>
-      <button class="dialog-close" type="button" aria-label="Close dialog" onclick="closeDialog()">×</button>
-      <p class="dialog-eyebrow" id="dialogEyebrow">CONFIRM ACTION</p>
-      <h2 id="dialogTitle">Are you sure?</h2>
-      <p id="dialogDescription">Review this action before continuing.</p>
-      <div class="dialog-summary" id="dialogSummary" hidden></div>
-      <div class="dialog-actions">
-        <button class="btn-secondary" type="button" onclick="closeDialog()">Cancel</button>
-        <button class="btn-primary" type="button" id="dialogConfirm">Confirm</button>
+      <div class="tool-actions">
+        <button class="tool-card" onclick="openDialog('aiDialog')">
+          <span class="tool-icon">AI</span>
+          <span><strong>AI classifier</strong><small>Optional cloud fallback and privacy scope</small></span>
+          <span class="tool-arrow" aria-hidden="true">↗</span>
+        </button>
+        <button class="tool-card" onclick="openDialog('auditDialog')">
+          <span class="tool-icon">LOG</span>
+          <span><strong>Audit log</strong><small>Decision history and enforcement status</small></span>
+          <span class="tool-arrow" aria-hidden="true">↗</span>
+        </button>
+        <button class="tool-card" onclick="switchInspectorTab('rules'); openDialog('flowDialog')">
+          <span class="tool-icon">PIN</span>
+          <span><strong>Pinned &amp; session rules</strong><small>Manage overrides and precedence</small></span>
+          <span class="tool-arrow" aria-hidden="true">↗</span>
+        </button>
       </div>
     </section>
-  </div>
-  <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
 
-  <script>
-    // ---------------------------------------------------------------------
-    // Prototype state.
-    // Every mutation records its precedence tier, decision origin and an
-    // explicit enforcement outcome, so the screen never reports a control as
-    // applied unless the (mock) enforcement channel confirmed it.
-    // ---------------------------------------------------------------------
+    <!-- Flow Inspector Dialog -->
+    <dialog id="flowDialog" class="app-dialog flow-dialog">
+      <div class="dialog-shell">
+        <div class="dialog-heading">
+          <div>
+            <span class="eyebrow">Decision inspector</span>
+            <h2 class="panel-title">Flow details</h2>
+            <p class="panel-subtitle">Classification evidence, precedence tier, and available overrides.</p>
+          </div>
+          <button class="icon-close" onclick="closeDialog('flowDialog')" aria-label="Close flow details">×</button>
+        </div>
 
-    const clone = (value) => JSON.parse(JSON.stringify(value));
-    const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({
-      '&': '&amp;',
-      '<': '&lt;',
-      '>': '&gt;',
-      '"': '&quot;',
-      "'": '&#39;'
-    }[ch]));
+        <div class="inspector-card">
+          <div class="inspector-tabs">
+            <button id="tabEvidence" class="insp-tab active" onclick="switchInspectorTab('evidence')">Flow evidence</button>
+            <button id="tabRules" class="insp-tab" onclick="switchInspectorTab('rules')">Pinned &amp; session</button>
+          </div>
 
-    const seedFlows = [
-      {
-        id: 'obs_9f82a1',
-        exe: 'Code.exe',
-        pid: 14820,
-        domain: 'update.code.visualstudio.com',
-        state: 'foreground_active',
-        stateLabel: 'Foreground',
-        milestone: '10 MB',
-        rate: '50 KiB/s',
-        action: 'throttle',
-        actionLabel: 'Throttle 50 KiB/s',
-        tier: 'Tier 3 • Profile',
-        tierNum: 3,
-        origin: 'automatic',
-        enforcement: 'Applied',
-        enforcementNote: 'WinDivert rate cap active on the receive direction.',
-        channelHealthy: true,
-        classification: 'APP_UPDATE (0.94)',
-        ux: 'foreground_active • deferrable',
-        channel: 'WinDivert (50 KiB/s RX)',
-        reason: 'VS Code core update download detected crossing the 10 MB milestone.',
-        steps: [
-          'Set Update: Mode to manual or none in VS Code settings',
-          'Run updates when connected to an unmetered network'
-        ],
-        payload: {
-          exe_name: 'Code.exe',
-          exe_version: '1.95.2',
-          domain_token: 'update.code.visualstudio.com',
-          foreground_state: 'foreground_active',
-          process_role: 'main',
-          receive_bucket: '10_25MB',
-          duration_bucket: 'burst_<10s',
-          ux_signals: { deferrable: true, blocking_to_user: false, latency_sensitive: false }
-        }
-      },
-      {
-        id: 'obs_4c11b8',
-        exe: 'svchost.exe',
-        pid: 890,
-        domain: 'dl.delivery.mp.microsoft.com',
-        state: 'background',
-        stateLabel: 'Background',
-        milestone: '25 MB',
-        rate: '50 KiB/s',
-        action: 'throttle',
-        actionLabel: 'Throttle 50 KiB/s',
-        tier: 'Tier 3 • Profile',
-        tierNum: 3,
-        origin: 'automatic',
-        enforcement: 'NotApplied',
-        enforcementNote: 'QoS class unavailable and the WinDivert handle could not be opened; no rate cap is active.',
-        channelHealthy: false,
-        classification: 'APP_UPDATE (0.98)',
-        ux: 'background • deferrable',
-        channel: 'QoS + WinDivert (50 KiB/s RX)',
-        reason: 'Background Windows Delivery Optimization transfer exceeded 25 MB, but the throttle could not be confirmed.',
-        steps: [
-          'Pause Windows Update downloads until unmetered Wi-Fi is available'
-        ],
-        payload: {
-          exe_name: 'svchost.exe',
-          exe_version: '10.0.19045',
-          domain_token: 'dl.delivery.mp.microsoft.com',
-          foreground_state: 'background',
-          process_role: 'service',
-          receive_bucket: '25_50MB',
-          duration_bucket: 'sustained_10_60s',
-          ux_signals: { deferrable: true, blocking_to_user: false, latency_sensitive: false }
-        }
-      },
-      {
-        id: 'obs_7a03d2',
-        exe: 'node.exe (npm)',
-        pid: 6140,
-        domain: 'registry.npmjs.org',
-        state: 'foreground_active',
-        stateLabel: 'Foreground',
-        milestone: '50 MB',
-        rate: '1.8 MB/s',
-        action: 'notify',
-        actionLabel: 'Notify & Allow',
-        tier: 'Tier 5 • Safe Fallback',
-        tierNum: 5,
-        origin: 'ai',
-        enforcement: 'Applied',
-        enforcementNote: 'Notification delivered; no rate change was applied.',
-        channelHealthy: true,
-        classification: 'PACKAGE_INSTALL (0.89)',
-        ux: 'foreground_active • blocking_to_user',
-        channel: 'Unthrottled (User Interactive)',
-        reason: 'Interactive package installation detected; protected from blind volume blocking.',
-        steps: [
-          'Use --prefer-offline flag when reinstalling cached packages'
-        ],
-        payload: {
-          exe_name: 'node.exe',
-          exe_version: '20.11.0',
-          domain_token: 'registry.npmjs.org',
-          foreground_state: 'foreground_active',
-          process_role: 'child',
-          receive_bucket: '50_100MB',
-          duration_bucket: 'sustained_10_60s',
-          ux_signals: { deferrable: false, blocking_to_user: true, latency_sensitive: false }
-        }
-      },
-      {
-        id: 'obs_1e99f0',
-        exe: 'chrome.exe',
-        pid: 1024,
-        domain: 'github.com',
-        state: 'foreground_active',
-        stateLabel: 'Foreground',
-        milestone: '10 MB',
-        rate: '3.4 MB/s',
-        action: 'allow',
-        actionLabel: 'Pinned Allow',
-        tier: 'Tier 1 • User Pinned',
-        tierNum: 1,
-        origin: 'pinned',
-        enforcement: 'Applied',
-        enforcementNote: 'Bypassed by the user-pinned Tier 1 rule; no automatic control is applied.',
-        channelHealthy: true,
-        classification: 'POLICY_ACTION (1.00)',
-        ux: 'foreground_active • interactive',
-        channel: 'Bypassed (Tier 1 Override)',
-        reason: 'Matched persistent user-pinned allow rule for chrome.exe + github.com.',
-        steps: [
-          'Manage or remove this pin in the Pinned & Session tab'
-        ],
-        payload: {
-          exe_name: 'chrome.exe',
-          exe_version: '130.0.0',
-          domain_token: 'github.com',
-          foreground_state: 'foreground_active',
-          process_role: 'main',
-          receive_bucket: '10_25MB',
-          duration_bucket: 'burst_<10s',
-          ux_signals: { deferrable: false, blocking_to_user: true, latency_sensitive: true }
-        }
-      }
-    ];
+          <div id="viewEvidence" class="tab-panel">
+            <div class="reason-box">
+              <div class="reason-label" id="inspClass">CLASSIFICATION • APP_UPDATE (0.94)</div>
+              <p class="reason-text" id="inspReason"></p>
+            </div>
 
-    const seedPinnedRules = [
-      { id: 'pin_chrome_github', exe: 'chrome.exe', domain: 'github.com' },
-      { id: 'pin_git_all', exe: 'git.exe', domain: '*' }
-    ];
-
-    let flows = clone(seedFlows);
-    let pinnedRules = clone(seedPinnedRules);
-    let sessionOverrides = [];
-    let auditEvents = [
-      {
-        time: '12:04:51',
-        target: 'svchost.exe (wuauserv)',
-        summary: 'Milestone 25 MB → Throttle 50 KiB/s',
-        tier: 'Tier 3',
-        origin: 'Automatic',
-        outcome: 'NotApplied',
-        reason: 'QoS class unavailable and the WinDivert handle could not be opened; no rate cap is active.'
-      },
-      {
-        time: '11:58:02',
-        target: 'Code.exe',
-        summary: 'update.code.visualstudio.com (10 MB) → Throttle 50 KiB/s',
-        tier: 'Tier 3',
-        origin: 'Automatic',
-        outcome: 'Applied',
-        reason: 'Cumulative receive volume crossed the 10 MB milestone; background profile selected.'
-      },
-      {
-        time: '11:52:30',
-        target: 'node.exe (npm)',
-        summary: 'registry.npmjs.org (50 MB) → Notify & Continue',
-        tier: 'Tier 5',
-        origin: 'AI advisory (validated locally)',
-        outcome: 'Applied',
-        reason: 'Foreground interactive package install; provider recommendation was capped to notify.'
-      }
-    ];
-    let selectedId = flows[0].id;
-    let currentFilter = 'all';
-    let flowSearch = '';
-    let dialogAction = null;
-    let toastTimer = null;
-    let dataSaverMode = 'enforce';
-    let aiEnabled = false;
-    let restorePending = false;
-    const pendingFlowIds = new Set();
-
-    const findFlow = (id) => flows.find((flow) => flow.id === id);
-    const outcomeLabel = (outcome) => (outcome === 'NotApplied' ? 'Not applied' : outcome);
-
-    function outcomeBadgeClass(outcome) {
-      if (outcome === 'Applied') return 'badge-enforce-applied';
-      if (outcome === 'NotApplied' || outcome === 'Failed') return 'badge-enforce-failed';
-      if (outcome === 'Pending') return 'badge-enforce-pending';
-      return 'badge-enforce-neutral';
-    }
-
-    function tierFromLabel(label) {
-      const match = String(label).match(/Tier\s+(\d+)/);
-      return match ? Number(match[1]) : 5;
-    }
-
-    // Reverts a flow to its seed decision, demoting a removed pin to the safe
-    // fallback tier instead of leaving a stale Tier 1 bypass behind.
-    function revertToAutomatic(flow) {
-      Object.assign(flow, clone(seedFlows.find((seed) => seed.id === flow.id)));
-      if (flow.tierNum === 1) {
-        flow.action = 'allow';
-        flow.actionLabel = 'Allow (Fallback)';
-        flow.tier = 'Tier 5 • Safe Fallback';
-        flow.tierNum = 5;
-        flow.origin = 'automatic';
-        flow.rate = 'Unthrottled';
-        flow.channel = 'No control active';
-        flow.enforcement = 'Applied';
-        flow.enforcementNote = 'Pinned rule removed; automatic evaluation resumes at the next milestone.';
-        flow.classification = 'UNCLASSIFIED';
-        flow.reason = 'Pinned rule removed; this flow is re-evaluated automatically.';
-        flow.steps = [
-          'No pinned rule applies to this flow anymore',
-          'Wait for the next volume milestone to re-evaluate'
-        ];
-      }
-    }
-
-    function logAudit(entry) {
-      const time = new Date().toLocaleTimeString([], { hour12: false });
-      auditEvents.unshift(Object.assign({ time }, entry));
-      renderAudit();
-    }
-
-    // ---------------------------------------------------------------------
-    // Rendering
-    // ---------------------------------------------------------------------
-
-    function renderTable() {
-      const tbody = document.getElementById('decisionsBody');
-
-      document.querySelectorAll('.pill-tab').forEach((btn) => {
-        const filter = btn.dataset.filter;
-        if (filter === 'all') btn.textContent = `All (${flows.length})`;
-        if (filter === 'throttled') btn.textContent = `Throttled (${flows.filter((flow) => flow.action === 'throttle').length})`;
-        if (filter === 'foreground') btn.textContent = `Foreground (${flows.filter((flow) => flow.state === 'foreground_active').length})`;
-      });
-
-      const filtered = flows.filter((flow) => {
-        const matchesFilter =
-          currentFilter === 'throttled' ? flow.action === 'throttle' :
-          currentFilter === 'foreground' ? flow.state === 'foreground_active' : true;
-        const query = flowSearch.trim().toLowerCase();
-        const matchesSearch = !query || [
-          flow.exe, flow.domain, flow.pid, flow.actionLabel, flow.tier, flow.stateLabel
-        ].some((value) => String(value).toLowerCase().includes(query));
-        return matchesFilter && matchesSearch;
-      });
-
-      if (!filtered.length) {
-        tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">No evaluated flows match this filter.</td></tr>';
-        return;
-      }
-
-      tbody.innerHTML = filtered.map((flow) => {
-        const actionClass =
-          flow.action === 'throttle' ? 'badge-throttle' :
-          flow.action === 'notify' ? 'badge-notify' :
-          flow.action === 'block' ? 'badge-block' : 'badge-allow';
-        const stateClass = flow.state === 'foreground_active' ? 'badge-fg' : 'badge-bg';
-        const busy = pendingFlowIds.has(flow.id);
-        const locked = flow.tierNum === 1 || busy;
-
-        return `
-          <tr class="${flow.id === selectedId ? 'selected-row' : ''}" onclick="selectFlow('${flow.id}')">
-            <td>
-              <div class="proc-cell">
-                <div class="proc-icon">${esc(flow.exe.slice(0, 2).toUpperCase())}</div>
-                <div>
-                  <span class="proc-name">${esc(flow.exe)}</span>
-                  <span class="proc-domain">${esc(flow.domain)}</span>
-                </div>
+            <div class="meta-list">
+              <div class="meta-row">
+                <span>Executable &amp; PID</span>
+                <span class="tabular" id="inspExe"></span>
               </div>
-            </td>
-            <td><span class="badge ${stateClass}">${esc(flow.stateLabel)}</span></td>
-            <td class="tabular">
-              <div style="font-weight: 600;">${esc(flow.milestone)}</div>
-              <div style="font-size: 11px; color: var(--text-secondary);">${esc(flow.rate)}</div>
-            </td>
-            <td>
-              <div style="display: flex; flex-direction: column; gap: 5px; align-items: flex-start;">
-                <span class="badge ${actionClass}">${esc(flow.actionLabel)}</span>
-                <span class="tier-tag">${esc(flow.tier)}</span>
-                <span class="badge ${outcomeBadgeClass(flow.enforcement)}">${outcomeLabel(flow.enforcement)}</span>
+              <div class="meta-row">
+                <span>Attribution (SNI / DNS)</span>
+                <span id="inspSni"></span>
               </div>
-            </td>
-            <td onclick="event.stopPropagation()">
-              <div class="row-actions">
-                <button class="btn-mini" ${locked ? 'disabled' : ''} onclick="allowOnce('${flow.id}')">${busy ? 'Pending…' : 'Allow Once'}</button>
-                <button class="btn-mini" ${locked ? 'disabled' : ''} onclick="alwaysAllow('${flow.id}')" title="Requires confirmation">Always</button>
+              <div class="meta-row">
+                <span>Foreground &amp; UX profile</span>
+                <span id="inspState"></span>
               </div>
-            </td>
-          </tr>
-        `;
-      }).join('');
-    }
+              <div class="meta-row">
+                <span>Precedence &amp; cache TTL</span>
+                <span id="inspTier"></span>
+              </div>
+              <div class="meta-row">
+                <span>Enforcement channel</span>
+                <span id="inspChannel"></span>
+              </div>
+              <div class="meta-row">
+                <span>Enforcement result</span>
+                <span id="inspEnforcement"></span>
+              </div>
+            </div>
 
-    function renderInspector() {
-      const flow = findFlow(selectedId);
-      if (!flow) return;
+            <p id="inspEnforceNote" class="panel-subtitle"></p>
 
-      document.getElementById('inspClass').textContent = `CLASSIFICATION • ${flow.classification}`;
-      document.getElementById('inspReason').textContent = flow.reason;
-      document.getElementById('inspExe').textContent = `${flow.exe} (${flow.pid})`;
-      document.getElementById('inspSni').textContent = flow.domain;
-      document.getElementById('inspState').textContent = flow.ux;
-      document.getElementById('inspTier').textContent = flow.tier;
-      document.getElementById('inspChannel').textContent = flow.channel;
-      document.getElementById('inspEnforcement').innerHTML =
-        `<span class="badge ${outcomeBadgeClass(flow.enforcement)}">${outcomeLabel(flow.enforcement)}</span>`;
-      document.getElementById('inspEnforceNote').textContent = flow.enforcementNote;
-
-      const steps = flow.steps.slice();
-      if (flow.enforcement === 'NotApplied' || flow.enforcement === 'Failed') {
-        steps.unshift('No restriction is active for this flow; the next volume milestone retries enforcement.');
-      }
-      document.getElementById('inspSteps').innerHTML = steps.map((step) => `<li>${esc(step)}</li>`).join('');
-
-      const busy = pendingFlowIds.has(flow.id) || restorePending;
-      const locked = flow.tierNum === 1 || busy;
-      const allowOnceBtn = document.getElementById('allowOnceBtn');
-      const alwaysAllowBtn = document.getElementById('alwaysAllowBtn');
-      allowOnceBtn.disabled = locked;
-      alwaysAllowBtn.disabled = locked;
-      allowOnceBtn.textContent = pendingFlowIds.has(flow.id) ? 'Applying…' : 'Allow Once (Session)';
-      allowOnceBtn.title = flow.tierNum === 1 ? 'Pinned rules cannot be downgraded to a session override' : '';
-
-      // The bounded payload preview only exists when the optional AI path is
-      // enabled, and pinned decisions never leave the machine.
-      const payloadEligible = aiEnabled && flow.tierNum !== 1;
-      const payloadBtn = document.getElementById('payloadBtn');
-      const payloadHint = document.getElementById('payloadHint');
-      payloadBtn.hidden = !payloadEligible;
-      payloadHint.hidden = payloadEligible;
-      payloadHint.textContent = aiEnabled
-        ? 'Pinned decisions are resolved locally; no classifier request is made for this flow.'
-        : 'Optional AI classifier is off (default); no request leaves this machine.';
-      if (!payloadEligible) document.getElementById('payloadBox').classList.remove('open');
-      document.getElementById('payloadBox').textContent = JSON.stringify(flow.payload, null, 2);
-    }
-
-    function renderRules() {
-      document.getElementById('rulesList').innerHTML = pinnedRules.length
-        ? pinnedRules.map((rule, idx) => `
-          <div class="meta-row">
             <div>
-              <div style="font-weight: 600; color: var(--text-primary);">${esc(rule.exe)}</div>
-              <div style="font-size: 11px; color: var(--text-secondary);">${esc(rule.domain)} • Tier 1 • survives restore</div>
+              <div class="reason-label reason-label-spaced">Next steps</div>
+              <ul class="steps-list" id="inspSteps"></ul>
             </div>
-            <button class="btn-mini" onclick="removePinnedRule(${idx})">Remove</button>
-          </div>
-        `).join('')
-        : '<p class="panel-subtitle">No pinned rules.</p>';
 
-      document.getElementById('sessionsList').innerHTML = sessionOverrides.length
-        ? sessionOverrides.map((override, idx) => `
-          <div class="meta-row">
-            <div>
-              <div style="font-weight: 600; color: var(--text-primary);">${esc(override.exe)}</div>
-              <div style="font-size: 11px; color: var(--text-secondary);">${esc(override.domain)} • Tier 2 • expires ${esc(override.expires)}</div>
+            <div class="inspector-actions">
+              <button id="allowOnceBtn" class="btn-secondary" onclick="allowOnce(selectedId)">Allow once (session)</button>
+              <button id="alwaysAllowBtn" class="btn-primary" onclick="alwaysAllow(selectedId)">Always allow (pin)</button>
             </div>
-            <button class="btn-mini" onclick="removeSessionOverride(${idx})">End</button>
-          </div>
-        `).join('')
-        : '<p class="panel-subtitle">No session overrides.</p>';
-    }
 
-    function renderAudit() {
-      document.getElementById('auditList').innerHTML = auditEvents.map((event) => `
-        <div class="audit-item">
-          <div>
-            <strong>${esc(event.target)}</strong> • <span style="color: var(--text-secondary);">${esc(event.summary)}</span>
-            <div class="audit-reason">${esc(event.time)} • ${esc(event.reason)}</div>
+            <button id="payloadBtn" class="btn-outline btn-full" onclick="togglePayloadPreview()" hidden>
+              Preview bounded AI payload
+            </button>
+            <p id="payloadHint" class="panel-subtitle"></p>
+
+            <pre id="payloadBox" class="payload-preview"></pre>
           </div>
-          <div class="audit-tags">
-            <span class="badge ${outcomeBadgeClass(event.outcome)}">${outcomeLabel(event.outcome)}</span>
-            <span class="tier-tag">${esc(event.tier)}</span>
-            <span class="tier-tag">${esc(event.origin)}</span>
+
+          <div id="viewRules" class="tab-panel" hidden>
+            <p class="panel-subtitle">Tier 1 pinned rules take precedence over automatic, cached, and AI decisions and remain active across mode changes and restore actions.</p>
+            <div class="reason-label">Pinned rules</div>
+            <div id="rulesList" class="meta-list"></div>
+
+            <div class="reason-label">Session overrides</div>
+            <div id="sessionsList" class="meta-list"></div>
+            <p class="panel-subtitle">Session overrides apply until the application exits.</p>
           </div>
         </div>
-      `).join('');
-    }
+      </div>
+    </dialog>
 
-    function renderKpis() {
-      const appliedThrottles = flows.filter((flow) => flow.action === 'throttle' && flow.enforcement === 'Applied').length;
-      const failedThrottles = flows.filter((flow) => flow.action === 'throttle' && flow.enforcement !== 'Applied').length;
+    <!-- AI Settings Dialog -->
+    <dialog id="aiDialog" class="app-dialog compact-dialog">
+      <div class="dialog-shell">
+        <div class="dialog-heading">
+          <div>
+            <span class="eyebrow">Optional feature</span>
+            <h2 class="panel-title">AI classifier</h2>
+            <p class="panel-subtitle">Advisory classification only; local rules run first.</p>
+          </div>
+          <button class="icon-close" onclick="closeDialog('aiDialog')" aria-label="Close AI settings">×</button>
+        </div>
 
-      document.getElementById('activeThrottleCount').textContent =
-        `${appliedThrottles} Flow${appliedThrottles === 1 ? '' : 's'}`;
-      document.getElementById('throttleSub').textContent = failedThrottles
-        ? `${appliedThrottles} applied • ${failedThrottles} not applied`
-        : `${appliedThrottles} applied via WinDivert/QoS`;
+        <div class="flat-card ai-settings-card">
+          <div class="panel-header ai-card-header">
+            <div>
+              <h3 class="panel-title">Cloud AI Opt-In</h3>
+              <p class="panel-subtitle">Validated locally before any suggestion is used.</p>
+            </div>
+            <div id="aiSwitch" class="switch" role="switch" tabindex="0" aria-checked="false" aria-label="Opt in to the optional AI classifier" onclick="toggleAiOptIn()" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleAiOptIn(); }" title="Toggle Cloud AI Opt-In"></div>
+          </div>
 
-      const foreground = flows.filter((flow) => flow.state === 'foreground_active').length;
-      document.getElementById('milestoneCount').textContent = `${flows.length} Evaluated`;
-      document.getElementById('milestoneSub').textContent =
-        `${foreground} foreground • ${flows.length - foreground} background`;
+          <div class="meta-list meta-list-spaced">
+            <div class="meta-row">
+              <span>Classifier state</span>
+              <span id="aiStateLabel">Off (default)</span>
+            </div>
+            <div class="meta-row">
+              <span>Endpoint</span>
+              <span>api.groq.com (HTTPS)</span>
+            </div>
+            <div class="meta-row">
+              <span>Key source</span>
+              <span class="ai-key-source">ENV: GROQ_API_KEY</span>
+            </div>
+            <div class="meta-row">
+              <span>Excluded fields</span>
+              <span>Paths, local IPs, payloads</span>
+            </div>
+            <div class="meta-row">
+              <span>Timeout fallback</span>
+              <span>Local rule (15s limit)</span>
+            </div>
+          </div>
+        </div>
 
-      document.getElementById('policyCount').textContent =
-        `${pinnedRules.length + sessionOverrides.length} Active`;
-      document.getElementById('policySub').textContent =
-        `${pinnedRules.length} pinned • ${sessionOverrides.length} session`;
-    }
+        <div class="privacy-note">
+          <strong>Data scope</strong>
+          <span>Executable paths, local IP addresses, raw packet payloads, and credentials are not sent. Model output is checked locally and cannot directly enforce a rule.</span>
+        </div>
+      </div>
+    </dialog>
 
-    function renderBanner() {
-      const banner = document.getElementById('enforcementBanner');
-      const failing = flows.filter((flow) => flow.enforcement === 'NotApplied' || flow.enforcement === 'Failed');
-      if (!failing.length) {
-        banner.hidden = true;
-        banner.textContent = '';
-        return;
-      }
-      banner.hidden = false;
-      banner.textContent = `${failing.length} automatic control${failing.length === 1 ? '' : 's'} could not be applied or withdrawn (${failing.map((flow) => flow.exe).join(', ')}). See the flow evidence or the audit trail for the reason.`;
-    }
-
-    function renderModeChrome() {
-      const isEnforce = dataSaverMode === 'enforce';
-      const offBtn = document.getElementById('btnOff');
-      const enforceBtn = document.getElementById('btnEnforce');
-
-      enforceBtn.classList.toggle('active', isEnforce);
-      offBtn.classList.toggle('active', !isEnforce);
-      offBtn.classList.toggle('mode-off', !isEnforce);
-      enforceBtn.setAttribute('aria-pressed', String(isEnforce));
-      offBtn.setAttribute('aria-pressed', String(!isEnforce));
-
-      document.getElementById('statusPill').classList.toggle('is-off', !isEnforce);
-      document.getElementById('statusLabel').textContent = isEnforce
-        ? 'Enforce • Automatic controls active'
-        : 'Off • Automatic controls withdrawn';
-
-      document.getElementById('restoreBtn').disabled = restorePending;
-      document.getElementById('restoreLabel').textContent = restorePending ? 'Restoring…' : 'Emergency Restore';
-    }
-
-    function renderAll() {
-      renderModeChrome();
-      renderKpis();
-      renderBanner();
-      renderTable();
-      renderInspector();
-      renderRules();
-      renderAudit();
-    }
-
-    // ---------------------------------------------------------------------
-    // Interaction
-    // ---------------------------------------------------------------------
-
-    function selectFlow(id) {
-      selectedId = id;
-      renderAll();
-    }
-
-    function filterTable(filter, btn) {
-      currentFilter = filter;
-      document.querySelectorAll('.pill-tab').forEach((tab) => tab.classList.remove('active'));
-      btn.classList.add('active');
-      renderTable();
-    }
-
-    function switchInspectorTab(tab) {
-      const isEvidence = tab === 'evidence';
-      document.getElementById('tabEvidence').classList.toggle('active', isEvidence);
-      document.getElementById('tabRules').classList.toggle('active', !isEvidence);
-      document.getElementById('viewEvidence').style.display = isEvidence ? 'flex' : 'none';
-      document.getElementById('viewRules').style.display = isEvidence ? 'none' : 'flex';
-      renderRules();
-    }
-
-    function togglePayloadPreview() {
-      document.getElementById('payloadBox').classList.toggle('open');
-    }
-
-    // Allow Once is a bounded session override: it never touches disk and it
-    // never demotes an existing pinned rule.
-    function allowOnce(id) {
-      const flow = findFlow(id);
-      if (!flow || pendingFlowIds.has(id) || flow.tierNum === 1) return;
-
-      pendingFlowIds.add(id);
-      renderAll();
-
-      window.setTimeout(() => {
-        pendingFlowIds.delete(id);
-        flow.action = 'allow';
-        flow.actionLabel = 'Session Allow';
-        flow.tier = 'Tier 2 • Session Override';
-        flow.tierNum = 2;
-        flow.origin = 'session';
-        flow.rate = 'Unthrottled';
-        flow.channel = 'Session Override (expires at app exit)';
-        flow.enforcement = 'Applied';
-        flow.enforcementNote = 'Session override applied; it expires when the app exits and is never persisted.';
-        sessionOverrides.unshift({ exe: flow.exe, domain: flow.domain, expires: 'app exit' });
-        logAudit({
-          target: flow.exe,
-          summary: `${flow.domain} → Allow Once (session)`,
-          tier: 'Tier 2',
-          origin: 'User (session)',
-          outcome: 'Applied',
-          reason: 'User allowed this flow for the current session only.'
-        });
-        renderAll();
-        showToast(`${flow.exe} is allowed for this session.`, 'success');
-      }, 450);
-    }
-
-    // Always Allow is the only path to a persistent Tier 1 pin, and it needs
-    // explicit confirmation.
-    function alwaysAllow(id) {
-      const flow = findFlow(id);
-      if (!flow || pendingFlowIds.has(id) || flow.tierNum === 1) return;
-
-      openDialog({
-        eyebrow: 'PERSISTENT POLICY',
-        title: 'Always allow this flow?',
-        description: 'This creates a Tier 1 pinned rule. It takes precedence over automatic, cached and AI decisions.',
-        summary: `<strong>${esc(flow.exe)}</strong><span>${esc(flow.domain)}</span><small>This rule survives Emergency Restore and future sessions.</small>`,
-        confirmLabel: 'Create pinned rule',
-        danger: false,
-        onConfirm: () => {
-          pendingFlowIds.add(id);
-          renderAll();
-
-          window.setTimeout(() => {
-        pendingFlowIds.delete(id);
-        pinnedRules.unshift({ id: `pin_${flow.id}`, exe: flow.exe, domain: flow.domain });
-        flow.action = 'allow';
-        flow.actionLabel = 'Pinned Allow';
-        flow.tier = 'Tier 1 • User Pinned';
-        flow.tierNum = 1;
-        flow.origin = 'pinned';
-        flow.rate = 'Unthrottled';
-        flow.channel = 'Bypassed (Tier 1 Override)';
-        flow.enforcement = 'Applied';
-        flow.enforcementNote = 'Pinned allow rule stored; mode changes and Emergency Restore preserve it.';
-        sessionOverrides = sessionOverrides.filter((override) =>
-          !(override.exe === flow.exe && override.domain === flow.domain));
-        logAudit({
-          target: flow.exe,
-          summary: `${flow.domain} → Always Allow (pinned)`,
-          tier: 'Tier 1',
-          origin: 'User (pin)',
-          outcome: 'Applied',
-          reason: 'User confirmed a persistent pinned allow rule.'
-        });
-            renderAll();
-          }, 450);
-        }
-      });
-    }
-
-    function removePinnedRule(idx) {
-      const rule = pinnedRules[idx];
-      if (!rule) return;
-      pinnedRules.splice(idx, 1);
-
-      flows.filter((flow) => flow.origin === 'pinned' && flow.exe === rule.exe &&
-        (rule.domain === '*' || flow.domain === rule.domain)).forEach(revertToAutomatic);
-
-      logAudit({
-        target: rule.exe,
-        summary: `Pinned rule removed (${rule.domain})`,
-        tier: 'Tier 1',
-        origin: 'User (pin)',
-        outcome: 'Applied',
-        reason: 'Pinned rule deleted; automatic evaluation resumes for this target.'
-      });
-      renderAll();
-      showToast(`Pinned rule removed for ${rule.exe}.`, 'success');
-    }
-
-    function removeSessionOverride(idx) {
-      const override = sessionOverrides[idx];
-      if (!override) return;
-      sessionOverrides.splice(idx, 1);
-
-      flows.filter((flow) => flow.origin === 'session' && flow.exe === override.exe &&
-        flow.domain === override.domain).forEach(revertToAutomatic);
-
-      logAudit({
-        target: override.exe,
-        summary: `Session override ended (${override.domain})`,
-        tier: 'Tier 2',
-        origin: 'User (session)',
-        outcome: 'Applied',
-        reason: 'Session override ended early; automatic evaluation resumes.'
-      });
-      renderAll();
-      showToast(`Session override ended for ${override.exe}.`, 'success');
-    }
-
-    // Off withdraws only Data Saver-owned controls. Enforce re-applies the
-    // decision that was suspended, and neither path touches pinned rules.
-    function setMode(mode) {
-      if (mode === dataSaverMode) return;
-      dataSaverMode = mode;
-
-      if (mode === 'off') {
-        flows.filter((flow) => flow.origin === 'automatic' || flow.origin === 'ai').forEach((flow) => {
-          const healthy = flow.channelHealthy !== false;
-          const priorTier = flow.tier;
-          const suspended = clone(flow);
-          delete suspended.suspended;
-          flow.suspended = suspended;
-
-          flow.action = 'allow';
-          flow.actionLabel = healthy ? 'Withdrawn' : 'Withdraw Failed';
-          flow.tier = 'Tier 5 • Withdrawn';
-          flow.tierNum = 5;
-          flow.rate = 'Unthrottled';
-          flow.enforcement = healthy ? 'Withdrawn' : 'Failed';
-          flow.enforcementNote = healthy
-            ? 'Automatic control withdrawn because Data Saver is Off; the decision returns when you re-enforce.'
-            : 'Withdrawal not confirmed: the enforcement channel is unavailable.';
-
-          logAudit({
-            target: flow.exe,
-            summary: `${flow.domain} → withdrawn (Data Saver Off)`,
-            tier: 'Tier ' + tierFromLabel(priorTier),
-            origin: flow.origin === 'ai' ? 'AI advisory' : 'Automatic',
-            outcome: flow.enforcement,
-            reason: healthy
-              ? 'Mode changed to Off; Data Saver-owned automatic controls were withdrawn.'
-              : 'Mode changed to Off, but the enforcement channel did not confirm the withdrawal.'
-          });
-        });
-      } else {
-        flows.filter((flow) => flow.suspended).forEach((flow) => {
-          const suspended = flow.suspended;
-          delete flow.suspended;
-          Object.assign(flow, suspended);
-
-          if (flow.action === 'throttle' || flow.action === 'block') {
-            flow.enforcement = flow.channelHealthy === false ? 'NotApplied' : 'Applied';
-            flow.enforcementNote = flow.channelHealthy === false
-              ? 'Re-apply failed: the enforcement channel is unavailable; no restriction is active.'
-              : 'Automatic control re-applied after returning to Enforce.';
-          } else {
-            flow.enforcement = 'Applied';
-            flow.enforcementNote = 'Automatic decision re-applied after returning to Enforce; no rate change.';
-          }
-
-          logAudit({
-            target: flow.exe,
-            summary: `${flow.domain} → re-applied (${flow.actionLabel})`,
-            tier: 'Tier ' + tierFromLabel(flow.tier),
-            origin: flow.origin === 'ai' ? 'AI advisory' : 'Automatic',
-            outcome: flow.enforcement,
-            reason: 'Mode returned to Enforce; the suspended automatic decision was validated and re-applied.'
-          });
-        });
-      }
-      renderAll();
-    }
-
-    function emergencyRestore() {
-      if (restorePending) return;
-      openDialog({
-        eyebrow: 'EMERGENCY RESTORE',
-        title: 'Withdraw automatic controls?',
-        description: 'All automatic and AI-applied restrictions will be withdrawn where the enforcement channel confirms the change.',
-        summary: '<strong>Pinned rules are preserved</strong><span>Tier 1 pinned rules and session overrides will remain in place.</span>',
-        confirmLabel: 'Restore network access',
-        danger: true,
-        onConfirm: () => {
-          restorePending = true;
-          renderAll();
-
-          window.setTimeout(() => {
-        restorePending = false;
-        flows.filter((flow) => flow.origin === 'automatic' || flow.origin === 'ai').forEach((flow) => {
-          const healthy = flow.channelHealthy !== false;
-          const priorTier = flow.tier;
-
-          flow.action = 'allow';
-          flow.actionLabel = healthy ? 'Restored' : 'Restore Failed';
-          flow.tier = 'Tier 5 • Withdrawn';
-          flow.tierNum = 5;
-          flow.rate = 'Unthrottled';
-          flow.channel = healthy ? 'No control active' : flow.channel;
-          flow.enforcement = healthy ? 'Withdrawn' : 'Failed';
-          flow.enforcementNote = healthy
-            ? 'Emergency Restore withdrew this automatic control.'
-            : 'Withdrawal not confirmed: the enforcement channel is unavailable. Remove the rule manually.';
-
-          logAudit({
-            target: flow.exe,
-            summary: `${flow.domain} → Emergency Restore`,
-            tier: 'Tier ' + tierFromLabel(priorTier),
-            origin: flow.origin === 'ai' ? 'AI advisory' : 'Automatic',
-            outcome: flow.enforcement,
-            reason: healthy
-              ? 'User withdrew all automatic controls; pinned rules were untouched.'
-              : 'Emergency Restore could not confirm withdrawal for this control.'
-          });
-        });
-            renderAll();
-            showToast('Restore operation completed. Check the audit trail for any controls that could not be withdrawn.', 'info');
-          }, 500);
-        }
-      });
-    }
-
-    function toggleAiOptIn() {
-      aiEnabled = !aiEnabled;
-      const toggle = document.getElementById('aiSwitch');
-      toggle.classList.toggle('on', aiEnabled);
-      toggle.setAttribute('aria-checked', String(aiEnabled));
-      document.getElementById('aiStateLabel').textContent = aiEnabled
-        ? 'Opted in (advisory only)'
-        : 'Off (default)';
-      document.getElementById('payloadBox').classList.remove('open');
-      renderInspector();
-    }
-
-    // ---------------------------------------------------------------------
-    // Reusable interaction primitives
-    // ---------------------------------------------------------------------
-    function openDialog(config) {
-      const dialog = document.getElementById('appDialog');
-      document.getElementById('dialogEyebrow').textContent = config.eyebrow || 'CONFIRM ACTION';
-      document.getElementById('dialogTitle').textContent = config.title || 'Are you sure?';
-      document.getElementById('dialogDescription').textContent = config.description || '';
-      const summary = document.getElementById('dialogSummary');
-      summary.hidden = !config.summary;
-      summary.innerHTML = config.summary || '';
-      const confirm = document.getElementById('dialogConfirm');
-      confirm.textContent = config.confirmLabel || 'Confirm';
-      confirm.classList.toggle('btn-danger', !!config.danger);
-      confirm.onclick = () => {
-        const action = config.onConfirm;
-        closeDialog();
-        if (action) action();
-      };
-      dialog.hidden = false;
-      dialog.setAttribute('aria-hidden', 'false');
-      document.body.classList.add('dialog-open');
-      window.setTimeout(() => confirm.focus(), 20);
-    }
-
-    function closeDialog() {
-      const dialog = document.getElementById('appDialog');
-      dialog.hidden = true;
-      dialog.setAttribute('aria-hidden', 'true');
-      document.body.classList.remove('dialog-open');
-      dialogAction = null;
-    }
-
-    function showToast(message, type = 'info') {
-      const region = document.getElementById('toastRegion');
-      const toast = document.createElement('div');
-      toast.className = `toast toast-${type}`;
-      const icon = type === 'success' ? '✓' : type === 'error' ? '!' : 'i';
-      toast.innerHTML = `<span class="toast-mark">${icon}</span><span>${esc(message)}</span><button aria-label="Dismiss notification" onclick="this.parentElement.remove()">×</button>`;
-      region.appendChild(toast);
-      window.setTimeout(() => toast.classList.add('visible'), 10);
-      window.setTimeout(() => {
-        toast.classList.remove('visible');
-        window.setTimeout(() => toast.remove(), 220);
-      }, 4200);
-    }
-
-    function setFlowSearch(value) {
-      flowSearch = value;
-      renderTable();
-    }
-
-    document.getElementById('appDialog').addEventListener('click', (event) => {
-      if (event.target.id === 'appDialog') closeDialog();
-    });
-    document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && !document.getElementById('appDialog').hidden) closeDialog();
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        const search = document.getElementById('flowSearch');
-        if (search) search.focus();
-      }
-    });
-
-    // Init
-    renderAll();
-  </script>
-</body>
-</html>
+    <!-- Audit History Dialog -->
+    <dialog id="auditDialog" class="app-dialog audit-dialog">
+      <div class="dialog-shell">
+        <div class="dialog-heading">
+          <div>
+            <span class="eyebrow">Traceability</span>
+            <h2 class="panel-title">Audit log</h2>
+            <p class="panel-subtitle">Metadata

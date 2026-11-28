@@ -16,59 +16,21 @@ const PRIORITY_LABELS = {
   info: 'Notice',
 };
 
-function formatMilestone(notice) {
-  if (!notice) return '';
-  const mib = typeof notice.milestoneBytes === 'number' ? notice.milestoneBytes / (1024 * 1024) : 0;
-  const size = mib >= 10 ? mib.toFixed(0) : mib.toFixed(1);
-  return `${size} MiB · index ${notice.milestoneIndex ?? 0}`;
-}
-
-function DetailRow({ label, value }) {
-  if (!value) return null;
-  return html`
-    <div class="notice-detail-row">
-      <dt>${label}</dt>
-      <dd>${value}</dd>
-    </div>
-  `;
-}
-
-function NoticeDetails({ notice }) {
-  if (!notice) return null;
-  const rate = notice.rateBitsPerSecond
-    ? `${notice.rateBitsPerSecond} bits/s`
-    : '';
-  return html`
-    <dl class="notice-details">
-      <${DetailRow} label="Application" value=${notice.executable} />
-      <${DetailRow} label="Domain" value=${notice.domain} />
-      <${DetailRow} label="Milestone" value=${formatMilestone(notice)} />
-      <${DetailRow} label="Action" value=${notice.action} />
-      <${DetailRow} label="Direction" value=${notice.direction} />
-      <${DetailRow} label="Rate" value=${rate} />
-      <${DetailRow} label="Enforcement" value=${notice.status} />
-      <${DetailRow} label="Channels" value=${notice.enforcementChannels} />
-      <${DetailRow}
-        label="Enforcement detail"
-        value=${notice.enforcementMessage}
-      />
-      <${DetailRow} label="Reason" value=${notice.reason} />
-      <${DetailRow} label="Policy" value=${notice.policyId} />
-      <${DetailRow} label="Decision" value=${notice.decisionId} />
-      <${DetailRow} label="Observation" value=${notice.observationId} />
-    </dl>
-  `;
-}
-
-function NoticeCard({ notice, onDismiss, onResolved }) {
+function NoticeCard({ notice, onDismiss, onResolved, onInspect }) {
   const [pendingToken, setPendingToken] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState('');
-  const [details, setDetails] = useState(null);
 
   const tokens = (notice.actions || []).filter((token) => ACTION_LABELS[token]);
 
   const run = async (token) => {
+    // Inspect applies nothing; the shell opens the application detail view for
+    // this notice instead of expanding evidence inside the card.
+    if (token === 'inspect') {
+      onInspect?.(notice.key);
+      return;
+    }
+
     // Always Allow is a permanent rule, so the first click only asks; the
     // native pinned store still refuses an unconfirmed write.
     if (token === 'always_allow' && !confirming) {
@@ -83,11 +45,7 @@ function NoticeCard({ notice, onDismiss, onResolved }) {
       const result = await performNoticeAction(notice.key, token, {
         confirmed: token === 'always_allow',
       });
-      if (token === 'inspect') {
-        setDetails(result?.notice ?? null);
-      } else {
-        onResolved?.(notice.key, token, result);
-      }
+      onResolved?.(notice.key, token, result);
     } catch (actionError) {
       setError(actionError.message || 'The action could not be applied.');
     } finally {
@@ -167,12 +125,11 @@ function NoticeCard({ notice, onDismiss, onResolved }) {
         : null}
 
       ${error ? html`<p class="notice-error">${error}</p>` : null}
-      <${NoticeDetails} notice=${details} />
     </article>
   `;
 }
 
-export function NoticeStack({ notices, onDismiss, onResolved }) {
+export function NoticeStack({ notices, onDismiss, onResolved, onInspect }) {
   if (!notices || notices.length === 0) return null;
   return html`
     <section class="notice-stack" aria-label="Data Saver notices">
@@ -182,6 +139,7 @@ export function NoticeStack({ notices, onDismiss, onResolved }) {
           notice=${notice}
           onDismiss=${onDismiss}
           onResolved=${onResolved}
+          onInspect=${onInspect}
         />
       `)}
     </section>

@@ -66,6 +66,10 @@ public:
     // a caller can tell a delivery from a deduplicated repeat. Emits
     // notificationPosted() only when the coordinator delivers it.
     NotificationDecision post(const AppNotification &notification);
+    // DS-011: asks the WebView page to open the application detail for a
+    // delivered notice (the tray's Inspect action). The page reads the evidence
+    // over the bridge; this only carries the request.
+    void requestNoticeInspection(const QString &notificationKey);
 
     QString activeAdapterDescription() const;
     bool isCapturing() const;
@@ -74,6 +78,8 @@ signals:
     // The notification that survived dedupe and rate limiting, with the number
     // of repeats folded into it.
     void notificationPosted(const AppNotification &notification, int suppressedCount);
+    // A surface asked for the application detail of one notice.
+    void noticeInspectionRequested(const QString &notificationKey);
     void started();
     void stopped();
 

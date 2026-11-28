@@ -22,6 +22,10 @@ const icons = {
   overview: html`<${Icon}>
     <path d="M3 12h3l2.5-6 4 12 3-6H21" />
   <//>`,
+  saver: html`<${Icon}>
+    <path d="M12 3 5 6v5.4c0 4.2 2.8 7.4 7 8.6 4.2-1.2 7-4.4 7-8.6V6z" />
+    <path d="M9.4 11.9l1.8 1.8 3.4-3.6" />
+  <//>`,
   history: html`<${Icon}>
     <path d="M4 20V11" />
     <path d="M10 20V4" />
@@ -61,7 +65,7 @@ const icons = {
   <//>`,
 };
 
-function NavButton({ icon, label, active = false }) {
+function NavButton({ icon, label, active = false, onClick }) {
   return html`
     <button
       type="button"
@@ -69,13 +73,14 @@ function NavButton({ icon, label, active = false }) {
       aria-label=${label}
       title=${label}
       aria-current=${active ? 'page' : undefined}
+      onClick=${onClick}
     >
       ${icons[icon]}
     </button>
   `;
 }
 
-export function Sidebar({ paused, onTogglePause }) {
+export function Sidebar({ paused, onTogglePause, section = 'overview', onNavigate }) {
   return html`
     <aside class="sidebar-rail">
       <div class="sidebar-brand">
@@ -93,7 +98,18 @@ export function Sidebar({ paused, onTogglePause }) {
       </div>
 
       <nav class="sidebar-nav" aria-label="Primary">
-        <${NavButton} icon="overview" label="Overview" active />
+        <${NavButton}
+          icon="overview"
+          label="Overview"
+          active=${section === 'overview'}
+          onClick=${() => onNavigate?.('overview')}
+        />
+        <${NavButton}
+          icon="saver"
+          label="Data Saver"
+          active=${section === 'datasaver'}
+          onClick=${() => onNavigate?.('datasaver')}
+        />
         <${NavButton} icon="history" label="Traffic history" />
         <${NavButton} icon="rules" label="Rules" />
         <${NavButton} icon="activity" label="Activity log" />

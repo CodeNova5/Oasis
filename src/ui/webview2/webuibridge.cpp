@@ -369,6 +369,33 @@ QJsonObject dataSaverStatus(ServiceHost *services)
     return result;
 }
 
+// The Inspect page renders the same evidence the native application drawer
+// shows. This is a local view, so it may carry the executable path and the
+// observed destinations; the pushed notice payload still carries neither.
+QJsonObject applicationDetailJson(const Applications::Details &details)
+{
+    QJsonObject result;
+    result.insert(QStringLiteral("pid"), static_cast<int>(details.pid));
+    result.insert(QStringLiteral("name"), details.name);
+    result.insert(QStringLiteral("displayName"), details.displayName);
+    result.insert(QStringLiteral("publisher"), details.publisher);
+    result.insert(QStringLiteral("version"), details.version);
+    result.insert(QStringLiteral("path"), details.path);
+    result.insert(QStringLiteral("rule"), details.rule);
+    if (details.installedAt.isValid())
+        result.insert(QStringLiteral("installedAt"),
+                      details.installedAt.toString(Qt::ISODate));
+    result.insert(QStringLiteral("uploadedBytes"),
+                  QJsonValue(static_cast<qint64>(details.uploadedBytes)));
+    result.insert(QStringLiteral("downloadedBytes"),
+                  QJsonValue(static_cast<qint64>(details.downloadedBytes)));
+    result.insert(QStringLiteral("connectionCount"), details.connectionCount);
+    result.insert(QStringLiteral("remoteAddressCount"), details.remoteAddressCount);
+    result.insert(QStringLiteral("endpoints"),
+                  QJsonArray::fromStringList(details.endpoints));
+    return result;
+}
+
 } // namespace
 
 WebUiBridge::WebUiBridge(ICoreWebView2 *webView, ServiceHost *services, QObject *parent)
@@ -386,6 +413,19 @@ WebUiBridge::WebUiBridge(ICoreWebView2 *webView, ServiceHost *services, QObject 
         connect(m_services, &ServiceHost::notificationPosted, this,
                 [this](const AppNotification &notification, int suppressedCount) {
                     postToPage(WebUiBridge::noticeEvent(notification, suppressedCount));
+                });
+
+        // The tray's Inspect brings the window forward and asks the page to open
+        // the application detail for that notice.
+        connect(m_services, &ServiceHost::noticeInspectionRequested, this,
+                [this](const QString &notificationKey) {
+                    QJsonObject payload;
+                    payload.insert(QStringLiteral("key"), notificationKey);
+                    QJsonObject message;
+                    message.insert(QStringLiteral("event"),
+                                   QStringLiteral("datasaver.notice.inspect"));
+                    message.insert(QStringLiteral("payload"), payload);
+                    postToPage(message);
                 });
 
         // A tray action applies the same reversal the page offers, so the page
@@ -525,7 +565,8 @@ QJsonObject WebUiBridge::dispatch(const QJsonObject &request, ServiceHost *servi
                               QStringLiteral("The Data Saver services are not running."));
         }
 
-        // Inspect answers with the retained evidence; it changes nothing.
+        // Inspect answers with the retained evidence and the application detail
+        // the page renders; it changes nothing.
         if (action == DataSaverNotifications::inspectActionToken()) {
             DataSaverNotifications::DecisionNotice evidence;
             if (!network->noticeEvidence(key, &evidence)) {
@@ -536,6 +577,11 @@ QJsonObject WebUiBridge::dispatch(const QJsonObject &request, ServiceHost *servi
             result.insert(QStringLiteral("action"), action);
             result.insert(QStringLiteral("notice"),
                           DataSaverNotifications::evidenceSummary(evidence));
+            result.insert(QStringLiteral("application"),
+                          applicationDetailJson(network->applicationDetails(
+                              evidence.observation.process.pid,
+                              evidence.observation.process.exePath,
+                              evidence.observation.process.exeName)));
             return okReply(id, result);
         }
 
