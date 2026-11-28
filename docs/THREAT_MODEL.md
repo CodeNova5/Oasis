@@ -14,7 +14,7 @@ Out of scope: Windows kernel, WinDivert driver internals, Qt/OpenSSL vulnerabili
 | Audit trail (`Oasis/Audit`, same QSettings) | The record of what was enforced. Forgeable evidence undermines every other control. |
 | Installed executable (`%ProgramFiles%\Oasis\Oasis.exe`) | Runs elevated; whoever can replace it owns the machine. |
 | Attribution metadata (DNS, TLS SNI, QUIC, endpoint catalog) | The user's browsing interests. Must not leave the machine except through the opt-in AI path. |
-| AI provider credential | Read from `OASIS_AI_API_KEY`; never persisted by this product. |
+| AI provider credential | Read from `GROQ_API_KEY`; never persisted by this product. |
 
 ## 2. Adversary model
 
@@ -79,7 +79,7 @@ Out of scope: Windows kernel, WinDivert driver internals, Qt/OpenSSL vulnerabili
 | --- | --- | --- |
 | Disabled until the user configures an endpoint and model | `AiProviderSettings::isConfigured` | Sound. |
 | HTTPS required; plain HTTP allowed only for loopback | `AiProviderSettings::endpointProblem` | Sound; prevents accidental cleartext of local metadata. |
-| Credential comes from `OASIS_AI_API_KEY`, never from settings | `OpenAiCompatibleProvider::explain` | Sound. |
+| Credential comes from `GROQ_API_KEY`, never from settings | `OpenAiCompatibleProvider::explain` | Sound. |
 | The request body is the redacted AI context document only: no payloads, no full paths | `AiContext`, `OpenAiCompatibleProvider` | Sound by construction; destination masking (NG-036) runs before the payload is built. |
 | A response can never become a policy; it is explanation text and approval still goes through the local dialog | `AiAssistant`, `AiApprovalDialog` | Sound: the model has no path to enforcement. |
 

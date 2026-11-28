@@ -859,6 +859,74 @@ void testAiProvider()
           QStringLiteral("control characters are removed from an explanation"));
     assistant.setSettings(settings);
 
+    // ── DS-012: provider choice, credential boundary, request review ───────
+    checkEqual(defaults.provider, AiProviderSettings::defaultProviderToken(),
+               QStringLiteral("the default provider is the shipped preset"));
+    check(AiProviderSettings::knownProviders().contains(defaults.provider),
+          QStringLiteral("the default provider is a known provider"));
+    check(AiProviderSettings::defaultEndpoint(defaults.provider).startsWith(
+              QStringLiteral("https://")),
+          QStringLiteral("the Groq preset endpoint uses HTTPS"));
+    check(!AiProviderSettings::providerDisplayName(defaults.provider).isEmpty(),
+          QStringLiteral("the default provider has a display name"));
+    checkEqual(AiProviderSettings::defaultEndpoint(QStringLiteral("unknown-service")),
+               QString(), QStringLiteral("an unknown provider has no preset endpoint"));
+
+    AiProviderSettings unknownProvider = settings;
+    unknownProvider.provider = QStringLiteral("unknown-service");
+    check(!unknownProvider.providerProblem().isEmpty()
+              && !unknownProvider.isUsable(),
+          QStringLiteral("an unrecognised provider cannot be enabled"));
+    {
+        AiAssistant unknownAssistant;
+        unknownAssistant.setSettings(unknownProvider);
+        unknownAssistant.setProvider(&provider);
+        provider.calls = 0;
+        const AiAssistResult rejected =
+            unknownAssistant.explain(context, local);
+        check(rejected.status == AiAssistStatus::Unavailable
+                  && provider.calls == 0,
+              QStringLiteral("an unrecognised provider is never called"));
+    }
+
+    // The review screen shows the exact body, and never the credential.
+    qputenv("GROQ_API_KEY", "sk-test-never-persisted");
+    AiProviderSettings groq;
+    groq.enabled = true;
+    groq.provider = AiProviderSettings::defaultProviderToken();
+    groq.endpoint = AiProviderSettings::defaultEndpoint(groq.provider);
+    groq.model = QStringLiteral("model-z");
+    check(groq.isUsable(), QStringLiteral("the Groq preset is usable once enabled"));
+
+    const AiProviderRequest reviewed =
+        buildAiProviderRequest(context.boundedJson(), groq);
+    check(reviewed.fits() && reviewed.bytes() > 0,
+          QStringLiteral("a bounded context builds a sendable request"));
+    check(!reviewed.body.contains("sk-test-never-persisted"),
+          QStringLiteral("the request body never carries the API key"));
+    checkEqual(reviewed.payloadJson, context.boundedJson().json,
+               QStringLiteral("the request carries exactly the bounded context"));
+    check(reviewed.payloadJson.contains(QStringLiteral("***.com")),
+          QStringLiteral("the reviewed payload keeps only the masked destination"));
+    check(!reviewed.payloadJson.contains(QStringLiteral("C:/")),
+          QStringLiteral("the reviewed payload carries no absolute path"));
+
+    const QString previewText = aiProviderRequestPreview(reviewed);
+    check(previewText.contains(groq.endpoint)
+              && previewText.contains(QStringLiteral("model-z")),
+          QStringLiteral("the preview names the endpoint and model"));
+    check(previewText.contains(QStringLiteral("GROQ_API_KEY")),
+          QStringLiteral("the preview names the credential variable"));
+    check(!previewText.contains(QStringLiteral("sk-test-never-persisted")),
+          QStringLiteral("the preview never displays the key"));
+    check(previewText.contains(QString::fromUtf8(reviewed.body)),
+          QStringLiteral("the preview shows the exact request body"));
+
+    AiContextPayload oversized;
+    oversized.json = QString(9000, QLatin1Char('x'));
+    check(!buildAiProviderRequest(oversized, groq).fits(),
+          QStringLiteral("an oversized request is refused rather than trimmed"));
+
     // Settings are versioned, clamped, and hold no credential.
     AiProviderSettings persisted;
     persisted.enabled = true;
@@ -889,12 +957,26 @@ void testAiProvider()
     checkEqual(objectOf(settingsJson).value(QStringLiteral("schemaVersion")).toInt(),
                AiProviderSettingsStore::kSchemaVersion,
                QStringLiteral("the AI settings payload is versioned"));
-    check(!settingsJson.toLower().contains(QStringLiteral("key")),
+    check(!settingsJson.toLower().contains(QStringLiteral("key"))
+              && !settingsJson.contains(QStringLiteral("sk-test-never-persisted")),
           QStringLiteral("the AI settings payload stores no credential"));
+    checkEqual(objectOf(settingsJson).value(QStringLiteral("provider")).toString(),
+               AiProviderSettings::defaultProviderToken(),
+               QStringLiteral("the settings payload records the provider choice"));
 
     bool ok = false;
     const AiProviderSettings parsed = AiProviderSettingsStore::fromJson(settingsJson, &ok);
     check(ok && parsed.enabled, QStringLiteral("AI settings parse back"));
+    checkEqual(parsed.provider, AiProviderSettings::defaultProviderToken(),
+               QStringLiteral("the provider choice round-trips"));
+    {
+        QJsonObject legacy = objectOf(settingsJson);
+        legacy.remove(QStringLiteral("provider"));
+        const AiProviderSettings withoutProvider = AiProviderSettingsStore::fromJson(
+            QString::fromUtf8(QJsonDocument(legacy).toJson(QJsonDocument::Compact)));
+        checkEqual(withoutProvider.provider, AiProviderSettings::defaultProviderToken(),
+                   QStringLiteral("a stored configuration without a provider uses the preset"));
+    }
 
     QJsonObject newer = objectOf(settingsJson);
     newer[QStringLiteral("schemaVersion")] =
@@ -913,8 +995,11 @@ void testAiProvider()
     // touching the network.
     OpenAiCompatibleProvider adapter;
     checkEqual(OpenAiCompatibleProvider::apiKeyEnvironmentVariable(),
-               QStringLiteral("OASIS_AI_API_KEY"),
-               QStringLiteral("the adapter reads its key from a fixed environment variable"));
+               QStringLiteral("GROQ_API_KEY"),
+               QStringLiteral("the adapter reads its key only from GROQ_API_KEY"));
+    checkEqual(AiProviderSettings::apiKeyEnvironmentVariable(),
+               OpenAiCompatibleProvider::apiKeyEnvironmentVariable(),
+               QStringLiteral("the review screen and the adapter name the same variable"));
     check(OpenAiCompatibleProvider::systemPrompt().contains(QStringLiteral("Do not propose"))
               && OpenAiCompatibleProvider::systemPrompt().contains(QStringLiteral("policy")),
           QStringLiteral("the system prompt forbids proposing a policy"));
@@ -928,7 +1013,11 @@ void testAiProvider()
     check(!refused.ok && refused.failure == AiFailure::UnsupportedEndpoint,
           QStringLiteral("the shipped adapter refuses a remote plain-HTTP endpoint"));
 
-    qunsetenv("OASIS_AI_API_KEY");
+    const AiProviderResponse tooLarge = adapter.explain(oversized, groq);
+    check(!tooLarge.ok && tooLarge.failure == AiFailure::RequestTooLarge,
+          QStringLiteral("the shipped adapter refuses an oversized request without sending"));
+
+    qunsetenv("GROQ_API_KEY");
     const AiProviderResponse keyless =
         adapter.explain(context.boundedJson(), settings);
     check(!keyless.ok && keyless.failure == AiFailure::NotConfigured,

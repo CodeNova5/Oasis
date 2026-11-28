@@ -40,21 +40,12 @@ QString explanationFrom(const QJsonValue &content)
 
 QString OpenAiCompatibleProvider::apiKeyEnvironmentVariable()
 {
-    return QStringLiteral("OASIS_AI_API_KEY");
+    return AiProviderSettings::apiKeyEnvironmentVariable();
 }
 
 QString OpenAiCompatibleProvider::systemPrompt()
 {
-    return QStringLiteral(
-        "You explain network activity for a Windows bandwidth manager. "
-        "The user message is a JSON metadata record about one local observation. "
-        "It contains no packet payload, no full file paths, and destinations are "
-        "already masked. Reply with two to four short plain-text sentences: what "
-        "the activity most likely is, why, and how the user can reverse any "
-        "suggested action. Do not invent hosts, addresses, rules, or evidence that "
-        "the record does not contain. Do not propose, format, or claim to apply a "
-        "policy; the application decides enforcement and always asks the user "
-        "first.");
+    return aiSystemPrompt();
 }
 
 int OpenAiCompatibleProvider::maxResponseBytes()
@@ -88,25 +79,16 @@ AiProviderResponse OpenAiCompatibleProvider::explain(
         return result;
     }
 
-    QJsonObject systemMessage;
-    systemMessage[QStringLiteral("role")] = QStringLiteral("system");
-    systemMessage[QStringLiteral("content")] = systemPrompt();
+    // The review screen builds the same request, so what the user inspects is
+    // exactly what is posted.
+    const AiProviderRequest built = buildAiProviderRequest(payload, settings);
+    if (!built.fits()) {
+        result.failure = AiFailure::RequestTooLarge;
+        result.detail = aiFailureMessage(AiFailure::RequestTooLarge);
+        return result;
+    }
 
-    // The context document is the entire user message: nothing else about the
-    // machine is disclosed.
-    QJsonObject userMessage;
-    userMessage[QStringLiteral("role")] = QStringLiteral("user");
-    userMessage[QStringLiteral("content")] = payload.json;
-
-    QJsonArray messages;
-    messages.append(systemMessage);
-    messages.append(userMessage);
-
-    QJsonObject body;
-    body[QStringLiteral("model")] = settings.model.trimmed();
-    body[QStringLiteral("messages")] = messages;
-
-    QNetworkRequest request(QUrl(settings.endpoint.trimmed()));
+    QNetworkRequest request(QUrl(built.endpoint));
     request.setHeader(QNetworkRequest::ContentTypeHeader,
                       QStringLiteral("application/json"));
     request.setHeader(QNetworkRequest::UserAgentHeader,
@@ -115,8 +97,7 @@ AiProviderResponse OpenAiCompatibleProvider::explain(
     request.setRawHeader("Authorization", "Bearer " + apiKey);
 
     QNetworkAccessManager manager;
-    QNetworkReply *reply =
-        manager.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    QNetworkReply *reply = manager.post(request, built.body);
 
     QEventLoop loop;
     QTimer deadline;

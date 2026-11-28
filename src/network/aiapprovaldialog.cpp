@@ -148,8 +148,9 @@ void AiApprovalDialog::buildUi()
     aiLayout->setSpacing(8);
 
     QLabel *previewLabel = new QLabel(
-        QStringLiteral("This exact redacted summary is all that would be sent. It is "
-                       "never sent automatically."),
+        QStringLiteral("This is the exact request that would be sent: the instructions "
+                       "and the redacted summary, with no file paths or raw addresses. "
+                       "Nothing is sent automatically."),
         aiBox);
     previewLabel->setWordWrap(true);
     previewLabel->setStyleSheet(QStringLiteral("color: %1;").arg(textMuted));
@@ -157,7 +158,7 @@ void AiApprovalDialog::buildUi()
 
     m_contextPreview = new QPlainTextEdit(aiBox);
     m_contextPreview->setReadOnly(true);
-    m_contextPreview->setMaximumHeight(120);
+    m_contextPreview->setMaximumHeight(240);
     m_contextPreview->setPlainText(
         AiContext::forRecommendation(m_context, m_recommendation).previewText());
     aiLayout->addWidget(m_contextPreview);
@@ -204,7 +205,7 @@ void AiApprovalDialog::buildUi()
     m_providerStatus->setWordWrap(true);
     m_providerStatus->setStyleSheet(QStringLiteral("color: %1;").arg(textMuted));
     m_providerStatus->setText(QStringLiteral(
-        "The API key is read from OASIS_AI_API_KEY when you send; it is never stored."));
+        "The API key is read from GROQ_API_KEY when you send; it is never stored."));
     providerLayout->addRow(m_providerStatus);
 
     aiLayout->addWidget(providerBox);
@@ -335,6 +336,21 @@ void AiApprovalDialog::applyProviderSettingsToUi()
                          : settings.endpointProblem()));
     }
     m_askAi->setEnabled(settings.isUsable() && !m_watcher->isRunning());
+    updateRequestPreview();
+}
+
+void AiApprovalDialog::updateRequestPreview()
+{
+    if (!m_contextPreview) return;
+
+    const AiContext context = AiContext::forRecommendation(m_context, m_recommendation);
+    if (!m_assistant || !m_assistant->settings().isUsable()) {
+        m_contextPreview->setPlainText(context.previewText());
+        return;
+    }
+
+    m_contextPreview->setPlainText(aiProviderRequestPreview(
+        buildAiProviderRequest(context.boundedJson(), m_assistant->settings())));
 }
 
 void AiApprovalDialog::saveProviderSettings()
@@ -365,7 +381,7 @@ void AiApprovalDialog::saveProviderSettings()
     }
     m_providerStatus->setText(
         QStringLiteral("Settings saved. The API key still comes from "
-                       "OASIS_AI_API_KEY."));
+                       "GROQ_API_KEY."));
 }
 
 void AiApprovalDialog::requestExplanation()

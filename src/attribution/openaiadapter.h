@@ -4,9 +4,9 @@
  * @author  Oasis
  *
  * The adapter is vendor-neutral: the user supplies the full chat-completions
- * URL and model, and the key comes from an environment variable so it is never
- * written to QSettings, a log, or the context document. Only the bounded NG-044
- * payload is posted; the reply is reduced to explanation text.
+ * URL and model, and the key comes from `GROQ_API_KEY` so it is never written to
+ * QSettings, a log, an error message, or the context document. Only the bounded
+ * NG-044 payload is posted; the reply is reduced to explanation text.
  *
  * `explain()` blocks until the reply arrives or the configured timeout expires,
  * so a UI caller must run it off the GUI thread.

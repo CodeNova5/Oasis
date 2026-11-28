@@ -49,6 +49,9 @@ public:
 private:
     void buildUi();
     void applyProviderSettingsToUi();
+    /// Shows the exact request once the provider is usable; otherwise shows the
+    /// bounded, redacted context that would form it.
+    void updateRequestPreview();
     void saveProviderSettings();
     void requestExplanation();
     void onExplanationReady();

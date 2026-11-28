@@ -18,7 +18,9 @@
  */
 #pragma once
 
+#include <QByteArray>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 
 #include "attribution/aicontext.h"
@@ -37,6 +39,10 @@ struct AiProviderSettings
 
     /// Off until the user explicitly opts in.
     bool enabled = false;
+    /// Which OpenAI-compatible service this configuration targets. Only the
+    /// HTTPS endpoint and model are used on the wire; the token exists so an
+    /// unrecognised choice is refused instead of silently posted somewhere.
+    QString provider = QStringLiteral("groq");
     /// Full chat-completions URL supplied by the user; no vendor is assumed.
     QString endpoint;
     QString model;
@@ -44,9 +50,24 @@ struct AiProviderSettings
     /// Hard cap on the explanation the app will display or keep.
     int responseCharacterLimit = kDefaultResponseCharacters;
 
-    /// True only when AI is enabled and both the endpoint and the model are
-    /// configured and acceptable.
+    /// Environment variable the adapter reads the bearer token from. The key is
+    /// never persisted, logged, cached, echoed in an error, or shown in a
+    /// request preview.
+    static QString apiKeyEnvironmentVariable();
+
+    static QString defaultProviderToken();
+    static QStringList knownProviders();
+    static QString providerDisplayName(const QString &provider);
+    /// Preset chat-completions URL for a known provider, or empty for an
+    /// unknown token. The user may still edit the endpoint.
+    static QString defaultEndpoint(const QString &provider);
+
+    /// True only when AI is enabled and the provider, endpoint, and model are
+    /// all acceptable.
     bool isUsable() const;
+
+    /// Empty when the provider token is one this build knows.
+    QString providerProblem() const;
 
     /// Empty when the endpoint is acceptable. Plain HTTP is only allowed on the
     /// local machine, so a context can never be posted in the clear to a remote
@@ -60,6 +81,7 @@ enum class AiFailure
     Disabled,           // the user has not opted in
     NotConfigured,      // enabled, but no endpoint/model or no API key
     UnsupportedEndpoint,// not HTTPS (or plain HTTP off the local machine)
+    RequestTooLarge,    // the assembled request exceeds AiProviderRequest::kMaxBytes
     NoProvider,         // no adapter is installed
     Timeout,
     Network,
@@ -100,6 +122,43 @@ public:
     static QString toJson(const AiProviderSettings &settings);
     static AiProviderSettings fromJson(const QString &json, bool *ok = nullptr);
 };
+
+/// The exact request an adapter posts, assembled once so the review screen and
+/// the sender cannot drift apart.
+///
+/// `body` is the entire request body and `payloadJson` is the exact bounded
+/// context it carries. `instructions` is the system prompt. Nothing here holds
+/// a credential: the adapter adds the bearer header at send time from the
+/// environment variable named by AiProviderSettings::apiKeyEnvironmentVariable().
+struct AiProviderRequest
+{
+    /// Hard ceiling on `body`. A larger request is refused rather than trimmed,
+    /// so the preview is always the thing that would be sent.
+    static constexpr int kMaxBytes = 8 * 1024;
+
+    QString endpoint;
+    QString model;
+    QString instructions;
+    QString payloadJson;
+    QByteArray body;
+
+    int bytes() const { return static_cast<int>(body.size()); }
+    bool fits() const { return !body.isEmpty() && bytes() <= kMaxBytes; }
+};
+
+/// The fixed instructions sent with every request. They forbid inventing
+/// evidence and forbid proposing, formatting, or applying a policy.
+QString aiSystemPrompt();
+
+/// Build the exact request body for `payload`. Deterministic, metadata only, and
+/// free of any credential.
+AiProviderRequest buildAiProviderRequest(const AiContextPayload &payload,
+                                         const AiProviderSettings &settings);
+
+/// Human-readable review of `request`: endpoint, model, size against the limit,
+/// the instructions, and the exact body. It names the environment variable that
+/// supplies the key but never reads or shows its value.
+QString aiProviderRequestPreview(const AiProviderRequest &request);
 
 /// What one adapter returned. `text` is explanation only; there is deliberately
 /// no policy, scope, rate, or enforcement field.

@@ -5,6 +5,7 @@
  */
 #include "aiprovider.h"
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSettings>
@@ -13,6 +14,16 @@ namespace {
 
 const QString kSettingsGroup = QStringLiteral("Oasis/AiProvider");
 const QString kSettingsKey = QStringLiteral("settings");
+
+/// The only provider this build ships a preset for. The adapter itself is
+/// vendor-neutral; a second preset needs nothing more than an entry here.
+const QString kGroqProvider = QStringLiteral("groq");
+const QString kGroqEndpoint =
+    QStringLiteral("https://api.groq.com/openai/v1/chat/completions");
+
+/// The ticket fixes this variable. A key is only ever read from it at send
+/// time, so it cannot reach QSettings, a log, or an error message.
+const QString kApiKeyVariable = QStringLiteral("GROQ_API_KEY");
 
 int clampedTimeout(int seconds)
 {
@@ -60,9 +71,44 @@ QString sanitizedExplanation(const QString &text, int limit)
 
 // ─── Settings ──────────────────────────────────────────────────────────────
 
+QString AiProviderSettings::apiKeyEnvironmentVariable()
+{
+    return kApiKeyVariable;
+}
+
+QString AiProviderSettings::defaultProviderToken()
+{
+    return kGroqProvider;
+}
+
+QStringList AiProviderSettings::knownProviders()
+{
+    return {kGroqProvider};
+}
+
+QString AiProviderSettings::providerDisplayName(const QString &provider)
+{
+    if (provider.trimmed().toLower() == kGroqProvider)
+        return QStringLiteral("Groq (OpenAI-compatible)");
+    return QString();
+}
+
+QString AiProviderSettings::defaultEndpoint(const QString &provider)
+{
+    if (provider.trimmed().toLower() == kGroqProvider) return kGroqEndpoint;
+    return QString();
+}
+
 bool AiProviderSettings::isUsable() const
 {
-    return enabled && !model.trimmed().isEmpty() && endpointProblem().isEmpty();
+    return enabled && providerProblem().isEmpty() && !model.trimmed().isEmpty()
+        && endpointProblem().isEmpty();
+}
+
+QString AiProviderSettings::providerProblem() const
+{
+    if (knownProviders().contains(provider.trimmed().toLower())) return QString();
+    return QStringLiteral("The AI provider is not recognised.");
 }
 
 QString AiProviderSettings::endpointProblem() const
@@ -84,12 +130,81 @@ QString AiProviderSettings::endpointProblem() const
     return QStringLiteral("The AI endpoint must use HTTPS.");
 }
 
+// ─── Request ───────────────────────────────────────────────────────────────
+
+QString aiSystemPrompt()
+{
+    return QStringLiteral(
+        "You explain network activity for a Windows bandwidth manager. "
+        "The user message is a JSON metadata record about one local observation. "
+        "It contains no packet payload, no full file paths, and destinations are "
+        "already masked. Reply with two to four short plain-text sentences: what "
+        "the activity most likely is, why, and how the user can reverse any "
+        "suggested action. Do not invent hosts, addresses, rules, or evidence that "
+        "the record does not contain. Do not propose, format, or claim to apply a "
+        "policy; the application decides enforcement and always asks the user "
+        "first.");
+}
+
+AiProviderRequest buildAiProviderRequest(const AiContextPayload &payload,
+                                         const AiProviderSettings &settings)
+{
+    AiProviderRequest request;
+    request.endpoint = settings.endpoint.trimmed();
+    request.model = settings.model.trimmed();
+    request.instructions = aiSystemPrompt();
+    request.payloadJson = payload.json;
+
+    QJsonObject systemMessage;
+    systemMessage[QStringLiteral("role")] = QStringLiteral("system");
+    systemMessage[QStringLiteral("content")] = request.instructions;
+
+    // The context document is the entire user message: nothing else about the
+    // machine is disclosed.
+    QJsonObject userMessage;
+    userMessage[QStringLiteral("role")] = QStringLiteral("user");
+    userMessage[QStringLiteral("content")] = request.payloadJson;
+
+    QJsonArray messages;
+    messages.append(systemMessage);
+    messages.append(userMessage);
+
+    QJsonObject body;
+    body[QStringLiteral("model")] = request.model;
+    body[QStringLiteral("messages")] = messages;
+    request.body = QJsonDocument(body).toJson(QJsonDocument::Compact);
+    return request;
+}
+
+QString aiProviderRequestPreview(const AiProviderRequest &request)
+{
+    QStringList lines;
+    lines << QStringLiteral("Endpoint: %1").arg(request.endpoint);
+    lines << QStringLiteral("Model: %1").arg(request.model);
+    lines << QStringLiteral("Credential: sent from %1 at request time. It is never "
+                             "stored, logged, cached, or included in this preview.")
+                 .arg(AiProviderSettings::apiKeyEnvironmentVariable());
+    lines << QStringLiteral("Request size: %1 of %2 bytes")
+                 .arg(request.bytes())
+                 .arg(AiProviderRequest::kMaxBytes);
+    if (!request.fits())
+        lines << QStringLiteral("This request exceeds the limit and will not be sent.");
+    lines << QString();
+    lines << QStringLiteral("Instructions:");
+    lines << request.instructions;
+    lines << QString();
+    lines << QStringLiteral("Request body (exactly as sent):");
+    lines << QString::fromUtf8(request.body);
+    return lines.join(QLatin1Char('\n'));
+}
+
 QString aiFailureToken(AiFailure failure)
 {
     switch (failure) {
     case AiFailure::Disabled:            return QStringLiteral("disabled");
     case AiFailure::NotConfigured:       return QStringLiteral("not-configured");
     case AiFailure::UnsupportedEndpoint: return QStringLiteral("unsupported-endpoint");
+    case AiFailure::RequestTooLarge:     return QStringLiteral("request-too-large");
     case AiFailure::NoProvider:          return QStringLiteral("no-provider");
     case AiFailure::Timeout:             return QStringLiteral("timeout");
     case AiFailure::Network:             return QStringLiteral("network");
@@ -110,6 +225,8 @@ QString aiFailureMessage(AiFailure failure)
         return QStringLiteral("No AI endpoint, model, or API key is configured.");
     case AiFailure::UnsupportedEndpoint:
         return QStringLiteral("The AI endpoint was refused: it must use HTTPS.");
+    case AiFailure::RequestTooLarge:
+        return QStringLiteral("The AI request is larger than the size limit.");
     case AiFailure::NoProvider:
         return QStringLiteral("No AI provider is installed.");
     case AiFailure::Timeout:
@@ -189,6 +306,9 @@ QString AiProviderSettingsStore::toJson(const AiProviderSettings &settings)
     QJsonObject root;
     root[QStringLiteral("schemaVersion")] = kSchemaVersion;
     root[QStringLiteral("enabled")] = settings.enabled;
+    root[QStringLiteral("provider")] =
+        settings.providerProblem().isEmpty() ? settings.provider.trimmed().toLower()
+                                             : kGroqProvider;
     root[QStringLiteral("endpoint")] = settings.endpoint.trimmed();
     root[QStringLiteral("model")] = settings.model.trimmed();
     root[QStringLiteral("timeoutSeconds")] = clampedTimeout(settings.timeoutSeconds);
@@ -213,6 +333,11 @@ AiProviderSettings AiProviderSettingsStore::fromJson(const QString &json, bool *
     if (schemaVersion > kSchemaVersion) return settings;
 
     settings.enabled = root.value(QStringLiteral("enabled")).toBool(false);
+    settings.provider =
+        root.value(QStringLiteral("provider")).toString(kGroqProvider)
+            .trimmed()
+            .toLower();
+    if (settings.provider.isEmpty()) settings.provider = kGroqProvider;
     settings.endpoint =
         root.value(QStringLiteral("endpoint")).toString().trimmed();
     settings.model = root.value(QStringLiteral("model")).toString().trimmed();
@@ -293,6 +418,13 @@ AiAssistResult AiAssistant::explain(const AiContext &context,
     if (!m_settings.enabled) {
         result.status = AiAssistStatus::Disabled;
         result.detail = aiFailureMessage(AiFailure::Disabled);
+        return result;
+    }
+
+    const QString providerProblem = m_settings.providerProblem();
+    if (!providerProblem.isEmpty()) {
+        result.status = AiAssistStatus::Unavailable;
+        result.detail = providerProblem;
         return result;
     }
 
