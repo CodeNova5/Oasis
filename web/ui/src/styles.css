@@ -1617,6 +1617,37 @@ button {
   color: var(--status-danger);
 }
 
+.saver-decision-flags {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.saver-decision-flag {
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 0.6875rem;
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.saver-decision-flag.is-pending {
+  background: rgba(115, 113, 252, 0.14);
+  color: var(--accent-lavender);
+}
+
+.saver-decision-flag.is-resolved {
+  background: rgba(61, 213, 152, 0.14);
+  color: var(--status-active);
+}
+
+.saver-decision-flag.is-failed {
+  background: rgba(255, 92, 117, 0.12);
+  color: var(--status-danger);
+}
+
 .saver-inspector {
   display: flex;
   flex-direction: column;

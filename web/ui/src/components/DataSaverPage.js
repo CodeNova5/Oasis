@@ -602,12 +602,22 @@ function CapturePanel({ status, preview }) {
   `;
 }
 
-function DecisionRow({ decision, selected, onSelect }) {
+function decisionNoticeStateLabel(noticeState) {
+  if (!noticeState) return '';
+  const pinned = noticeState.action === 'always_allow';
+  if (noticeState.phase === 'pending') return pinned ? 'Pinning…' : 'Allowing…';
+  if (noticeState.phase === 'resolved') return pinned ? 'Pinned' : 'Allowed once';
+  if (noticeState.phase === 'failed') return 'Action failed';
+  return '';
+}
+
+function DecisionRow({ decision, selected, onSelect, noticeState }) {
   const action = ACTION_LABELS[decision.action] || decision.action || 'Decision';
   const origin = ORIGIN_LABELS[decision.origin] || decision.origin;
   const enforcement = ENFORCEMENT_LABELS[decision.enforcement.status] || 'Not applied';
   const failing =
     decision.enforcement.status === 'failed' || decision.enforcement.status === 'partial';
+  const flag = decisionNoticeStateLabel(noticeState);
   const meta = [
     origin,
     decision.tier === null ? '' : `tier ${decision.tier}`,
@@ -621,6 +631,7 @@ function DecisionRow({ decision, selected, onSelect }) {
         type="button"
         class=${`saver-decision${selected ? ' is-selected' : ''}`}
         aria-pressed=${selected}
+        aria-busy=${noticeState?.phase === 'pending'}
         data-decision-key=${decision.key}
         onClick=${() => onSelect(decision.key)}
       >
@@ -631,19 +642,26 @@ function DecisionRow({ decision, selected, onSelect }) {
           <strong>${decision.executable || decision.domain || 'Unknown target'}</strong>
           <small>${meta.join(' · ')}</small>
         </span>
-        <span class=${`saver-decision-status${failing ? ' is-failure' : ''}`}>
-          ${enforcement}
+        <span class="saver-decision-flags">
+          ${flag
+            ? html`<span class=${`saver-decision-flag is-${noticeState.phase}`}>
+                ${flag}
+              </span>`
+            : null}
+          <span class=${`saver-decision-status${failing ? ' is-failure' : ''}`}>
+            ${enforcement}
+          </span>
         </span>
       </button>
     </li>
   `;
 }
 
-function DecisionActions({ decision }) {
+function DecisionActions({ decision, noticeState, onApply }) {
   const [confirming, setConfirming] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [outcome, setOutcome] = useState('');
-  const [error, setError] = useState('');
+  const busy = noticeState?.phase === 'pending';
+  const outcome = noticeState?.phase === 'resolved' ? noticeState.action : '';
+  const error = noticeState?.phase === 'failed' ? noticeState.message : '';
 
   const labels = {
     allow_once: 'Allow once',
@@ -657,35 +675,18 @@ function DecisionActions({ decision }) {
       'Pin an allow rule for this application? The rule stays until you remove it and takes priority over every automatic decision.',
   };
 
-  const apply = async (action) => {
-    setBusy(true);
-    setError('');
-    try {
-      await performNoticeAction(decision.noticeKey, action, { confirmed: true });
-      setOutcome(action);
-      setConfirming('');
-    } catch (failure) {
-      setError(failure.message || 'The action could not be applied.');
-    } finally {
-      setBusy(false);
-    }
-  };
+  const apply = (action) => onApply(decision, action);
 
-  // Acting from the tray (or a second page) resolves the same notice; the push
-  // carries the applied token, so this inspector shows the outcome too.
+  // A resolved or failed action closes the confirmation block, including one
+  // applied from the tray while it was open.
   useEffect(() => {
-    if (!decision.noticeKey) return undefined;
-    return onEvent((event, payload) => {
-      if (event !== 'datasaver.notice.resolved' || payload?.key !== decision.noticeKey)
-        return;
-      setOutcome((current) => (current ? current : payload.action || 'allow_once'));
+    if (noticeState?.phase === 'resolved' || noticeState?.phase === 'failed')
       setConfirming('');
-    });
-  }, [decision.noticeKey]);
+  }, [noticeState?.phase]);
 
   // Nothing left to offer: the notice was evicted and no action was applied
   // here. A recorded outcome stays visible while this decision is selected.
-  if (!decision.noticeKey && !outcome) return null;
+  if (!decision.noticeKey && !outcome && !error) return null;
 
   return html`
     <div class="saver-inspector-block">
@@ -728,35 +729,31 @@ function DecisionActions({ decision }) {
               <button
                 type="button"
                 class="saver-action-button"
-                onClick=${() => {
-                  setError('');
-                  setConfirming('allow_once');
-                }}
+                onClick=${() => setConfirming('allow_once')}
               >
                 Allow once
               </button>
               <button
                 type="button"
                 class="saver-action-button"
-                onClick=${() => {
-                  setError('');
-                  setConfirming('always_allow');
-                }}
+                onClick=${() => setConfirming('always_allow')}
               >
                 Always allow
               </button>
             </div>`}
       ${error ? html`<p class="saver-error" role="alert">${error}</p>` : null}
-      <p class="saver-ai-note">
-        These actions appear only while the live notice for this decision is still
-        available. Each writes a rule that the next milestone resolves; nothing is
-        enforced directly from this page.
-      </p>
+      ${decision.noticeKey
+        ? html`<p class="saver-ai-note">
+            These actions appear only while the live notice for this decision is
+            still available. Each writes a rule that the next milestone resolves;
+            nothing is enforced directly from this page.
+          </p>`
+        : null}
     </div>
   `;
 }
 
-function DecisionInspector({ decision }) {
+function DecisionInspector({ decision, noticeState, onApply }) {
   if (!decision) {
     return html`
       <aside class="saver-inspector" aria-label="Decision inspector">
@@ -915,7 +912,12 @@ function DecisionInspector({ decision }) {
             </p>`}
       </div>
 
-      <${DecisionActions} key=${decision.key} decision=${decision} />
+      <${DecisionActions}
+        key=${decision.key}
+        decision=${decision}
+        noticeState=${noticeState}
+        onApply=${onApply}
+      />
 
       <p class="saver-inspector-ids">
         <span>${decision.decisionId}</span>
@@ -931,7 +933,39 @@ function DecisionInspector({ decision }) {
 function DecisionFlowPanel({ status }) {
   const decisions = status.decisions;
   const [selectedKey, setSelectedKey] = useState('');
+  // Action state is per decision, so a row keeps showing what happened even when
+  // its live notice key disappears on the next status poll.
+  const [noticeStates, setNoticeStates] = useState({});
   const listRef = useRef(null);
+
+  const markNotice = (decisionKey, state) =>
+    setNoticeStates((current) => ({ ...current, [decisionKey]: state }));
+
+  const applyNoticeAction = async (decision, action) => {
+    if (!decision.noticeKey) return;
+    markNotice(decision.key, { phase: 'pending', action });
+    try {
+      await performNoticeAction(decision.noticeKey, action, { confirmed: true });
+      markNotice(decision.key, { phase: 'resolved', action });
+    } catch (failure) {
+      markNotice(decision.key, {
+        phase: 'failed',
+        action,
+        message: failure.message || 'The action could not be applied.',
+      });
+    }
+  };
+
+  // A tray action resolves the same notice; the push carries the applied token,
+  // and the decision is found by the notice key it still advertises.
+  useEffect(() => {
+    return onEvent((event, payload) => {
+      if (event !== 'datasaver.notice.resolved' || !payload || !payload.key) return;
+      const match = decisions.find((decision) => decision.noticeKey === payload.key);
+      if (!match) return;
+      markNotice(match.key, { phase: 'resolved', action: payload.action || 'allow_once' });
+    });
+  }, [decisions]);
 
   // The newest decision is shown until the user picks one; a selection that
   // leaves the bounded history falls back to the newest instead of blanking.
@@ -985,11 +1019,16 @@ function DecisionFlowPanel({ status }) {
                     key=${decision.key}
                     decision=${decision}
                     selected=${selected !== null && decision.key === selected.key}
+                    noticeState=${noticeStates[decision.key]}
                     onSelect=${setSelectedKey}
                   />
                 `)}
               </ul>
-              <${DecisionInspector} decision=${selected} />
+              <${DecisionInspector}
+                decision=${selected}
+                noticeState=${selected ? noticeStates[selected.key] : null}
+                onApply=${applyNoticeAction}
+              />
             </div>
           `
         : html`
