@@ -6,6 +6,41 @@
 
 #include "auditlogmodel.h"
 
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QVariantMap>
+
+namespace {
+
+// The Data Saver decision and notice-action payloads both carry `decisionId`;
+// only a notice action additionally carries `actionToken`. Reading the two here
+// keeps the view independent of the full DecisionAudit schema.
+struct DetailsSummary
+{
+    QString decisionId;
+    QString actionToken;
+    QString appliedRuleId;
+
+    bool isNoticeAction() const { return !actionToken.isEmpty(); }
+};
+
+DetailsSummary summaryFor(const QString &details)
+{
+    DetailsSummary summary;
+    if (details.trimmed().isEmpty()) return summary;
+
+    const QJsonDocument document = QJsonDocument::fromJson(details.toUtf8());
+    if (!document.isObject()) return summary;
+
+    const QJsonObject object = document.object();
+    summary.decisionId = object.value(QStringLiteral("decisionId")).toString();
+    summary.actionToken = object.value(QStringLiteral("actionToken")).toString();
+    summary.appliedRuleId = object.value(QStringLiteral("appliedRuleId")).toString();
+    return summary;
+}
+
+} // namespace
+
 AuditLogModel::AuditLogModel(QObject *parent)
     : QAbstractTableModel(parent)
 {
@@ -72,6 +107,13 @@ QVariant AuditLogModel::data(const QModelIndex &index, int role) const
         return QVariant();
 
     const AuditEvent &event = m_events.at(index.row());
+    // The details JSON is parsed only for the roles and the one column that use
+    // it, so scrolling the other columns costs no parsing.
+    const bool needsSummary =
+        role == DecisionIdRole || role == NoticeActionRole || role == Qt::ToolTipRole
+        || (role == Qt::DisplayRole && index.column() == DecisionColumn);
+    const DetailsSummary summary =
+        needsSummary ? summaryFor(event.details) : DetailsSummary();
 
     if (role == TimestampRole) return event.timestamp;
     if (role == TypeRole)      return static_cast<int>(event.type);
@@ -82,6 +124,16 @@ QVariant AuditLogModel::data(const QModelIndex &index, int role) const
     if (role == IdentityIdRole)return event.relatedIdentityId;
     if (role == PolicyIdRole)  return event.relatedPolicyId;
     if (role == DetailsRole)   return event.details;
+    if (role == DecisionIdRole) return summary.decisionId;
+    if (role == NoticeActionRole) {
+        QVariantMap action;
+        if (summary.isNoticeAction()) {
+            action.insert(QStringLiteral("actionToken"), summary.actionToken);
+            action.insert(QStringLiteral("decisionId"), summary.decisionId);
+            action.insert(QStringLiteral("appliedRuleId"), summary.appliedRuleId);
+        }
+        return action;
+    }
 
     if (role == Qt::ToolTipRole) {
         QStringList lines;
@@ -99,6 +151,13 @@ QVariant AuditLogModel::data(const QModelIndex &index, int role) const
             lines << QStringLiteral("Identity: %1").arg(event.relatedIdentityId);
         if (!event.relatedPolicyId.isEmpty())
             lines << QStringLiteral("Policy: %1").arg(event.relatedPolicyId);
+        if (summary.isNoticeAction()) {
+            lines << QStringLiteral("Action: %1").arg(summary.actionToken);
+            if (!summary.appliedRuleId.isEmpty())
+                lines << QStringLiteral("Applied rule: %1").arg(summary.appliedRuleId);
+        }
+        if (!summary.decisionId.isEmpty())
+            lines << QStringLiteral("Decision: %1").arg(summary.decisionId);
         if (!event.details.isEmpty())
             lines << QStringLiteral("Details: %1").arg(event.details);
         return lines.join(QLatin1Char('\n'));
@@ -112,6 +171,7 @@ QVariant AuditLogModel::data(const QModelIndex &index, int role) const
         case ReasonColumn: return event.reason;
         case ResultColumn: return event.result;
         case PolicyColumn: return event.relatedPolicyId;
+        case DecisionColumn: return summary.decisionId;
         default: break;
         }
     }
@@ -130,6 +190,7 @@ QVariant AuditLogModel::headerData(int section, Qt::Orientation orientation, int
     case ReasonColumn: return QStringLiteral("Reason");
     case ResultColumn: return QStringLiteral("Result");
     case PolicyColumn: return QStringLiteral("Policy");
+    case DecisionColumn: return QStringLiteral("Decision");
     default:           return QVariant();
     }
 }
@@ -145,6 +206,8 @@ QHash<int, QByteArray> AuditLogModel::roleNames() const
         { ErrorInfoRole, "errorInfo" },
         { IdentityIdRole,"identityId" },
         { PolicyIdRole,  "policyId" },
-        { DetailsRole,   "details" }
+        { DetailsRole,   "details" },
+        { DecisionIdRole, "decisionId" },
+        { NoticeActionRole, "noticeAction" }
     };
 }

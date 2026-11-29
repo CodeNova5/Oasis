@@ -30,6 +30,10 @@ public:
         ReasonColumn,
         ResultColumn,
         PolicyColumn,
+        /// The decision a Data Saver record belongs to. Present for committed
+        /// decisions and for an applied notice action, whose details carry the
+        /// decision id it reversed; empty for unrelated events.
+        DecisionColumn,
         ColumnCount
     };
 
@@ -42,7 +46,12 @@ public:
         ErrorInfoRole,
         IdentityIdRole,
         PolicyIdRole,
-        DetailsRole
+        DetailsRole,
+        /// The decision id inside `details`, or an empty string.
+        DecisionIdRole,
+        /// Map with `actionToken`, `decisionId`, and `appliedRuleId` for an
+        /// applied notice action; empty for any other event.
+        NoticeActionRole
     };
 
     explicit AuditLogModel(QObject *parent = nullptr);

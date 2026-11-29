@@ -6,6 +6,8 @@
 #include "testharness.h"
 #include "testdeclarations.h"
 
+#include <QVariantMap>
+
 // ─── NG-050: audit event store ──────────────────────────────────────────────
 // The store must timestamp, bound, persist, query, and export events, and the
 // export must never add packet content.
@@ -314,10 +316,13 @@ void testAuditLogModel()
     checkEqual(model.rowCount(), 0, QStringLiteral("a model without a store is empty"));
     model.setStore(&store);
     checkEqual(model.rowCount(), 0, QStringLiteral("a model over an empty store is empty"));
-    checkEqual(model.columnCount(), 6, QStringLiteral("the audit view has six columns"));
+    checkEqual(model.columnCount(), 7, QStringLiteral("the audit view gains a decision column"));
     checkEqual(model.headerData(AuditLogModel::TypeColumn, Qt::Horizontal).toString(),
                QStringLiteral("Type"),
                QStringLiteral("the audit view names its type column"));
+    checkEqual(model.headerData(AuditLogModel::DecisionColumn, Qt::Horizontal).toString(),
+               QStringLiteral("Decision"),
+               QStringLiteral("the audit view names its decision column"));
 
     int changes = 0;
     QObject::connect(&store, &AuditEventStore::changed, &store, [&changes]() { ++changes; });
@@ -415,6 +420,54 @@ void testAuditLogModel()
     store.clear();
     checkEqual(changes, 5, QStringLiteral("clearing notifies the view"));
     checkEqual(model.rowCount(), 0, QStringLiteral("clearing empties the view too"));
+
+    // An applied notice action is visible with its token and the decision it
+    // reversed, and carries a role a detail surface can render.
+    AuditEventStore noticeStore;
+    AuditLogModel noticeModel;
+    noticeModel.setStore(&noticeStore);
+
+    AuditEvent noticeAction;
+    noticeAction.timestamp = now;
+    noticeAction.type = AuditEvent::EventType::UserDecision;
+    noticeAction.scope = QStringLiteral("chromeupdate.exe");
+    noticeAction.reason =
+        QStringLiteral("Data Saver notice action always_allow: Background updater");
+    noticeAction.result = QStringLiteral("always_allow");
+    noticeAction.relatedPolicyId = QStringLiteral("pin_0123456789ab");
+    noticeAction.details = QStringLiteral(
+        "{\"schemaVersion\":1,\"actionToken\":\"always_allow\","
+        "\"decisionId\":\"dec_51c0a9e2\",\"observationId\":\"obs_9f82a1c4\","
+        "\"executable\":\"chromeupdate.exe\",\"appliedRuleId\":\"pin_0123456789ab\","
+        "\"reason\":\"Background updater\"}");
+    noticeStore.append(noticeAction);
+
+    checkEqual(noticeModel.rowCount(), 1,
+               QStringLiteral("an applied notice action is one audit row"));
+    checkEqual(noticeModel.data(noticeModel.index(0, AuditLogModel::ResultColumn)).toString(),
+               QStringLiteral("always_allow"),
+               QStringLiteral("the audit view shows the notice action token"));
+    checkEqual(
+        noticeModel.data(noticeModel.index(0, AuditLogModel::DecisionColumn)).toString(),
+        QStringLiteral("dec_51c0a9e2"),
+        QStringLiteral("the audit view links the decision the action reversed"));
+    checkEqual(noticeModel.data(noticeModel.index(0, AuditLogModel::PolicyColumn)).toString(),
+               QStringLiteral("pin_0123456789ab"),
+               QStringLiteral("the audit view links the rule the action wrote"));
+    const QString noticeTip =
+        noticeModel.data(noticeModel.index(0, AuditLogModel::ResultColumn), Qt::ToolTipRole)
+            .toString();
+    check(noticeTip.contains(QStringLiteral("Action: always_allow"))
+              && noticeTip.contains(QStringLiteral("Decision: dec_51c0a9e2")),
+          QStringLiteral("the tooltip names the action and the decision"));
+    const QVariantMap noticeRole =
+        noticeModel
+            .data(noticeModel.index(0, AuditLogModel::ResultColumn),
+                  AuditLogModel::NoticeActionRole)
+            .toMap();
+    checkEqual(noticeRole.value(QStringLiteral("actionToken")).toString(),
+               QStringLiteral("always_allow"),
+               QStringLiteral("the notice-action role carries the token"));
 
     QSettings().clear();
 }
