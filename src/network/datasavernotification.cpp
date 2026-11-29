@@ -512,7 +512,7 @@ bool alwaysAllow(const FlowObservation &observation, const PolicyDecision &decis
 
 bool applyAllowOnce(NoticeLedger *ledger, const QString &notificationKey,
                     SessionOverrideStore *store, const QDateTime &now,
-                    QString *actionToken, QString *error)
+                    QString *actionToken, QString *appliedId, QString *error)
 {
     if (!ledger) {
         if (error) *error = QStringLiteral("no retained notice ledger");
@@ -525,10 +525,12 @@ bool applyAllowOnce(NoticeLedger *ledger, const QString &notificationKey,
         return false;
     }
 
-    if (!allowOnce(notice.observation, notice.decision, store, now, nullptr, error))
+    SessionOverride created;
+    if (!allowOnce(notice.observation, notice.decision, store, now, &created, error))
         return false;
 
     if (actionToken) *actionToken = allowOnceActionToken();
+    if (appliedId) *appliedId = created.id;
     // Forgetting before returning means a surface reading the ledger after the
     // action cannot still find the entry it just applied.
     ledger->forget(notificationKey);
@@ -537,7 +539,7 @@ bool applyAllowOnce(NoticeLedger *ledger, const QString &notificationKey,
 
 bool applyAlwaysAllow(NoticeLedger *ledger, const QString &notificationKey,
                       bool confirmed, const QDateTime &now,
-                      QString *actionToken, QString *error)
+                      QString *actionToken, QString *appliedId, QString *error)
 {
     if (!ledger) {
         if (error) *error = QStringLiteral("no retained notice ledger");
@@ -550,10 +552,12 @@ bool applyAlwaysAllow(NoticeLedger *ledger, const QString &notificationKey,
         return false;
     }
 
-    if (!alwaysAllow(notice.observation, notice.decision, confirmed, now, nullptr, error))
+    PinnedRule created;
+    if (!alwaysAllow(notice.observation, notice.decision, confirmed, now, &created, error))
         return false;
 
     if (actionToken) *actionToken = alwaysAllowActionToken();
+    if (appliedId) *appliedId = created.id;
     ledger->forget(notificationKey);
     return true;
 }

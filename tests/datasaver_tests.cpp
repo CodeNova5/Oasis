@@ -3001,12 +3001,15 @@ void testDataSaverNoticeLedger()
     actions.retain(QStringLiteral("notice_allow_once"), notice);
     SessionOverrideStore overrides;
     QString token;
+    QString allowOnceId;
     QString error;
     check(applyAllowOnce(&actions, QStringLiteral("notice_allow_once"), &overrides, now,
-                         &token, &error),
+                         &token, &allowOnceId, &error),
           QStringLiteral("Allow Once applies to a retained notice"));
     checkEqual(token, allowOnceActionToken(),
                QStringLiteral("the applied action reports its token"));
+    check(!allowOnceId.isEmpty(),
+          QStringLiteral("the applied action reports the session override id"));
     checkEqual(overrides.count(), 1,
                QStringLiteral("Allow Once writes one session override"));
     check(!actions.evidence(QStringLiteral("notice_allow_once")),
@@ -3020,26 +3023,65 @@ void testDataSaverNoticeLedger()
     pinned.retain(QStringLiteral("notice_always"), notice);
     error.clear();
     check(!applyAlwaysAllow(&pinned, QStringLiteral("notice_always"), false, now, &token,
-                            &error),
+                            nullptr, &error),
           QStringLiteral("Always Allow refuses an unconfirmed action"));
     check(pinned.evidence(QStringLiteral("notice_always")),
           QStringLiteral("a refused action keeps the notice evidence"));
+    QString pinnedId;
     check(applyAlwaysAllow(&pinned, QStringLiteral("notice_always"), true, now, &token,
-                           &error),
+                           &pinnedId, &error),
           QStringLiteral("a confirmed Always Allow applies"));
     checkEqual(token, alwaysAllowActionToken(),
                QStringLiteral("the pinned action reports its token"));
+    check(!pinnedId.isEmpty(),
+          QStringLiteral("the pinned action reports the rule id it wrote"));
     check(!pinned.evidence(QStringLiteral("notice_always")),
           QStringLiteral("applying Always Allow forgets the notice evidence"));
 
     // Missing evidence is refused without disturbing the ledger.
     pinned.retain(QStringLiteral("notice_kept"), notice);
     check(!applyAllowOnce(&pinned, QStringLiteral("notice_gone"), &overrides, now, nullptr,
-                          &error),
+                          nullptr, &error),
           QStringLiteral("an action on an evicted notice is refused"));
     check(!error.isEmpty(), QStringLiteral("the refusal explains the missing notice"));
     check(pinned.evidence(QStringLiteral("notice_kept")),
           QStringLiteral("a refused action leaves other evidence intact"));
+
+    // An applied action is audited with its token and the decision it reversed;
+    // the path handed in is reduced to a base name.
+    DataSaverAudit::NoticeActionRecord actionRecord;
+    actionRecord.actionToken = allowOnceActionToken();
+    actionRecord.decisionId = decision.decisionId;
+    actionRecord.observationId = observation.observationId;
+    actionRecord.executableName = QStringLiteral("C:\\Users\\tester\\ledgerapp.exe");
+    actionRecord.identityId = QStringLiteral("id_ledger");
+    actionRecord.appliedRuleId = allowOnceId;
+    actionRecord.reason = decision.reasonShort;
+    const AuditEvent actionEvent =
+        DataSaverAudit::eventForNoticeAction(actionRecord, now);
+    check(actionEvent.type == AuditEvent::EventType::UserDecision,
+          QStringLiteral("an applied notice action is a user decision"));
+    checkEqual(actionEvent.result, allowOnceActionToken(),
+               QStringLiteral("the audit result is the action token"));
+    checkEqual(actionEvent.relatedPolicyId, allowOnceId,
+               QStringLiteral("the audit links the written session override"));
+    checkEqual(actionEvent.scope, QStringLiteral("ledgerapp.exe"),
+               QStringLiteral("the action audit keeps only the executable base name"));
+    const QJsonObject actionDetails = objectOf(actionEvent.details);
+    checkEqual(actionDetails.value(QStringLiteral("actionToken")).toString(),
+               allowOnceActionToken(),
+               QStringLiteral("the action details carry the token"));
+    checkEqual(actionDetails.value(QStringLiteral("decisionId")).toString(),
+               decision.decisionId,
+               QStringLiteral("the action details name the decision"));
+    checkEqual(actionDetails.value(QStringLiteral("observationId")).toString(),
+               observation.observationId,
+               QStringLiteral("the action details name the observation"));
+    checkEqual(actionDetails.value(QStringLiteral("appliedRuleId")).toString(),
+               allowOnceId,
+               QStringLiteral("the action details name the applied rule"));
+    check(!actionEvent.details.contains(QStringLiteral("tester")),
+          QStringLiteral("the action audit never records an executable path"));
 
     // The confirmed rule lives in the real pinned store; restore the clean slate
     // the rest of the harness expects.

@@ -409,6 +409,11 @@ Enforcement outcomes reuse the shipped vocabulary `EnforcementResult::Status`
   channel outcome that arrives after the decision. `scope` is the normalized target, `reason` is
   `reasonShort`, `result` is the action token plus enforcement status, `relatedPolicyId` and
   `relatedIdentityId` are filled when known. `errorInfo` carries the failure reason.
+- A notice action (Allow Once / Always Allow) writes one `UserDecision` record: `result` is the
+  action token (`allow_once` / `always_allow`), `relatedPolicyId` is the session-override (`ses_…`)
+  or pinned-rule (`pin_…`) id the action wrote, `scope` is the executable base name, and `details`
+  carries `actionToken`, `decisionId`, `observationId`, `executable`, `appliedRuleId`, and the
+  bounded decision reason. The ids tie the reversal to the committed decision it came from.
 - `nextSteps` carries the decision's own bounded advice list (at most 4 entries, 300 characters each),
   so the Data Saver decision inspector can show the recorded recommendation without re-resolving. It
   is advice only and never an instruction the page turns into enforcement.

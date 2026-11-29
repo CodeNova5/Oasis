@@ -18,9 +18,32 @@
 
 #include "networkwidget.h"
 
+#include "datasaveraudit.h"
 #include "datasavernotification.h"
 
 #include <QDateTime>
+
+void NetworkWidget::recordNoticeAction(
+    const DataSaverNotifications::DecisionNotice &notice,
+    const QString &actionToken, const QString &appliedRuleId)
+{
+    DataSaverAudit::NoticeActionRecord record;
+    record.actionToken = actionToken;
+    record.decisionId = notice.decision.decisionId;
+    record.observationId = notice.decision.observationId.isEmpty()
+                               ? notice.observation.observationId
+                               : notice.decision.observationId;
+    record.executableName = notice.executableName.isEmpty()
+                                ? notice.decision.target.executable
+                                : notice.executableName;
+    record.identityId = notice.decision.target.identityId.isEmpty()
+                            ? notice.observation.process.identityId
+                            : notice.decision.target.identityId;
+    record.appliedRuleId = appliedRuleId;
+    record.reason = notice.decision.reasonShort;
+    m_auditStore.append(DataSaverAudit::eventForNoticeAction(
+        record, QDateTime::currentDateTimeUtc()));
+}
 
 void NetworkWidget::retainNotice(
     const QString &notificationKey,
@@ -43,15 +66,25 @@ QString NetworkWidget::noticeKeyForDecision(const QString &decisionId) const
 
 bool NetworkWidget::allowOnceForNotice(const QString &notificationKey, QString *error)
 {
+    // The evidence is read before the action forgets it, so the audit record can
+    // still name the decision the user reversed.
+    DataSaverNotifications::DecisionNotice evidence;
+    if (!noticeEvidence(notificationKey, &evidence)) {
+        if (error) *error = QStringLiteral("the notice is no longer available");
+        return false;
+    }
+
     QString token;
+    QString appliedId;
     // Tier 2 only: a one-hour session override, flow-scoped when the observation
     // has a usable flow id. It never writes to disk and expires on its own.
     if (!DataSaverNotifications::applyAllowOnce(&m_noticeLedger, notificationKey,
                                                 &m_sessionOverrides,
                                                 QDateTime::currentDateTimeUtc(),
-                                                &token, error)) {
+                                                &token, &appliedId, error)) {
         return false;
     }
+    recordNoticeAction(evidence, token, appliedId);
     emit dataSaverNoticeResolved(notificationKey, token);
     return true;
 }
@@ -59,14 +92,22 @@ bool NetworkWidget::allowOnceForNotice(const QString &notificationKey, QString *
 bool NetworkWidget::alwaysAllowForNotice(const QString &notificationKey, bool confirmed,
                                          QString *error)
 {
+    DataSaverNotifications::DecisionNotice evidence;
+    if (!noticeEvidence(notificationKey, &evidence)) {
+        if (error) *error = QStringLiteral("the notice is no longer available");
+        return false;
+    }
+
     QString token;
+    QString appliedId;
     // Tier 1: the pinned store refuses an unconfirmed Allow rule, which is the
     // DS-005 gate behind the Always Allow action.
     if (!DataSaverNotifications::applyAlwaysAllow(&m_noticeLedger, notificationKey, confirmed,
                                                   QDateTime::currentDateTimeUtc(),
-                                                  &token, error)) {
+                                                  &token, &appliedId, error)) {
         return false;
     }
+    recordNoticeAction(evidence, token, appliedId);
     emit dataSaverNoticeResolved(notificationKey, token);
     return true;
 }

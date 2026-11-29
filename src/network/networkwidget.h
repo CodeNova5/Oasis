@@ -325,6 +325,10 @@ private:
     // still be applied after the fact. Bounded; the oldest entry is dropped.
     void retainNotice(const QString &notificationKey,
                       const DataSaverNotifications::DecisionNotice &evidence);
+    // DS-011/DS-015: one audit record per applied notice action, naming the
+    // action token, the decision it reversed, and the rule it wrote.
+    void recordNoticeAction(const DataSaverNotifications::DecisionNotice &notice,
+                            const QString &actionToken, const QString &appliedRuleId);
     // DS-008: resolve one accepted milestone crossing through the evidence
     // cache and route the result to DS-009 enforcement.
     void evaluateDataSaverCrossing(const FlowObservation &observation,

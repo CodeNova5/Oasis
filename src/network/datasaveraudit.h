@@ -79,4 +79,26 @@ QString detailsText(const DecisionRecord &record);
 /// reinterpreted.
 AuditEvent eventFor(const DecisionRecord &record,
                     const QDateTime &now = QDateTime());
+
+/// One reversal action applied to a delivered notice (DS-011/DS-015). The
+/// action token is the result, the decision and observation ids link back to
+/// the committed decision, and `appliedRuleId` is the session-override or
+/// pinned-rule id the action wrote. The executable is reduced to a base name,
+/// so a path can never enter the audit log.
+struct NoticeActionRecord
+{
+    QString actionToken;      // allow_once / always_allow
+    QString decisionId;
+    QString observationId;
+    QString executableName;
+    QString identityId;
+    QString appliedRuleId;
+    QString reason;           // decision reasonShort, bounded
+};
+
+/// A `UserDecision` event whose `result` is the action token and whose
+/// `relatedPolicyId` is the applied rule. The details carry the same ids for a
+/// reader that correlates a notice action with its decision.
+AuditEvent eventForNoticeAction(const NoticeActionRecord &record,
+                                const QDateTime &now = QDateTime());
 } // namespace DataSaverAudit

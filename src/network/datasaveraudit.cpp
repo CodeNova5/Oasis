@@ -240,4 +240,38 @@ AuditEvent eventFor(const DecisionRecord &record, const QDateTime &now)
     return event;
 }
 
+AuditEvent eventForNoticeAction(const NoticeActionRecord &record, const QDateTime &now)
+{
+    const QDateTime stamp = now.isValid() ? now.toUTC() : QDateTime::currentDateTimeUtc();
+    const QString action = bounded(record.actionToken, 32);
+    const QString detail = bounded(record.reason, kMaxReasonChars);
+
+    AuditEvent event;
+    event.timestamp = stamp;
+    // A notice action writes a rule the user owns, so it is a user decision and
+    // never an automatic one, whichever tier wrote it (1 or 2).
+    event.type = AuditEvent::EventType::UserDecision;
+    event.scope = executableBaseName(record.executableName);
+    event.reason = QStringLiteral("Data Saver notice action");
+    if (!action.isEmpty())
+        event.reason += QStringLiteral(" ") + action;
+    if (!detail.isEmpty())
+        event.reason += QStringLiteral(": ") + detail;
+    event.result = action;
+    event.relatedIdentityId = bounded(record.identityId, kMaxRuleIdChars);
+    event.relatedPolicyId = bounded(record.appliedRuleId, kMaxRuleIdChars);
+
+    QJsonObject details;
+    details[QStringLiteral("schemaVersion")] = kSchemaVersion;
+    details[QStringLiteral("actionToken")] = action;
+    details[QStringLiteral("decisionId")] = bounded(record.decisionId, 64);
+    details[QStringLiteral("observationId")] = bounded(record.observationId, 64);
+    details[QStringLiteral("executable")] = event.scope;
+    details[QStringLiteral("appliedRuleId")] = bounded(record.appliedRuleId, kMaxRuleIdChars);
+    details[QStringLiteral("reason")] = detail;
+    event.details = QString::fromUtf8(
+        QJsonDocument(details).toJson(QJsonDocument::Compact));
+    return event;
+}
+
 } // namespace DataSaverAudit

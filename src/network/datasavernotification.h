@@ -140,13 +140,16 @@ bool alwaysAllow(const FlowObservation &observation, const PolicyDecision &decis
 
 /// The two reversal actions applied to a retained notice. On success the entry
 /// is forgotten before returning and `actionToken` receives the token a surface
-/// treats as resolved; any refusal leaves the evidence in place for a retry or
-/// an inspection.
+/// treats as resolved; `appliedId` is the session-override or pinned-rule id the
+/// action wrote, so an audit record can link the result. Any refusal leaves the
+/// evidence in place for a retry or an inspection.
 bool applyAllowOnce(NoticeLedger *ledger, const QString &notificationKey,
                     SessionOverrideStore *store, const QDateTime &now = QDateTime(),
-                    QString *actionToken = nullptr, QString *error = nullptr);
+                    QString *actionToken = nullptr, QString *appliedId = nullptr,
+                    QString *error = nullptr);
 
 bool applyAlwaysAllow(NoticeLedger *ledger, const QString &notificationKey,
                       bool confirmed, const QDateTime &now = QDateTime(),
-                      QString *actionToken = nullptr, QString *error = nullptr);
+                      QString *actionToken = nullptr, QString *appliedId = nullptr,
+                      QString *error = nullptr);
 } // namespace DataSaverNotifications
