@@ -27,6 +27,7 @@
 #pragma once
 
 #include <QDateTime>
+#include <QHash>
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
@@ -70,6 +71,31 @@ struct DecisionNotice
     QString executableName;
 };
 
+/// Bounded retention of the evidence behind delivered notices (DS-011), so a
+/// surface can act on a notice minutes after it was shown. Keyed by the
+/// notification key; a repeat replaces the evidence without creating a second
+/// slot, and the oldest entry is evicted past the cap. `keyForDecision()` is the
+/// bridge's route from a committed decision (DS-015) back to the live notice.
+class NoticeLedger
+{
+public:
+    static constexpr int kMaxEntries = 24;
+
+    void retain(const QString &notificationKey, const DecisionNotice &notice);
+    bool evidence(const QString &notificationKey,
+                  DecisionNotice *notice = nullptr) const;
+    /// The newest retained key for `decisionId`, empty when none is retained.
+    QString keyForDecision(const QString &decisionId) const;
+    /// Drops one entry. A resolved notice must not be offered again.
+    void forget(const QString &notificationKey);
+    int size() const { return static_cast<int>(m_evidence.size()); }
+    void clear();
+
+private:
+    QHash<QString, DecisionNotice> m_evidence;
+    QStringList m_order;
+};
+
 /// True for decisions the user should see: throttle, block, or an advisory
 /// notice. An allow decision is silent.
 bool shouldNotify(const PolicyDecision &decision);
@@ -111,4 +137,16 @@ bool allowOnce(const FlowObservation &observation, const PolicyDecision &decisio
 bool alwaysAllow(const FlowObservation &observation, const PolicyDecision &decision,
                  bool confirmed, const QDateTime &now = QDateTime(),
                  PinnedRule *created = nullptr, QString *error = nullptr);
+
+/// The two reversal actions applied to a retained notice. On success the entry
+/// is forgotten before returning and `actionToken` receives the token a surface
+/// treats as resolved; any refusal leaves the evidence in place for a retry or
+/// an inspection.
+bool applyAllowOnce(NoticeLedger *ledger, const QString &notificationKey,
+                    SessionOverrideStore *store, const QDateTime &now = QDateTime(),
+                    QString *actionToken = nullptr, QString *error = nullptr);
+
+bool applyAlwaysAllow(NoticeLedger *ledger, const QString &notificationKey,
+                      bool confirmed, const QDateTime &now = QDateTime(),
+                      QString *actionToken = nullptr, QString *error = nullptr);
 } // namespace DataSaverNotifications

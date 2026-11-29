@@ -236,6 +236,10 @@ QString messageFor(const DataSaverNotifications::DecisionNotice &notice)
 
 namespace DataSaverNotifications {
 
+// Out-of-class definition so the bound can be passed by reference (the test
+// harness' checkEqual takes its arguments by const reference).
+constexpr int NoticeLedger::kMaxEntries;
+
 QString allowOnceActionToken() { return kAllowOnceToken; }
 QString alwaysAllowActionToken() { return kAlwaysAllowToken; }
 QString inspectActionToken() { return kInspectToken; }
@@ -372,6 +376,66 @@ QJsonObject evidenceSummary(const DecisionNotice &notice)
     return summary;
 }
 
+void NoticeLedger::retain(const QString &notificationKey, const DecisionNotice &notice)
+{
+    if (notificationKey.isEmpty())
+        return;
+
+    // A repeat of the same key replaces the evidence without growing the order
+    // list, so the entry keeps its position and is evicted last.
+    if (!m_evidence.contains(notificationKey))
+        m_order.append(notificationKey);
+    m_evidence.insert(notificationKey, notice);
+
+    while (m_order.size() > kMaxEntries)
+        m_evidence.remove(m_order.takeFirst());
+}
+
+bool NoticeLedger::evidence(const QString &notificationKey, DecisionNotice *notice) const
+{
+    if (notificationKey.isEmpty())
+        return false;
+
+    const auto found = m_evidence.constFind(notificationKey);
+    if (found == m_evidence.constEnd())
+        return false;
+
+    if (notice)
+        *notice = found.value();
+    return true;
+}
+
+QString NoticeLedger::keyForDecision(const QString &decisionId) const
+{
+    if (decisionId.isEmpty())
+        return QString();
+
+    // Newest first, so two retained notices for the same decision cannot return
+    // an older key.
+    for (auto it = m_order.crbegin(); it != m_order.crend(); ++it) {
+        const auto found = m_evidence.constFind(*it);
+        if (found == m_evidence.constEnd())
+            continue;
+        if (found->decision.decisionId == decisionId)
+            return *it;
+    }
+    return QString();
+}
+
+void NoticeLedger::forget(const QString &notificationKey)
+{
+    if (notificationKey.isEmpty())
+        return;
+    m_evidence.remove(notificationKey);
+    m_order.removeAll(notificationKey);
+}
+
+void NoticeLedger::clear()
+{
+    m_evidence.clear();
+    m_order.clear();
+}
+
 bool allowOnce(const FlowObservation &observation, const PolicyDecision &decision,
                SessionOverrideStore *store, const QDateTime &now,
                SessionOverride *created, QString *error)
@@ -443,6 +507,54 @@ bool alwaysAllow(const FlowObservation &observation, const PolicyDecision &decis
     if (!PinnedRuleStore::add(rule, confirmed, error))
         return false;
     if (created) *created = rule;
+    return true;
+}
+
+bool applyAllowOnce(NoticeLedger *ledger, const QString &notificationKey,
+                    SessionOverrideStore *store, const QDateTime &now,
+                    QString *actionToken, QString *error)
+{
+    if (!ledger) {
+        if (error) *error = QStringLiteral("no retained notice ledger");
+        return false;
+    }
+
+    DecisionNotice notice;
+    if (!ledger->evidence(notificationKey, &notice)) {
+        if (error) *error = QStringLiteral("the notice is no longer available");
+        return false;
+    }
+
+    if (!allowOnce(notice.observation, notice.decision, store, now, nullptr, error))
+        return false;
+
+    if (actionToken) *actionToken = allowOnceActionToken();
+    // Forgetting before returning means a surface reading the ledger after the
+    // action cannot still find the entry it just applied.
+    ledger->forget(notificationKey);
+    return true;
+}
+
+bool applyAlwaysAllow(NoticeLedger *ledger, const QString &notificationKey,
+                      bool confirmed, const QDateTime &now,
+                      QString *actionToken, QString *error)
+{
+    if (!ledger) {
+        if (error) *error = QStringLiteral("no retained notice ledger");
+        return false;
+    }
+
+    DecisionNotice notice;
+    if (!ledger->evidence(notificationKey, &notice)) {
+        if (error) *error = QStringLiteral("the notice is no longer available");
+        return false;
+    }
+
+    if (!alwaysAllow(notice.observation, notice.decision, confirmed, now, nullptr, error))
+        return false;
+
+    if (actionToken) *actionToken = alwaysAllowActionToken();
+    ledger->forget(notificationKey);
     return true;
 }
 

@@ -2921,6 +2921,135 @@ void testDataSaverNotifications()
     settingsStore.sync();
 }
 
+// ─── DS-011/DS-015: retained notice evidence and its reversal actions ───────
+// The page's decision inspector routes an action back to the notice key, so the
+// bounded ledger and the forget-on-success rule are tested without a widget.
+
+void testDataSaverNoticeLedger()
+{
+    using namespace DataSaverNotifications;
+
+    const QDateTime now = flowTestTime();
+    FlowObservation observation = makeMilestoneObservation(
+        QStringLiteral("flow_bbbbbbbbbbbbbbbb"), QStringLiteral("pid:300:3000"),
+        QStringLiteral("updates.example.com"), 12 * VolumeMilestone::kMiB);
+    observation.process.exeName = QStringLiteral("ledgerapp.exe");
+
+    PolicyDecision decision = makeCacheableProfileDecision(observation);
+    decision.decisionId = QStringLiteral("dec_ledger000042");
+    decision.target.executable = QStringLiteral("ledgerapp.exe");
+    decision.evidence.executable = QStringLiteral("ledgerapp.exe");
+
+    DecisionNotice notice;
+    notice.observation = observation;
+    notice.decision = decision;
+
+    NoticeLedger ledger;
+    checkEqual(ledger.size(), 0, QStringLiteral("a new notice ledger is empty"));
+    check(!ledger.evidence(QStringLiteral("notice_missing")),
+          QStringLiteral("unknown notice evidence is refused"));
+    check(ledger.keyForDecision(decision.decisionId).isEmpty(),
+          QStringLiteral("an unknown decision has no retained notice key"));
+
+    ledger.retain(QStringLiteral("notice_old"), notice);
+    checkEqual(ledger.size(), 1, QStringLiteral("a retained notice occupies one slot"));
+    checkEqual(ledger.keyForDecision(decision.decisionId), QStringLiteral("notice_old"),
+               QStringLiteral("the decision maps back to its notice key"));
+    DecisionNotice stored;
+    check(ledger.evidence(QStringLiteral("notice_old"), &stored),
+          QStringLiteral("the retained evidence can be read back"));
+    checkEqual(stored.decision.decisionId, decision.decisionId,
+               QStringLiteral("the retained evidence keeps the decision"));
+
+    // A repeat replaces the evidence in place instead of growing the ledger.
+    ledger.retain(QStringLiteral("notice_old"), notice);
+    checkEqual(ledger.size(), 1,
+               QStringLiteral("repeating one key does not add a second slot"));
+
+    // The newest retained key wins when a decision produced more than one.
+    ledger.retain(QStringLiteral("notice_new"), notice);
+    checkEqual(ledger.keyForDecision(decision.decisionId), QStringLiteral("notice_new"),
+               QStringLiteral("the newest retained notice is returned first"));
+
+    // Retention is bounded and eviction drops the oldest entry first.
+    ledger.clear();
+    checkEqual(ledger.size(), 0, QStringLiteral("clearing the ledger drops every entry"));
+    for (int index = 0; index < NoticeLedger::kMaxEntries; ++index) {
+        DecisionNotice extra = notice;
+        extra.decision.decisionId = QStringLiteral("dec_extra%1").arg(index);
+        ledger.retain(QStringLiteral("notice_extra%1").arg(index), extra);
+    }
+    checkEqual(ledger.size(), NoticeLedger::kMaxEntries,
+               QStringLiteral("the ledger keeps the documented number of notices"));
+
+    DecisionNotice newest = notice;
+    newest.decision.decisionId = QStringLiteral("dec_newest");
+    ledger.retain(QStringLiteral("notice_newest"), newest);
+    checkEqual(ledger.size(), NoticeLedger::kMaxEntries,
+               QStringLiteral("one more notice still fits the cap"));
+    check(!ledger.evidence(QStringLiteral("notice_extra0")),
+          QStringLiteral("the oldest notice is evicted first"));
+    check(ledger.evidence(QStringLiteral("notice_newest")),
+          QStringLiteral("the newest notice survives eviction"));
+    checkEqual(ledger.keyForDecision(QStringLiteral("dec_newest")),
+               QStringLiteral("notice_newest"),
+               QStringLiteral("the evicting retain keeps the new decision mapping"));
+
+    // Allow Once writes a session override and forgets the evidence, so the
+    // action cannot be offered or applied a second time.
+    NoticeLedger actions;
+    actions.retain(QStringLiteral("notice_allow_once"), notice);
+    SessionOverrideStore overrides;
+    QString token;
+    QString error;
+    check(applyAllowOnce(&actions, QStringLiteral("notice_allow_once"), &overrides, now,
+                         &token, &error),
+          QStringLiteral("Allow Once applies to a retained notice"));
+    checkEqual(token, allowOnceActionToken(),
+               QStringLiteral("the applied action reports its token"));
+    checkEqual(overrides.count(), 1,
+               QStringLiteral("Allow Once writes one session override"));
+    check(!actions.evidence(QStringLiteral("notice_allow_once")),
+          QStringLiteral("applying Allow Once forgets the notice evidence"));
+    check(actions.keyForDecision(decision.decisionId).isEmpty(),
+          QStringLiteral("a resolved notice no longer maps to its decision"));
+
+    // An unconfirmed Always Allow is refused by the pinned store, and the
+    // evidence stays available so the user can confirm.
+    NoticeLedger pinned;
+    pinned.retain(QStringLiteral("notice_always"), notice);
+    error.clear();
+    check(!applyAlwaysAllow(&pinned, QStringLiteral("notice_always"), false, now, &token,
+                            &error),
+          QStringLiteral("Always Allow refuses an unconfirmed action"));
+    check(pinned.evidence(QStringLiteral("notice_always")),
+          QStringLiteral("a refused action keeps the notice evidence"));
+    check(applyAlwaysAllow(&pinned, QStringLiteral("notice_always"), true, now, &token,
+                           &error),
+          QStringLiteral("a confirmed Always Allow applies"));
+    checkEqual(token, alwaysAllowActionToken(),
+               QStringLiteral("the pinned action reports its token"));
+    check(!pinned.evidence(QStringLiteral("notice_always")),
+          QStringLiteral("applying Always Allow forgets the notice evidence"));
+
+    // Missing evidence is refused without disturbing the ledger.
+    pinned.retain(QStringLiteral("notice_kept"), notice);
+    check(!applyAllowOnce(&pinned, QStringLiteral("notice_gone"), &overrides, now, nullptr,
+                          &error),
+          QStringLiteral("an action on an evicted notice is refused"));
+    check(!error.isEmpty(), QStringLiteral("the refusal explains the missing notice"));
+    check(pinned.evidence(QStringLiteral("notice_kept")),
+          QStringLiteral("a refused action leaves other evidence intact"));
+
+    // The confirmed rule lives in the real pinned store; restore the clean slate
+    // the rest of the harness expects.
+    QSettings settingsStore;
+    settingsStore.beginGroup(PinnedRuleStore::storageGroup());
+    settingsStore.remove(QString());
+    settingsStore.endGroup();
+    settingsStore.sync();
+}
+
 // ─── DS-013: asynchronous, opt-in AI classification ─────────────────────────
 // The local decision is already committed before anything is queued. A provider
 // answer is one strict JSON object with no locally-assigned fields, and it only
@@ -3439,6 +3568,7 @@ void runDataSaverTests()
     testDataSaverEnforcement();
     testDataSaverDecisionAudit();
     testDataSaverNotifications();
+    testDataSaverNoticeLedger();
     testDataSaverAiClassification();
     testDataSaverAiAsyncPipeline();
 }

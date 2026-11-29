@@ -219,9 +219,6 @@ public:
     // The evidence behind a notice, for the Inspect action. False once the
     // notice has been evicted from the bounded retention window or its action
     // was applied.
-    // Drops the evidence behind a notice whose action was just applied, so a
-    // second surface cannot offer the same reversal again.
-    void forgetNotice(const QString &notificationKey);
     bool noticeEvidence(const QString &notificationKey,
                         DataSaverNotifications::DecisionNotice *evidence) const;
     // DS-015: the live notice key behind a committed decision, so the page's
@@ -380,10 +377,10 @@ private:
     // reads the active set on every crossing, so the reversal applies without a
     // restart and expires on its own.
     SessionOverrideStore m_sessionOverrides;
-    // DS-011: delivered notices whose actions are still offered. Insertion order
-    // is kept so the oldest entry can be evicted past the cap.
-    QHash<QString, DataSaverNotifications::DecisionNotice> m_noticeEvidence;
-    QStringList m_noticeOrder;
+    // DS-011: delivered notices whose actions are still offered. The bounded
+    // map lives in DataSaverNotifications so the harness can test the lookup and
+    // the forget-on-success rule without a widget (DS-015).
+    DataSaverNotifications::NoticeLedger m_noticeLedger;
     // DS-009: a foreground-change lease ends when this pid changes.
     quint32 m_lastDataSaverForegroundPid = 0;
 
