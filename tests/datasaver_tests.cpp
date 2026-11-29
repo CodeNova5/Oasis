@@ -6,6 +6,12 @@
 #include "testharness.h"
 #include "testdeclarations.h"
 
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QThread>
+
+#include <functional>
+
 #include "network/datasavernotification.h"
 
 // ─── DS-002: Data Saver Off/Enforce persistence and migration ──────────────
@@ -3209,6 +3215,185 @@ void testDataSaverAiClassification()
           QStringLiteral("the forbidden-field list covers the locally-assigned fields"));
 }
 
+// ─── DS-017: provider and asynchronous pipeline tests ──────────────────────
+// A fake provider drives the real queue: the answer is parsed and guarded on
+// the object thread, the exact outbound context is checked for excluded fields,
+// and every failure or cancellation leaves the local fallback in force.
+
+namespace {
+
+class RecordingAiProvider : public AiProvider
+{
+public:
+    QString name() const override { return QStringLiteral("recording-provider"); }
+
+    AiProviderResponse explain(const AiContextPayload &payload,
+                               const AiProviderSettings &) override
+    {
+        if (delayMs > 0)
+            QThread::msleep(static_cast<unsigned long>(delayMs));
+        ++calls;
+        lastPayload = payload.json;
+        return response;
+    }
+
+    int calls = 0;
+    int delayMs = 0;
+    QString lastPayload;
+    AiProviderResponse response;
+};
+
+bool pumpUntil(const std::function<bool()> &done, int timeoutMs)
+{
+    QElapsedTimer timer;
+    timer.start();
+    while (!done() && timer.elapsed() < timeoutMs)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    return done();
+}
+
+} // namespace
+
+void testDataSaverAiAsyncPipeline()
+{
+    using Action = NetworkPolicy::Action;
+    const QDateTime now = flowTestTime();
+
+    FlowObservation observation = makeMilestoneObservation(
+        QStringLiteral("flow_cccccccccccccccc"), QStringLiteral("pid:300:3000"),
+        QStringLiteral("cdn.example.net"), 12 * VolumeMilestone::kMiB);
+    observation.process.exeName = QStringLiteral("helper.exe");
+    observation.process.exePath = QStringLiteral("C:\\Apps\\helper.exe");
+
+    ResolverInput input;
+    input.signature.observation = observation;
+    input.mode = DataSaverMode::Mode::Enforce;
+    input.now = now;
+    input.gentleThrottleAvailable = true;
+
+    SignatureResult signature;  // unknown activity: the fallback already committed
+    signature.matched = false;
+    signature.classification = SignatureClassification::Unknown;
+
+    AiClassificationRequest request;
+    request.input = input;
+    request.signature = signature;
+    request.observationId = observation.observationId;
+    // The worker compares the queue time with wall-clock time when the answer
+    // arrives, so this test starts from the real clock.
+    request.queuedAt = QDateTime::currentDateTimeUtc();
+
+    AiProviderSettings settings;
+    settings.enabled = true;
+    // Loopback HTTP is the supported local-provider form; the fake ignores it.
+    settings.endpoint = QStringLiteral("http://127.0.0.1:8080/v1/chat/completions");
+    settings.model = QStringLiteral("test-model");
+    AiAssistant assistant(settings);
+
+    RecordingAiProvider provider;
+    provider.response.ok = true;
+    provider.response.text = QStringLiteral(
+        R"({"action":"throttle","confidence":0.92,"classification":"app_update","reasonShort":"Background updater.","throttle":{"rxBitsPerSecond":409600}})");
+    assistant.setProvider(&provider);
+
+    DataSaverAiClassifier classifier;
+    DecisionCache cache;
+    classifier.setAssistant(&assistant);
+    classifier.setCache(&cache, CacheContext());
+    check(classifier.isOptIn(),
+          QStringLiteral("an enabled assistant opts the classifier in"));
+
+    QString acceptedId;
+    QList<PolicyDecision> acceptedDecisions;
+    QString rejectedId;
+    QString rejectedToken;
+    QObject::connect(&classifier, &DataSaverAiClassifier::classificationAccepted,
+                     &classifier, [&](const QString &id, const PolicyDecision &decision) {
+                         acceptedId = id;
+                         acceptedDecisions.append(decision);
+                     });
+    QObject::connect(&classifier, &DataSaverAiClassifier::classificationRejected,
+                     &classifier, [&](const QString &id, const QString &token) {
+                         rejectedId = id;
+                         rejectedToken = token;
+                     });
+
+    AiClassificationOutcome queued = AiClassificationOutcome::Unavailable;
+    check(classifier.enqueue(request, &queued) && queued == AiClassificationOutcome::Accepted,
+          QStringLiteral("an eligible request is queued"));
+    check(pumpUntil([&]() { return !acceptedId.isEmpty() || !rejectedId.isEmpty(); }, 8000),
+          QStringLiteral("the worker result is delivered on the object thread"));
+    check(acceptedId == request.observationId && rejectedId.isEmpty(),
+          QStringLiteral("the accepted result is addressed to its observation"));
+    checkEqual(provider.calls, 1, QStringLiteral("the provider was called once"));
+    check(acceptedDecisions.size() == 1
+              && acceptedDecisions.first().origin == DecisionOrigin::Ai
+              && acceptedDecisions.first().action == Action::Throttle,
+          QStringLiteral("the delivered decision is the validated tier-4 AI decision"));
+    checkEqual(cache.count(), 1,
+               QStringLiteral("an accepted result is cached for later evaluations"));
+
+    // The exact outbound document is redacted metadata only.
+    const QString payload = provider.lastPayload;
+    check(!payload.isEmpty() && payload.toUtf8().size() <= AiContext::kMaxBytes,
+          QStringLiteral("the bounded context is the request body"));
+    check(!payload.contains(QStringLiteral("cdn.example.net")),
+          QStringLiteral("the raw destination is not sent"));
+    check(!payload.contains(QStringLiteral("192.168.1.100"))
+              && !payload.contains(QStringLiteral("C:\\Apps")),
+          QStringLiteral("no local address or executable path is sent"));
+    check(!payload.contains(QStringLiteral("GROQ_API_KEY")),
+          QStringLiteral("no credential name or value is in the payload"));
+
+    // A provider failure rejects the result and adds nothing to the cache.
+    provider.response = AiProviderResponse();
+    provider.response.failure = AiFailure::Timeout;
+    provider.response.detail = QStringLiteral("the fake provider timed out");
+    acceptedId.clear();
+    rejectedId.clear();
+    rejectedToken.clear();
+    check(classifier.enqueue(request, &queued),
+          QStringLiteral("a retry for the same observation is queued"));
+    check(pumpUntil([&]() { return !acceptedId.isEmpty() || !rejectedId.isEmpty(); }, 8000),
+          QStringLiteral("a failed call reports a result"));
+    check(rejectedToken == QStringLiteral("timeout") && acceptedId.isEmpty(),
+          QStringLiteral("the timeout is reported as a bounded token"));
+    checkEqual(cache.count(), 1,
+               QStringLiteral("a failed classification adds no cache entry"));
+
+    // A user opt-out cancels work already in flight and drops its result.
+    provider.response = AiProviderResponse();
+    provider.response.ok = true;
+    provider.response.text = QStringLiteral(
+        R"({"action":"notify_then_continue","confidence":0.8,"classification":"telemetry","reasonShort":"Advisory."})");
+    provider.delayMs = 150;
+    acceptedId.clear();
+    rejectedId.clear();
+    rejectedToken.clear();
+    check(classifier.enqueue(request, &queued),
+          QStringLiteral("the slow request is queued"));
+    classifier.setOptIn(false);
+    pumpUntil([]() { return false; }, 400);
+    check(acceptedId.isEmpty() && rejectedId.isEmpty(),
+          QStringLiteral("an opt-out discards an in-flight result"));
+    checkEqual(classifier.inFlightCount(), 0,
+               QStringLiteral("the cancelled slot is released"));
+
+    // Cancelling one observation drops only that result.
+    classifier.setOptIn(true);
+    acceptedId.clear();
+    rejectedId.clear();
+    rejectedToken.clear();
+    check(classifier.enqueue(request, &queued),
+          QStringLiteral("a request is queued after re-enabling"));
+    classifier.cancel(request.observationId);
+    pumpUntil([]() { return false; }, 400);
+    check(acceptedId.isEmpty() && rejectedId.isEmpty(),
+          QStringLiteral("a cancelled observation produces no result"));
+    checkEqual(classifier.queuedCount(), 0,
+               QStringLiteral("the queue is empty after cancellation"));
+}
+
 void runDataSaverTests()
 {
     testDataSaverModeContract();
@@ -3224,4 +3409,5 @@ void runDataSaverTests()
     testDataSaverDecisionAudit();
     testDataSaverNotifications();
     testDataSaverAiClassification();
+    testDataSaverAiAsyncPipeline();
 }

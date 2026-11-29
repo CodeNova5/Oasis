@@ -257,7 +257,7 @@ This backlog implements [DATA_SAVER_AUTOMATION_PRD.md](DATA_SAVER_AUTOMATION_PRD
 
 ### DS-017 Add provider and asynchronous pipeline tests
 
-- **Status:** Not started
+- **Status:** Partial
 - **Type:** test
 - **Priority:** P1
 - **Dependencies:** DS-012, DS-013
@@ -266,7 +266,7 @@ This backlog implements [DATA_SAVER_AUTOMATION_PRD.md](DATA_SAVER_AUTOMATION_PRD
   - Fake-server/provider tests cover success, missing key, malformed/oversized response, timeout, HTTP failure, cancellation, and user opt-out.
   - Exact outbound payload is checked for excluded path/IP/policy/packet fields and configured redaction.
   - Every failure path returns to the already-applied local fallback; provider output cannot bypass resolver validation or precedence.
-- **Validation:** Automated tests run offline using a local fake endpoint; no real API key is required.
+- **Validation:** `tests/datasaver_tests.cpp` `testDataSaverAiAsyncPipeline` drives the real `DataSaverAiClassifier` with an in-process fake provider and pumps the Qt event loop: a valid answer is delivered on the object thread as a validated tier-4 `ai` decision and stored in the DS-007 cache; the provider's exact bounded document is checked for the raw domain, a local address, an executable path, and any credential name; a timeout is reported as the `timeout` token with no cache write; a user opt-out in mid-flight and a per-observation cancel both discard the worker result; the queue returns to empty. `testDataSaverAiClassification` adds the pure-path matrix: every `AiFailure` mapping, malformed/prose responses, an oversized answer, forbidden locally-assigned fields, a newer schema, weak and low-confidence throttles, staleness, and the already-applied fallback that a rejection never overwrites. `tests/ai_tests.cpp` already covers the shipped adapter's missing-key and unsafe-endpoint refusals without a request, and the resolver precedence tests show a pinned rule beating a stored AI candidate. Not covered yet: a live loopback HTTP fake server for the adapter's success, oversized-body, and HTTP-error parsing (the adapter has no injection seam, so this needs a socket server in the harness), and an application-level run. No real API key is required by any of these tests, and the harness result is pending because the user runs that build, so this ticket stays Partial.
 
 ### DS-018 Validate live Windows enforcement and rollback
 
