@@ -73,6 +73,9 @@ static QList<AuditEvent> mergeAuditEvents(const QList<AuditEvent> &first,
 void NetworkWidget::reloadAiProviderSettings()
 {
     m_aiAssistant.setSettings(AiProviderSettingsStore().load());
+    // DS-013: the classifier follows the freshly loaded opt-in, and disabling it
+    // drops work that was queued under the previous settings.
+    m_aiClassifier.setOptIn(m_aiAssistant.settings().enabled);
 }
 
 RecommendationContext NetworkWidget::recommendationContextFor(const ActivityQuery &query,
@@ -881,8 +884,14 @@ void NetworkWidget::setDataSaverMode(DataSaverMode::Mode mode)
     QSettings settings;
     const bool persisted = DataSaverMode::save(settings, mode);
 
-    if (leavingEnforceMode)
+    if (leavingEnforceMode) {
+        // DS-013: nothing should come back from a provider once Data Saver is
+        // off, and the evidence it was queued for is no longer being evaluated.
+        m_aiClassifier.cancelAll();
+        m_aiPendingObservations.clear();
+        m_aiAttemptedObservations.clear();
         restoreAllDataSaverPolicies();
+    }
 
     ui->lblStatus->setText(mode == DataSaverMode::Mode::Off
                                ? QStringLiteral("Data Saver is off.")

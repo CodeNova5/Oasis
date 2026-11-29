@@ -19,6 +19,7 @@
 #include "datasavernotification.h"
 #include "datasavercache.h"
 #include "datasaverdecision.h"
+#include "datasaverai.h"
 #include "datasaverenforcement.h"
 #include "datasavermode.h"
 #include "flowobservation.h"
@@ -128,6 +129,13 @@ private slots:
     void onCaptureStarted();
     void onCaptureStopped();
 
+    // DS-013: one optional AI classification finished. The local decision was
+    // already applied before the request left the process.
+    void onDataSaverAiAccepted(const QString &observationId,
+                               const PolicyDecision &decision);
+    void onDataSaverAiRejected(const QString &observationId,
+                               const QString &outcomeToken);
+
     void onBandwidthDetected(const BandwidthEvent &event);
     void onThrottleApplied(const QString &executablePath, const ThrottleResult &result);
     void onThrottleRemoved(const QString &executablePath, const ThrottleResult &result);
@@ -183,6 +191,12 @@ public:
     // from versioned settings at construction; the legacy Monitor state no
     // longer exists and a stored one migrates to Off.
     DataSaverMode::Mode dataSaverMode() const { return m_dataSaverMode; }
+    // DS-013: the optional AI classifier is off until the user opts in. Only
+    // unknown activity that already resolved to the tier-5 fallback is queued,
+    // and the answer is committed only through the normal resolver path. The
+    // caller owns persistence of the choice.
+    void setDataSaverAiOptIn(bool enabled);
+    bool dataSaverAiOptIn() const { return m_aiClassifier.isOptIn(); }
     // DS-011 actions on a delivered notice, addressed by the coordinator key the
     // notice carried. Allow Once writes a tier-2 session override that expires
     // on its own; Always Allow writes a tier-1 pinned rule and therefore needs
@@ -394,6 +408,15 @@ private:
     // until the user configures it.
     std::unique_ptr<OpenAiCompatibleProvider> m_aiProvider;
     AiAssistant                 m_aiAssistant;
+    // DS-013: bounded asynchronous classification for unknown activity. Declared
+    // after the assistant so it is destroyed first and cannot outlive its
+    // provider. Accepted results are cached, then re-resolved on the normal
+    // path so pins and profile rules keep precedence.
+    DataSaverAiClassifier       m_aiClassifier;
+    QHash<QString, FlowObservation> m_aiPendingObservations;
+    // One provider attempt per observation, so a refused or failed answer can
+    // never loop the same evidence back into the queue.
+    QSet<QString>               m_aiAttemptedObservations;
     // NG-050: bounded local audit trail of detections, decisions, policy
     // changes, enforcement outcomes, and attribution changes. It is persisted
     // by the store itself; nothing here uploads it.

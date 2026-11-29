@@ -285,6 +285,14 @@ NetworkWidget::NetworkWidget(QWidget *parent)
     // saved; the adapter never applies a policy by itself.
     m_aiProvider = std::make_unique<OpenAiCompatibleProvider>();
     m_aiAssistant.setProvider(m_aiProvider.get());
+    // DS-013: the classifier reuses the same assistant and evidence cache. It
+    // starts disabled because the assistant loaded the persisted opt-in.
+    m_aiClassifier.setAssistant(&m_aiAssistant);
+    m_aiClassifier.setCache(&m_decisionCache, m_decisionCacheContext);
+    connect(&m_aiClassifier, &DataSaverAiClassifier::classificationAccepted,
+            this, &NetworkWidget::onDataSaverAiAccepted);
+    connect(&m_aiClassifier, &DataSaverAiClassifier::classificationRejected,
+            this, &NetworkWidget::onDataSaverAiRejected);
     m_throttlePolicies = new ThrottlePolicyManager(this);
     // QoS changes run on a worker thread, so results arrive asynchronously.
     connect(m_throttlePolicies, &ThrottlePolicyManager::throttleApplied,
@@ -575,6 +583,9 @@ NetworkWidget::NetworkWidget(QWidget *parent)
 
 NetworkWidget::~NetworkWidget()
 {
+    // DS-013: drop any optional classification still in flight; its result is
+    // not wanted once the widget is going away.
+    m_aiClassifier.cancelAll();
     m_monitor->stopCapture();
     m_monitor->wait(1500);
     // DS-009: app exit withdraws every Data Saver-owned control. The managers
@@ -933,6 +944,75 @@ void NetworkWidget::evaluateDataSaverCrossing(const FlowObservation &observation
                                    ? QStringLiteral("The Data Saver control could not be applied.")
                                    : outcome.message);
     }
+
+    // DS-013: only the tier-5 fallback leaves room for an optional classifier,
+    // and by now that decision is applied, audited, and notified. Queuing is
+    // metadata-only and bounded; nothing on this path waits for a provider.
+    if (m_dataSaverMode == DataSaverMode::Mode::Enforce
+        && resolution.decision.origin == DecisionOrigin::Fallback
+        && m_aiClassifier.isOptIn()
+        && !m_aiAttemptedObservations.contains(evaluation.observationId)) {
+        AiClassificationRequest aiRequest;
+        aiRequest.input = input;
+        aiRequest.signature = resolution.signature;
+        aiRequest.observationId = evaluation.observationId;
+        aiRequest.queuedAt = input.now;
+        AiClassificationOutcome aiOutcome = AiClassificationOutcome::Unavailable;
+        if (m_aiClassifier.enqueue(aiRequest, &aiOutcome)) {
+            m_aiAttemptedObservations.insert(evaluation.observationId);
+            m_aiPendingObservations.insert(evaluation.observationId, evaluation);
+            if (m_aiAttemptedObservations.size() > 512)
+                m_aiAttemptedObservations.clear();
+        }
+    }
+}
+
+void NetworkWidget::setDataSaverAiOptIn(bool enabled)
+{
+    AiProviderSettings settings = m_aiAssistant.settings();
+    settings.enabled = enabled;
+    m_aiAssistant.setSettings(settings);
+    m_aiClassifier.setOptIn(enabled);
+    if (!enabled) {
+        m_aiPendingObservations.clear();
+        m_aiAttemptedObservations.clear();
+    }
+}
+
+void NetworkWidget::onDataSaverAiAccepted(const QString &observationId,
+                                          const PolicyDecision &decision)
+{
+    Q_UNUSED(decision)
+    const FlowObservation observation = m_aiPendingObservations.take(observationId);
+    if (observation.observationId.isEmpty()) return;
+
+    // The classifier stored the recommendation in the evidence cache, so this
+    // is an ordinary evaluation: a pin, session override, or profile rule that
+    // appeared while the call was in flight still wins, and DS-009/010/011
+    // commit whatever the resolver chooses.
+    MilestoneCrossing crossing;
+    crossing.observationId = observationId;
+    crossing.timestamp = observation.timestamp;
+    crossing.milestoneIndex = observation.metrics.milestoneIndex;
+    crossing.milestoneBytes = observation.metrics.milestoneBytes;
+    crossing.flowId = observation.flow.flowId;
+    crossing.processInstanceId = observation.process.processInstanceId;
+    crossing.domain = observation.flow.domain;
+    evaluateDataSaverCrossing(observation, crossing);
+}
+
+void NetworkWidget::onDataSaverAiRejected(const QString &observationId,
+                                          const QString &outcomeToken)
+{
+    m_aiPendingObservations.remove(observationId);
+    AuditEvent event;
+    event.type = AuditEvent::EventType::Classification;
+    event.scope = QStringLiteral("Data Saver AI classification");
+    event.reason = QStringLiteral("optional AI classification was not applied");
+    event.result = outcomeToken;
+    event.details = QStringLiteral("observation %1; the local fallback remains in force")
+                        .arg(observationId);
+    m_auditStore.append(event);
 }
 
 void NetworkWidget::recordEnforcementOutcome(
