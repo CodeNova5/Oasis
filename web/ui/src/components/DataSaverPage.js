@@ -23,6 +23,121 @@ const PREVIEW_STATUS = {
   ],
   auditEvents: 128,
   capture: { running: true, adapter: 'Wi-Fi (metered)' },
+  // Mirrors the native `decisions` rows: one committed record per milestone
+  // crossing, with its evidence and the real enforcement result.
+  decisions: [
+    {
+      timestamp: '2026-11-29T09:41:12Z',
+      decisionId: 'dec_51c0a9e2',
+      observationId: 'obs_9f82a1c4',
+      flowId: 'flow_3ab19d0e',
+      origin: 'profile',
+      tier: 3,
+      action: 'throttle',
+      scope: 'executable',
+      direction: 'download',
+      rateBitsPerSecond: 512000,
+      until: 'milestone_next',
+      confidence: 0.94,
+      targetExecutable: 'code.exe',
+      identityId: 'id_code',
+      domain: 'update.code.visualstudio.com',
+      matchedRuleId: 'profile:app_update+deferrable',
+      reason: 'Background updater crossing the 10 MiB milestone.',
+      milestone: { index: 1, bytes: 10485760 },
+      evidence: {
+        foregroundState: 'foreground_idle',
+        uxProfile: 'deferrable',
+        domainConfidence: 'strong_inference',
+        multiplexed: false,
+        shared: false,
+      },
+      enforcement: {
+        status: 'applied',
+        changed: true,
+        policyId: 'dsauto_0123456789ab',
+        channels: 'WinDivert download',
+        message: 'Receive rate cap active',
+      },
+      nextSteps: [
+        'Let the update finish on an unmetered network.',
+        'Pin an allow rule if this update is urgent.',
+      ],
+    },
+    {
+      timestamp: '2026-11-29T09:38:04Z',
+      decisionId: 'dec_7b21f0d3',
+      observationId: 'obs_1c4e77aa',
+      flowId: 'flow_8d2f11b0',
+      origin: 'pinned',
+      tier: 1,
+      action: 'allow',
+      scope: 'domain',
+      direction: 'both',
+      rateBitsPerSecond: 0,
+      until: 'milestone_next',
+      confidence: 1,
+      targetExecutable: 'chrome.exe',
+      identityId: 'id_chrome',
+      domain: 'meet.google.com',
+      matchedRuleId: 'pin_1111111111111111',
+      reason: 'A pinned allow rule covers this destination.',
+      milestone: { index: 2, bytes: 20971520 },
+      evidence: {
+        foregroundState: 'foreground_active',
+        uxProfile: 'interactive',
+        domainConfidence: 'confirmed',
+        multiplexed: false,
+        shared: false,
+      },
+      enforcement: {
+        status: 'not_applied',
+        changed: false,
+        policyId: '',
+        channels: '',
+        message: '',
+      },
+      nextSteps: ['No action needed; the pinned rule stays in effect.'],
+    },
+    {
+      timestamp: '2026-11-29T09:31:47Z',
+      decisionId: 'dec_c0de4a19',
+      observationId: 'obs_58b2d001',
+      flowId: 'flow_44c9af02',
+      origin: 'fallback',
+      tier: 5,
+      action: 'notify',
+      scope: 'executable',
+      direction: 'upload',
+      rateBitsPerSecond: 0,
+      until: 'foreground_change',
+      confidence: 0,
+      targetExecutable: 'backup-agent.exe',
+      identityId: 'id_backup',
+      domain: '',
+      matchedRuleId: '',
+      reason: 'Unknown background activity passed the safety checks.',
+      milestone: { index: 1, bytes: 10485760 },
+      evidence: {
+        foregroundState: 'background',
+        uxProfile: 'unclassified',
+        domainConfidence: 'unknown',
+        multiplexed: false,
+        shared: false,
+      },
+      enforcement: {
+        status: 'not_applied',
+        changed: false,
+        policyId: '',
+        channels: '',
+        message: '',
+      },
+      nextSteps: [
+        'Allow it once to finish this upload without a limit.',
+        'Always allow it if this backup should never be shaped.',
+      ],
+    },
+  ],
 };
 
 // Browser/preview fixture for the optional-AI panel. It mirrors the native
@@ -98,6 +213,168 @@ const shieldMark = html`<svg width="16" height="16" viewBox="0 0 24 24" fill="no
   <path d="M12 8v3.4M12 14.6v.1" />
 </svg>`;
 
+const ACTION_LABELS = {
+  allow: 'Allow',
+  notify: 'Notify',
+  ask: 'Ask',
+  throttle: 'Throttle',
+  block: 'Block',
+  schedule: 'Schedule',
+  no_action: 'No action',
+};
+
+const ORIGIN_LABELS = {
+  pinned: 'Pinned rule',
+  session: 'Session override',
+  profile: 'Profile match',
+  cache: 'Cache hit',
+  ai: 'AI classification',
+  fallback: 'Fallback',
+};
+
+const SCOPE_LABELS = {
+  executable: 'Executable',
+  domain: 'Domain',
+  flow: 'Flow',
+  group: 'Group',
+};
+
+const DIRECTION_LABELS = {
+  download: 'Download',
+  upload: 'Upload',
+  both: 'Both directions',
+};
+
+const ENFORCEMENT_LABELS = {
+  not_applied: 'Not applied',
+  requested: 'Requested',
+  applied: 'Applied',
+  partial: 'Partial',
+  failed: 'Failed',
+};
+
+const FOREGROUND_LABELS = {
+  foreground_active: 'Foreground active',
+  foreground_idle: 'Foreground idle',
+  background: 'Background',
+  unknown: 'Unknown',
+};
+
+const DOMAIN_CONFIDENCE_LABELS = {
+  confirmed: 'Confirmed',
+  strong_inference: 'Strong inference',
+  weak_inference: 'Weak inference',
+  unknown: 'Unknown',
+};
+
+const UNTIL_LABELS = {
+  milestone_next: 'Next milestone',
+  foreground_change: 'Foreground change',
+  session_end: 'Session end',
+  manual_override: 'Manual override',
+};
+
+function cleanText(value) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function finiteNumber(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function formatBytes(bytes) {
+  const value = Number(bytes) || 0;
+  if (value <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let scaled = value;
+  let unit = 0;
+  while (scaled >= 1024 && unit < units.length - 1) {
+    scaled /= 1024;
+    unit += 1;
+  }
+  const digits = unit === 0 || scaled >= 100 ? 0 : 1;
+  return `${scaled.toFixed(digits)} ${units[unit]}`;
+}
+
+function formatRate(bits) {
+  const value = Number(bits) || 0;
+  if (value <= 0) return 'No limit';
+  if (value >= 1e6) return `${(value / 1e6).toFixed(2)} Mbps`;
+  if (value >= 1e3) return `${Math.round(value / 1e3)} kbps`;
+  return `${Math.round(value)} bps`;
+}
+
+function formatDecisionTime(timestamp) {
+  const date = new Date(cleanText(timestamp));
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+/**
+ * Normalises one committed decision row from `datasaver.status`. The page never
+ * recomputes a decision: every field is the bounded record the native side
+ * audited, and an unknown token is shown as its raw value rather than guessed.
+ */
+function normalizeDecision(row) {
+  if (!row || typeof row !== 'object') return null;
+
+  const decisionId = cleanText(row.decisionId);
+  if (!decisionId) return null;
+
+  const evidence = row.evidence && typeof row.evidence === 'object' ? row.evidence : {};
+  const enforcement =
+    row.enforcement && typeof row.enforcement === 'object' ? row.enforcement : {};
+  const milestone = row.milestone && typeof row.milestone === 'object' ? row.milestone : {};
+  const conflict = row.conflict && typeof row.conflict === 'object' ? row.conflict : null;
+  const confidence = finiteNumber(row.confidence);
+
+  return {
+    key: decisionId,
+    decisionId,
+    observationId: cleanText(row.observationId),
+    timestamp: cleanText(row.timestamp),
+    origin: cleanText(row.origin),
+    tier: finiteNumber(row.tier),
+    action: cleanText(row.action),
+    scope: cleanText(row.scope),
+    direction: cleanText(row.direction),
+    rateBitsPerSecond: finiteNumber(row.rateBitsPerSecond) || 0,
+    until: cleanText(row.until),
+    confidence: confidence === null ? null : Math.min(1, Math.max(0, confidence)),
+    executable: cleanText(row.targetExecutable),
+    domain: cleanText(row.domain),
+    matchedRuleId: cleanText(row.matchedRuleId),
+    reason: cleanText(row.reason),
+    milestoneIndex: finiteNumber(milestone.index),
+    milestoneBytes: finiteNumber(milestone.bytes) || 0,
+    evidence: {
+      foregroundState: cleanText(evidence.foregroundState),
+      uxProfile: cleanText(evidence.uxProfile),
+      domainConfidence: cleanText(evidence.domainConfidence),
+      multiplexed: evidence.multiplexed === true,
+      shared: evidence.shared === true,
+    },
+    enforcement: {
+      status: cleanText(enforcement.status),
+      channels: cleanText(enforcement.channels),
+      message: cleanText(enforcement.message),
+      policyId: cleanText(enforcement.policyId),
+    },
+    nextSteps: (Array.isArray(row.nextSteps) ? row.nextSteps : [])
+      .map((step) => cleanText(step))
+      .filter(Boolean)
+      .slice(0, 4),
+    conflict: conflict
+      ? {
+          tier: finiteNumber(conflict.conflictingTier),
+          resolution: cleanText(conflict.resolution),
+          detail: cleanText(conflict.detail),
+        }
+      : null,
+  };
+}
+
 /**
  * Normalises `datasaver.status` (schemaVersion 1). `mode.token` is the
  * canonical field; `mode.value` is deprecated. Anything unknown fails closed to
@@ -123,6 +400,9 @@ function normalizeStatus(payload) {
         ? payload.capture.adapter.trim()
         : '',
     },
+    decisions: Array.isArray(payload?.decisions)
+      ? payload.decisions.map(normalizeDecision).filter(Boolean)
+      : [],
   };
 }
 
@@ -315,6 +595,292 @@ function CapturePanel({ status, preview }) {
           <dd>${preview ? 'Preview fixture' : 'Native service'}</dd>
         </div>
       </dl>
+    </section>
+  `;
+}
+
+function DecisionRow({ decision, selected, onSelect }) {
+  const action = ACTION_LABELS[decision.action] || decision.action || 'Decision';
+  const origin = ORIGIN_LABELS[decision.origin] || decision.origin;
+  const enforcement = ENFORCEMENT_LABELS[decision.enforcement.status] || 'Not applied';
+  const failing =
+    decision.enforcement.status === 'failed' || decision.enforcement.status === 'partial';
+  const meta = [
+    origin,
+    decision.tier === null ? '' : `tier ${decision.tier}`,
+    decision.domain,
+    formatDecisionTime(decision.timestamp),
+  ].filter(Boolean);
+
+  return html`
+    <li>
+      <button
+        type="button"
+        class=${`saver-decision${selected ? ' is-selected' : ''}`}
+        aria-pressed=${selected}
+        data-decision-key=${decision.key}
+        onClick=${() => onSelect(decision.key)}
+      >
+        <span class=${`saver-decision-action saver-decision-action--${decision.action || 'unknown'}`}>
+          ${action}
+        </span>
+        <span class="saver-decision-main">
+          <strong>${decision.executable || decision.domain || 'Unknown target'}</strong>
+          <small>${meta.join(' · ')}</small>
+        </span>
+        <span class=${`saver-decision-status${failing ? ' is-failure' : ''}`}>
+          ${enforcement}
+        </span>
+      </button>
+    </li>
+  `;
+}
+
+function DecisionInspector({ decision }) {
+  if (!decision) {
+    return html`
+      <aside class="saver-inspector" aria-label="Decision inspector">
+        <p class="saver-ai-note">Select a decision to inspect its evidence.</p>
+      </aside>
+    `;
+  }
+
+  const action = ACTION_LABELS[decision.action] || decision.action || 'Unknown action';
+  const origin = ORIGIN_LABELS[decision.origin] || decision.origin || 'Unknown precedence';
+  const enforcement =
+    ENFORCEMENT_LABELS[decision.enforcement.status] ||
+    decision.enforcement.status ||
+    'Not reported';
+  const failing =
+    decision.enforcement.status === 'failed' || decision.enforcement.status === 'partial';
+  const isThrottle = decision.action === 'throttle' && decision.rateBitsPerSecond > 0;
+  const precedence = [
+    origin,
+    decision.tier === null ? '' : `tier ${decision.tier}`,
+  ].filter(Boolean).join(' · ');
+
+  return html`
+    <aside class="saver-inspector" aria-label="Decision inspector" aria-live="polite">
+      <header class="saver-inspector-head">
+        <div>
+          <span class="saver-eyebrow">Inspector</span>
+          <h3>${decision.executable || decision.domain || 'Unknown target'}</h3>
+        </div>
+        <span class=${`saver-decision-status${failing ? ' is-failure' : ''}`}>
+          ${enforcement}
+        </span>
+      </header>
+
+      <dl class="saver-fields saver-inspector-fields">
+        <div class="saver-field">
+          <dt>Decision</dt>
+          <dd>
+            ${action} · ${SCOPE_LABELS[decision.scope] || decision.scope || 'Unknown scope'}
+            · ${DIRECTION_LABELS[decision.direction] || decision.direction || 'Unknown direction'}
+          </dd>
+        </div>
+        <div class="saver-field">
+          <dt>Precedence</dt>
+          <dd>
+            ${precedence}${decision.matchedRuleId ? ` · ${decision.matchedRuleId}` : ''}
+          </dd>
+        </div>
+        <div class="saver-field">
+          <dt>Confidence</dt>
+          <dd>
+            ${decision.confidence === null
+              ? 'Not reported'
+              : `${Math.round(decision.confidence * 100)}%`}
+          </dd>
+        </div>
+        <div class="saver-field">
+          <dt>Milestone</dt>
+          <dd>
+            ${decision.milestoneIndex === null ? 'Not reported' : `#${decision.milestoneIndex}`}
+            · ${formatBytes(decision.milestoneBytes)}
+          </dd>
+        </div>
+        ${isThrottle
+          ? html`<div class="saver-field">
+              <dt>Limit</dt>
+              <dd>
+                ${formatRate(decision.rateBitsPerSecond)} · until
+                ${(UNTIL_LABELS[decision.until] || decision.until || 'unknown').toLowerCase()}
+              </dd>
+            </div>`
+          : null}
+        <div class="saver-field">
+          <dt>Destination</dt>
+          <dd>${decision.domain || 'Not named for this decision'}</dd>
+        </div>
+      </dl>
+
+      <div class="saver-inspector-block">
+        <h4>Evidence</h4>
+        <dl class="saver-fields saver-inspector-fields">
+          <div class="saver-field">
+            <dt>Foreground</dt>
+            <dd>
+              ${FOREGROUND_LABELS[decision.evidence.foregroundState] ||
+                decision.evidence.foregroundState || 'Unknown'}
+            </dd>
+          </div>
+          <div class="saver-field">
+            <dt>UX profile</dt>
+            <dd>${decision.evidence.uxProfile || 'Unclassified'}</dd>
+          </div>
+          <div class="saver-field">
+            <dt>Destination confidence</dt>
+            <dd>
+              ${DOMAIN_CONFIDENCE_LABELS[decision.evidence.domainConfidence] ||
+                decision.evidence.domainConfidence || 'Unknown'}
+            </dd>
+          </div>
+          <div class="saver-field">
+            <dt>Flow shape</dt>
+            <dd>${decision.evidence.shared ? 'Shared flow' : 'Dedicated flow'}</dd>
+          </div>
+        </dl>
+        ${decision.evidence.multiplexed
+          ? html`<p class="saver-ai-note">
+              This destination multiplexes several services, so attribution stays
+              conservative.
+            </p>`
+          : null}
+      </div>
+
+      <div class="saver-inspector-block">
+        <h4>Enforcement result</h4>
+        <dl class="saver-fields saver-inspector-fields">
+          <div class="saver-field">
+            <dt>Status</dt>
+            <dd>${enforcement}</dd>
+          </div>
+          <div class="saver-field">
+            <dt>Channels</dt>
+            <dd>${decision.enforcement.channels || 'No channel changed a control'}</dd>
+          </div>
+          ${decision.enforcement.policyId
+            ? html`<div class="saver-field">
+                <dt>Policy</dt>
+                <dd class="tabular-nums">${decision.enforcement.policyId}</dd>
+              </div>`
+            : null}
+        </dl>
+        ${decision.enforcement.message
+          ? html`<p class="saver-ai-note">${decision.enforcement.message}</p>`
+          : null}
+      </div>
+
+      ${decision.reason
+        ? html`<p class="saver-inspector-reason">${decision.reason}</p>`
+        : null}
+      ${decision.conflict
+        ? html`<p class="saver-ai-note">
+            Tier ${decision.conflict.tier} disagreed;
+            ${decision.conflict.detail || 'the higher-precedence decision was kept'}.
+          </p>`
+        : null}
+
+      <div class="saver-inspector-block">
+        <h4>Safe next steps</h4>
+        ${decision.nextSteps.length > 0
+          ? html`<ol class="saver-inspector-steps">
+              ${decision.nextSteps.map((step, index) => html`
+                <li key=${index}>${step}</li>
+              `)}
+            </ol>`
+          : html`<p class="saver-ai-note">
+              No next step was recorded for this decision.
+            </p>`}
+      </div>
+
+      <p class="saver-inspector-ids">
+        <span>${decision.decisionId}</span>
+        ${decision.observationId ? html`<span>${decision.observationId}</span>` : null}
+        ${formatDecisionTime(decision.timestamp)
+          ? html`<span>${formatDecisionTime(decision.timestamp)}</span>`
+          : null}
+      </p>
+    </aside>
+  `;
+}
+
+function DecisionFlowPanel({ status }) {
+  const decisions = status.decisions;
+  const [selectedKey, setSelectedKey] = useState('');
+  const listRef = useRef(null);
+
+  // The newest decision is shown until the user picks one; a selection that
+  // leaves the bounded history falls back to the newest instead of blanking.
+  const selected =
+    decisions.find((decision) => decision.key === selectedKey) ||
+    decisions[0] ||
+    null;
+
+  const onKeyDown = (event) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const buttons = Array.from(
+      listRef.current ? listRef.current.querySelectorAll('button[data-decision-key]') : [],
+    );
+    if (buttons.length === 0) return;
+
+    const current = buttons.indexOf(document.activeElement);
+    let next = current;
+    if (event.key === 'ArrowDown') next = current < 0 ? 0 : (current + 1) % buttons.length;
+    if (event.key === 'ArrowUp') next = current <= 0 ? buttons.length - 1 : current - 1;
+    if (event.key === 'Home') next = 0;
+    if (event.key === 'End') next = buttons.length - 1;
+
+    event.preventDefault();
+    buttons[next].focus();
+  };
+
+  return html`
+    <section class="saver-panel saver-flow" aria-labelledby="saver-flow-title">
+      <div class="saver-panel-head">
+        <div>
+          <h2 id="saver-flow-title">Recent decisions</h2>
+          <p class="saver-panel-caption">
+            Each committed milestone crossing, with the evidence that produced it and
+            what enforcement actually did.
+          </p>
+        </div>
+        <span class="saver-count">${decisions.length} recent</span>
+      </div>
+
+      ${decisions.length > 0
+        ? html`
+            <div class="saver-flow-grid">
+              <ul
+                class="saver-decision-list"
+                aria-label="Recent Data Saver decisions"
+                ref=${listRef}
+                onKeyDown=${onKeyDown}
+              >
+                ${decisions.map((decision) => html`
+                  <${DecisionRow}
+                    key=${decision.key}
+                    decision=${decision}
+                    selected=${selected !== null && decision.key === selected.key}
+                    onSelect=${setSelectedKey}
+                  />
+                `)}
+              </ul>
+              <${DecisionInspector} decision=${selected} />
+            </div>
+          `
+        : html`
+            <div class="saver-empty">
+              <strong>No decision has been committed yet.</strong>
+              <p>
+                The first sustained background transfer that crosses a milestone
+                appears here, with the tier that decided it and the enforcement
+                result. Pinned rules and one-off allowances always appear as their
+                own decisions.
+              </p>
+            </div>
+          `}
     </section>
   `;
 }
@@ -571,6 +1137,8 @@ export function DataSaverPage() {
         <${ControlsPanel} status=${status} />
         <${CapturePanel} status=${status} preview=${preview} />
       </div>
+
+      <${DecisionFlowPanel} status=${status} />
 
       <${AiPanel}
         ai=${ai}

@@ -40,6 +40,7 @@ constexpr int kMaxDiagnosticChars = 400;
 constexpr int kMaxRuleIdChars = 128;
 constexpr int kMaxCacheKeyChars = 96;
 constexpr int kMaxNameChars = 96;
+constexpr int kMaxNextSteps = 4;
 
 /// Everything one committed decision contributes to its audit record. Fields
 /// are metadata only; `executableName` is reduced to a base name and never
@@ -65,7 +66,9 @@ bool isUserOrigin(DecisionOrigin origin);
 /// "pinned rule", "session override", "profile match", "cache hit", "fallback".
 QString originLabel(DecisionOrigin origin);
 
-/// The bounded metadata JSON stored in `AuditEvent::details`.
+/// The bounded metadata JSON stored in `AuditEvent::details`. `nextSteps` is the
+/// decision's own bounded advice list, kept so the Data Saver decision list
+/// (DS-015) can show what the resolver recommended without re-resolving.
 QJsonObject detailObject(const DecisionRecord &record);
 
 /// Compact form of detailObject(), still bounded.

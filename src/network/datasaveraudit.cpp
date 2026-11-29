@@ -7,6 +7,7 @@
 #include "datasaveraudit.h"
 
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 
 namespace {
@@ -173,6 +174,15 @@ QJsonObject detailObject(const DecisionRecord &record)
             bounded(decision.conflict.detail, kMaxMessageChars);
         details[QStringLiteral("conflict")] = conflict;
     }
+
+    QJsonArray nextSteps;
+    for (const QString &step : decision.nextSteps) {
+        const QString text = bounded(step, kMaxMessageChars);
+        if (text.isEmpty()) continue;
+        nextSteps.append(text);
+        if (nextSteps.size() >= kMaxNextSteps) break;
+    }
+    details[QStringLiteral("nextSteps")] = nextSteps;
 
     QJsonObject enforcement;
     enforcement[QStringLiteral("status")] =

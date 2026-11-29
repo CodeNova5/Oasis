@@ -331,6 +331,98 @@ QJsonObject overviewStatus(ServiceHost *services)
     return result;
 }
 
+// DS-015: the flow/decision list reads the committed records instead of keeping
+// a second history in the widget. Every committed decision is already audited
+// with its enforcement result, so one bounded scan of the newest decision
+// events supplies the page. `AutomaticDecision` and `UserDecision` are shared
+// with policy-restore records, so a candidate must also parse as a DecisionAudit
+// payload (schema, decision id, observation id, tier, action).
+constexpr int kMaxDecisionRows = 20;
+// A long history of non-decision events of the same type cannot make the page's
+// two-second poll unbounded; only the newest candidates are inspected.
+constexpr int kMaxDecisionScan = 400;
+
+bool dataSaverDecisionDetails(const AuditEvent &event, QJsonObject *details)
+{
+    if (event.type != AuditEvent::EventType::AutomaticDecision
+        && event.type != AuditEvent::EventType::UserDecision) {
+        return false;
+    }
+
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(event.details.toUtf8(), &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isObject())
+        return false;
+
+    const QJsonObject object = document.object();
+    if (object.value(QStringLiteral("schemaVersion")).toInt() != 1)
+        return false;
+    if (object.value(QStringLiteral("decisionId")).toString().isEmpty()
+        || object.value(QStringLiteral("observationId")).toString().isEmpty())
+        return false;
+    if (!object.value(QStringLiteral("tier")).isDouble()
+        || !object.value(QStringLiteral("action")).isString())
+        return false;
+
+    *details = object;
+    return true;
+}
+
+QJsonObject dataSaverDecisionRow(const AuditEvent &event, const QJsonObject &details)
+{
+    // Values are copied from the bounded DecisionAudit payload; the row adds the
+    // commit time from the event and groups the milestone fields.
+    QJsonObject row;
+    row.insert(QStringLiteral("timestamp"),
+               event.timestamp.toUTC().toString(Qt::ISODate));
+    const char *const keys[] = {"decisionId", "observationId", "flowId", "origin",
+                                "tier", "action", "scope", "direction",
+                                "rateBitsPerSecond", "until", "confidence",
+                                "targetExecutable", "identityId", "domain",
+                                "matchedRuleId", "reason", "resolverDiagnostic"};
+    for (const char *key : keys) {
+        const QString name = QString::fromLatin1(key);
+        if (details.contains(name))
+            row.insert(name, details.value(name));
+    }
+
+    QJsonObject milestone;
+    milestone.insert(QStringLiteral("index"),
+                     details.value(QStringLiteral("milestoneIndex")));
+    milestone.insert(QStringLiteral("bytes"),
+                     details.value(QStringLiteral("milestoneBytes")));
+    row.insert(QStringLiteral("milestone"), milestone);
+
+    row.insert(QStringLiteral("evidence"), details.value(QStringLiteral("evidence")));
+    row.insert(QStringLiteral("enforcement"),
+               details.value(QStringLiteral("enforcement")));
+    row.insert(QStringLiteral("nextSteps"), details.value(QStringLiteral("nextSteps")));
+    if (details.value(QStringLiteral("conflict")).isObject())
+        row.insert(QStringLiteral("conflict"), details.value(QStringLiteral("conflict")));
+    return row;
+}
+
+QJsonArray dataSaverDecisions(ServiceHost *services)
+{
+    QJsonArray rows;
+    AuditEventStore *audit = services ? services->auditStore() : nullptr;
+    if (!audit) return rows;
+
+    AuditQuery query;
+    query.types << AuditEvent::EventType::AutomaticDecision
+                << AuditEvent::EventType::UserDecision;
+    query.limit = kMaxDecisionScan;
+    const QList<AuditEvent> events = audit->query(query);
+    // Newest first, so the page lists the most recent decision at the top.
+    for (int index = events.size() - 1;
+         index >= 0 && rows.size() < kMaxDecisionRows; --index) {
+        QJsonObject details;
+        if (!dataSaverDecisionDetails(events.at(index), &details)) continue;
+        rows.append(dataSaverDecisionRow(events.at(index), details));
+    }
+    return rows;
+}
+
 QJsonObject dataSaverStatus(ServiceHost *services)
 {
     NetworkWidget *network = services ? services->network() : nullptr;
@@ -367,6 +459,10 @@ QJsonObject dataSaverStatus(ServiceHost *services)
     result.insert(QStringLiteral("throttledExecutables"), throttled);
     result.insert(QStringLiteral("auditEvents"), audit ? audit->count() : 0);
     result.insert(QStringLiteral("capture"), capture);
+    // DS-015: newest-first decision history for the flow list and inspector.
+    // Each row carries the committed decision, its evidence, and its real
+    // enforcement result, so the page never reconstructs any of it.
+    result.insert(QStringLiteral("decisions"), dataSaverDecisions(services));
     return result;
 }
 

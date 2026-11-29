@@ -1503,7 +1503,196 @@ button {
   outline-offset: -2px;
 }
 
+/* Recent decisions: the bounded history beside the inspector (DS-015). */
+.saver-flow-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 1.05fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.saver-decision-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  list-style: none;
+  max-height: 420px;
+  padding-right: 2px;
+  overflow-y: auto;
+}
+
+.saver-decision {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-subtle);
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.saver-decision:hover {
+  border-color: var(--border-strong);
+}
+
+.saver-decision.is-selected {
+  border-color: rgba(115, 113, 252, 0.55);
+  background: rgba(115, 113, 252, 0.12);
+}
+
+.saver-decision:focus-visible {
+  outline: 2px solid var(--accent-lavender);
+  outline-offset: 2px;
+}
+
+.saver-decision-action {
+  flex-shrink: 0;
+  min-width: 64px;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(115, 113, 252, 0.14);
+  color: var(--accent-lavender);
+  font-size: 0.6875rem;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.saver-decision-action--throttle {
+  background: rgba(255, 181, 71, 0.12);
+  color: var(--status-warning);
+}
+
+.saver-decision-action--allow {
+  background: rgba(61, 213, 152, 0.12);
+  color: var(--status-active);
+}
+
+.saver-decision-action--block {
+  background: rgba(255, 92, 117, 0.12);
+  color: var(--status-danger);
+}
+
+.saver-decision-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.saver-decision-main strong {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.saver-decision-main small {
+  color: var(--text-muted);
+  font-size: 0.6875rem;
+  overflow-wrap: anywhere;
+}
+
+.saver-decision-status {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: 0.6875rem;
+  white-space: nowrap;
+}
+
+.saver-decision-status.is-failure {
+  border-color: rgba(255, 92, 117, 0.35);
+  background: rgba(255, 92, 117, 0.1);
+  color: var(--status-danger);
+}
+
+.saver-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-subtle);
+}
+
+.saver-inspector-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.saver-inspector-head h3 {
+  margin-top: 2px;
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.saver-inspector-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.saver-inspector-block h4 {
+  color: var(--text-muted);
+  font-size: 0.6875rem;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.saver-inspector-reason {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.saver-inspector-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-left: 1.1rem;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+.saver-inspector-ids {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+}
+
 @media (max-width: 1100px) {
+  .saver-flow-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .saver-decision-list {
+    max-height: 320px;
+  }
+
   .saver-stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
