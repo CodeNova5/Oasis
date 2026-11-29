@@ -2366,6 +2366,10 @@ void testDataSaverDecisionAudit()
     decision.evidence.executable = QStringLiteral("chromeupdate.exe");
     decision.evidence.milestoneBytes = observation.metrics.milestoneBytes;
     decision.evidence.milestoneIndex = observation.metrics.milestoneIndex;
+    decision.nextSteps = QStringList{
+        QStringLiteral("Defer the update until the device is unmetered."),
+        QStringLiteral("Pin an allow rule if the update is urgent."),
+    };
 
     DecisionRecord record;
     record.observation = observation;
@@ -2454,6 +2458,22 @@ void testDataSaverDecisionAudit()
     checkEqual(details.value(QStringLiteral("resolverDiagnostic")).toString(),
                record.diagnostic,
                QStringLiteral("the audit records the resolver diagnostic"));
+    const QJsonArray nextSteps = details.value(QStringLiteral("nextSteps")).toArray();
+    checkEqual(nextSteps.size(), 2,
+               QStringLiteral("the audit keeps the decision's safe next steps"));
+    checkEqual(nextSteps.at(0).toString(), decision.nextSteps.first(),
+               QStringLiteral("the audit preserves each next step in order"));
+
+    PolicyDecision manySteps = decision;
+    for (int step = 0; step < 6; ++step)
+        manySteps.nextSteps << QStringLiteral("additional step %1").arg(step);
+    DecisionRecord manyStepsRecord = record;
+    manyStepsRecord.decision = manySteps;
+    const QJsonArray cappedSteps = objectOf(eventFor(manyStepsRecord, now).details)
+                                       .value(QStringLiteral("nextSteps"))
+                                       .toArray();
+    checkEqual(cappedSteps.size(), kMaxNextSteps,
+               QStringLiteral("the audit caps next steps at the documented bound"));
 
     const QJsonObject evidence = details.value(QStringLiteral("evidence")).toObject();
     checkEqual(evidence.value(QStringLiteral("foregroundState")).toString(),

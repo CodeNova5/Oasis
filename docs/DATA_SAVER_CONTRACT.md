@@ -409,6 +409,9 @@ Enforcement outcomes reuse the shipped vocabulary `EnforcementResult::Status`
   channel outcome that arrives after the decision. `scope` is the normalized target, `reason` is
   `reasonShort`, `result` is the action token plus enforcement status, `relatedPolicyId` and
   `relatedIdentityId` are filled when known. `errorInfo` carries the failure reason.
+- `nextSteps` carries the decision's own bounded advice list (at most 4 entries, 300 characters each),
+  so the Data Saver decision inspector can show the recorded recommendation without re-resolving. It
+  is advice only and never an instruction the page turns into enforcement.
 - Audit data is metadata only. No payload bytes, credentials, API keys, provider request bodies, or
   raw local addresses. Destination redaction on export remains `AuditEventStore` behavior.
 - Failure to write audit never turns a failed enforcement into success; the in-memory decision
@@ -480,6 +483,14 @@ Rules:
 - `mode.value`: retained for compatibility, `0` or `2` only. It is deprecated; new consumers read
   `mode.token`.
 - `enforcing` remains `mode.token == "enforce"` and is `false` for any unknown value.
+- `decisions`: newest-first, at most 20 committed decision rows, built from the audit store's newest
+  `DecisionAudit` events (at most 400 candidate events inspected, so the page's poll stays bounded).
+  A row carries the row `timestamp`, `decisionId`, `observationId`, `flowId`, `origin`, `tier`,
+  `action`, `scope`, `direction`, `rateBitsPerSecond`, `until`, `confidence`, `targetExecutable`,
+  `identityId`, `domain`, `matchedRuleId`, `reason`, `resolverDiagnostic`, `milestone`
+  (`index`/`bytes`), `evidence`, `enforcement`, `nextSteps`, and `conflict` when one was recorded.
+  An `AutomaticDecision`/`UserDecision` event that does not parse as a DecisionAudit payload (a
+  policy restore or a mode change) is not listed. The array is empty when services are unavailable.
 
 The one command method shipped so far is the mode change (DS-014):
 
