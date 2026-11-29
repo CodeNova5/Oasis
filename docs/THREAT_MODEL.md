@@ -82,6 +82,7 @@ Out of scope: Windows kernel, WinDivert driver internals, Qt/OpenSSL vulnerabili
 | Credential comes from `GROQ_API_KEY`, never from settings | `OpenAiCompatibleProvider::explain` | Sound. |
 | The request body is the redacted AI context document only: no payloads, no full paths | `AiContext`, `OpenAiCompatibleProvider` | Sound by construction; destination masking (NG-036) runs before the payload is built. |
 | A response can never become a policy; it is explanation text and approval still goes through the local dialog | `AiAssistant`, `AiApprovalDialog` | Sound: the model has no path to enforcement. |
+| A Data Saver classifier answer is a strict JSON recommendation without `origin`, `tier`, ids, target, or `enforcement`; anything else is rejected whole while the local fallback stays committed | `DataSaverAi::parseAiDecisionCandidate`, `acceptAiResponse`, `DataSaverAiClassifier` | Sound: the provider passes the same §4.4 guards and tier-4 precedence before it can be applied. |
 
 ## 4. Findings
 

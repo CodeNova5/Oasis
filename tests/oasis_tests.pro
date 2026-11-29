@@ -13,7 +13,7 @@
 #       ./oasis_tests
 ##############################################################################
 
-QT += core network
+QT += core network concurrent
 CONFIG += console c++14
 CONFIG -= app_bundle
 
@@ -48,6 +48,7 @@ SOURCES += \
     ../src/network/datasaverprofiles.cpp \
     ../src/network/datasaverdecision.cpp \
     ../src/network/datasavercache.cpp \
+    ../src/network/datasaverai.cpp \
     ../src/network/datasaverenforcement.cpp \
     ../src/network/datasaveraudit.cpp \
     ../src/network/datasavernotification.cpp \
@@ -97,6 +98,7 @@ HEADERS += \
     ../src/network/datasaverprofiles.h \
     ../src/network/datasaverdecision.h \
     ../src/network/datasavercache.h \
+    ../src/network/datasaverai.h \
     ../src/network/datasaverenforcement.h \
     ../src/network/datasaveraudit.h \
     ../src/network/datasavernotification.h \

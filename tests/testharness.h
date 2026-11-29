@@ -51,6 +51,7 @@
 #include "network/datasaverprofiles.h"
 #include "network/datasaverdecision.h"
 #include "network/datasavercache.h"
+#include "network/datasaverai.h"
 #include "network/datasaverenforcement.h"
 #include "network/datasaveraudit.h"
 #include "network/policy.h"

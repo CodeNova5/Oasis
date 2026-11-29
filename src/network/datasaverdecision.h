@@ -57,7 +57,11 @@ enum class DecisionOrigin {
     Session,
     Profile,
     Cache,
-    Fallback
+    Fallback,
+    /// Optional AI classification (DS-013). Tier 4, like the cache: it may
+    /// recommend a throttle but can never block, and it is committed only after
+    /// the same §4.4 guards the resolver applies to every automatic origin.
+    Ai
 };
 
 QString decisionOriginToken(DecisionOrigin origin);
@@ -160,7 +164,7 @@ struct PolicyDecision
     bool isAutomatic() const
     {
         return origin == DecisionOrigin::Profile || origin == DecisionOrigin::Cache
-               || origin == DecisionOrigin::Fallback;
+               || origin == DecisionOrigin::Fallback || origin == DecisionOrigin::Ai;
     }
 };
 
@@ -173,9 +177,10 @@ struct ResolverInput
     QList<PinnedRule> pinnedRules;
     QList<SessionOverride> sessionOverrides;
 
-    /// Optional tier-4 candidate from DS-007. Ignored unless it is a valid
-    /// cache-origin decision for this executable and domain. A store hit from
-    /// `cache` takes precedence over this explicit candidate.
+    /// Optional tier-4 candidate from DS-007 or the asynchronous AI path
+    /// (DS-013). Ignored unless it is a valid tier-4 decision (`cache` or `ai`)
+    /// for this executable and domain. A store hit from `cache` takes
+    /// precedence over this explicit candidate.
     const PolicyDecision *cachedDecision = nullptr;
 
     /// Optional DS-007 evidence cache. When present, a hit supplies the tier-4
@@ -195,6 +200,26 @@ struct ResolverInput
     QDateTime now;
 };
 
+/**
+ * A decision skeleton for `observation`: a fresh decision id, the observation
+ * id, `createdAt = now`, the observation's target and evidence, and the
+ * origin/tier pair. Every tier starts here, so ids, target, and evidence are
+ * never taken from untrusted input.
+ */
+PolicyDecision decisionBaseFor(const FlowObservation &observation,
+                               DecisionOrigin origin, const QDateTime &now,
+                               const QString &uxProfile = QStringLiteral("unclassified"));
+
+/**
+ * The §4.4 automatic-origin guards. Profile, cache, fallback, and AI candidates
+ * all pass through this one implementation, which downgrades an unsafe
+ * throttle or block to `notify_then_continue` and reports why. A provider
+ * candidate cannot skip a guard by arriving from a different code path.
+ */
+void applyAutomaticGuards(PolicyDecision *decision, const ResolverInput &input,
+                          const SignatureResult &signature,
+                          QStringList *notes = nullptr);
+
 struct DecisionResolution
 {
     bool evaluated = false;            // a decision was produced
@@ -206,6 +231,10 @@ struct DecisionResolution
     QString matchedRuleId;
     QString matchedCacheKey;
     QString diagnostic;
+    /// The local classification that produced this resolution. The async AI
+    /// path (DS-013) reuses it for the guards and the bounded context instead
+    /// of classifying the observation a second time.
+    SignatureResult signature;
 };
 
 class DecisionResolver

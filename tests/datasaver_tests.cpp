@@ -2895,6 +2895,320 @@ void testDataSaverNotifications()
     settingsStore.sync();
 }
 
+// ─── DS-013: asynchronous, opt-in AI classification ─────────────────────────
+// The local decision is already committed before anything is queued. A provider
+// answer is one strict JSON object with no locally-assigned fields, and it only
+// becomes a decision after the shared automatic guards and local validation.
+
+void testDataSaverAiClassification()
+{
+    using Action = NetworkPolicy::Action;
+    const QDateTime now = flowTestTime();
+
+    FlowObservation observation = makeMilestoneObservation(
+        QStringLiteral("flow_bbbbbbbbbbbbbbbb"), QStringLiteral("pid:200:2000"),
+        QStringLiteral("cdn.example.net"), 12 * VolumeMilestone::kMiB);
+    observation.process.exeName = QStringLiteral("helper.exe");
+    observation.metrics.milestoneBytes = 12 * VolumeMilestone::kMiB;
+    observation.metrics.milestoneIndex = 1;
+
+    ResolverInput input;
+    input.signature.observation = observation;
+    input.mode = DataSaverMode::Mode::Enforce;
+    input.now = now;
+    input.gentleThrottleAvailable = true;
+
+    // Only activity the local pass could not name is eligible.
+    SignatureResult signature;
+    signature.matched = false;
+    signature.classification = SignatureClassification::Unknown;
+    signature.confidence = 0.40;
+    check(isUnknownActivity(signature),
+          QStringLiteral("an unmatched, unclassified signature is unknown activity"));
+    SignatureResult known = signature;
+    known.matched = true;
+    known.classification = SignatureClassification::AppUpdate;
+    check(!isUnknownActivity(known),
+          QStringLiteral("a locally classified signature is not sent to AI"));
+    SignatureResult ruled = signature;
+    ruled.profileRuleId = QStringLiteral("profile:telemetry");
+    check(!isUnknownActivity(ruled),
+          QStringLiteral("a profile-rule match is not sent to AI"));
+
+    AiClassificationRequest request;
+    request.input = input;
+    request.signature = signature;
+    request.observationId = observation.observationId;
+    request.queuedAt = now;
+
+    AiProviderResponse response;
+    response.ok = true;
+    response.text = QStringLiteral(
+        R"({"schemaVersion":1,"action":"throttle","scope":"domain","confidence":0.92,"classification":"app_update","reasonShort":"  Background updater crossing the 10 MiB milestone.  ","throttle":{"rxBitsPerSecond":512000,"txBitsPerSecond":0,"until":"milestone_next"},"nextSteps":["Run updates on an unmetered network"]})");
+
+    AiDecisionCandidate candidate;
+    QString parseError;
+    check(parseAiDecisionCandidate(response.text.toUtf8(), &candidate, &parseError),
+          QStringLiteral("the strict parser accepts a bounded recommendation: %1").arg(parseError));
+    check(candidate.action == Action::Throttle
+              && candidate.rateBitsPerSecond
+                     == DataSaverDecision::kGentleThrottleBitsPerSecond,
+          QStringLiteral("a higher automatic rate is capped to 50 KiB/s"));
+    check(candidate.reason.size() <= DataSaverAi::kMaxReasonLength,
+          QStringLiteral("the provider reason is bounded"));
+
+    AiDecisionCandidate noticeCandidate;
+    check(parseAiDecisionCandidate(
+              QByteArrayLiteral("{\"action\":\"notify\",\"confidence\":0.8,"
+                                "\"classification\":\"telemetry\","
+                                "\"reasonShort\":\"Advise the user.\"}"),
+              &noticeCandidate, &parseError),
+          QStringLiteral("a plain notice parses: %1").arg(parseError));
+    check(noticeCandidate.action == Action::Notify && !noticeCandidate.continueAfterNotify,
+          QStringLiteral("a bare notify does not continue"));
+    check(!parseAiDecisionCandidate(QByteArrayLiteral("throttle this app"), &noticeCandidate,
+                                    &parseError)
+              && !parseError.isEmpty(),
+          QStringLiteral("text-only answers are rejected"));
+
+    PolicyDecision decision;
+    QString detail;
+    check(acceptAiResponse(request, response, now, &decision, &detail)
+              == AiClassificationOutcome::Accepted,
+          QStringLiteral("a validated recommendation is accepted: %1").arg(detail));
+    check(decision.origin == DecisionOrigin::Ai && decision.tier == 4,
+          QStringLiteral("AI commits at tier 4 with the ai origin"));
+    check(decision.decisionId.startsWith(QStringLiteral("dec_"))
+              && decision.observationId == observation.observationId,
+          QStringLiteral("ids come from the observation, not the provider"));
+    check(decision.target.executable == QStringLiteral("helper.exe")
+              && decision.target.domain == QStringLiteral("cdn.example.net"),
+          QStringLiteral("the target is the observed executable and domain"));
+    check(decision.scope == DecisionScope::Executable,
+          QStringLiteral("a domain-scoped provider request is applied at executable scope"));
+    check(decision.action == Action::Throttle
+              && decision.rateBitsPerSecond == DataSaverDecision::kGentleThrottleBitsPerSecond,
+          QStringLiteral("the accepted throttle carries the canonical rate"));
+    check(decision.evidence.executable == QStringLiteral("helper.exe")
+              && decision.evidence.domainConfidence == QStringLiteral("strong_inference"),
+          QStringLiteral("the evidence summary is built locally"));
+    QString error;
+    check(decision.validate(&error),
+          QStringLiteral("the AI decision passes local validation: %1").arg(error));
+
+    PolicyDecision roundTripped;
+    check(PolicyDecision::fromJson(decision.toJson(), &roundTripped, &error),
+          QStringLiteral("the AI decision round-trips through v1: %1").arg(error));
+    check(roundTripped.origin == DecisionOrigin::Ai && roundTripped.tier == 4,
+          QStringLiteral("the round-trip keeps the ai origin and tier"));
+
+    // The shared guards apply to an AI candidate exactly as to any other tier.
+    AiClassificationRequest foreground = request;
+    foreground.input.signature.observation.process.foregroundState =
+        FlowForegroundState::ForegroundActive;
+    PolicyDecision foregroundDecision;
+    check(acceptAiResponse(foreground, response, now, &foregroundDecision)
+              == AiClassificationOutcome::Accepted,
+          QStringLiteral("a foreground candidate is accepted after guarding"));
+    check(foregroundDecision.action == Action::Notify
+              && foregroundDecision.continueAfterNotify
+              && foregroundDecision.rateBitsPerSecond == 0,
+          QStringLiteral("foreground-active traffic is downgraded to a notice"));
+
+    AiClassificationRequest install = request;
+    install.signature.classification = SignatureClassification::PackageInstall;
+    PolicyDecision installDecision;
+    check(acceptAiResponse(install, response, now, &installDecision)
+              == AiClassificationOutcome::Accepted
+              && installDecision.action == Action::Notify,
+          QStringLiteral("a package install cannot be throttled by AI"));
+
+    AiClassificationRequest noChannel = request;
+    noChannel.input.gentleThrottleAvailable = false;
+    PolicyDecision noChannelDecision;
+    check(acceptAiResponse(noChannel, response, now, &noChannelDecision)
+              == AiClassificationOutcome::Accepted
+              && noChannelDecision.action == Action::Notify,
+          QStringLiteral("an AI throttle without a channel becomes a notice"));
+
+    // Rejections: a hard block, locally-assigned fields, a newer schema, a
+    // too-large answer, a weak throttle, and low confidence.
+    AiProviderResponse block;
+    block.ok = true;
+    block.text = QStringLiteral(
+        R"({"action":"block","confidence":0.95,"classification":"telemetry","reasonShort":"Block it."})");
+    check(acceptAiResponse(request, block, now, nullptr, &detail)
+              == AiClassificationOutcome::UnsafeDecision
+              && detail.contains(QStringLiteral("hard block")),
+          QStringLiteral("AI can never recommend a hard block"));
+
+    AiProviderResponse locallyAssigned;
+    locallyAssigned.ok = true;
+    locallyAssigned.text = QStringLiteral(
+        R"({"action":"allow","confidence":0.9,"classification":"telemetry","reasonShort":"Fine.","origin":"ai"})");
+    check(acceptAiResponse(request, locallyAssigned, now, nullptr, &detail)
+              == AiClassificationOutcome::UnsafeDecision
+              && detail.contains(QStringLiteral("assigned locally")),
+          QStringLiteral("a payload that sets origin is rejected whole"));
+
+    AiProviderResponse policyShaped;
+    policyShaped.ok = true;
+    policyShaped.text = QStringLiteral(
+        R"({"action":"allow","confidence":0.9,"classification":"telemetry","reasonShort":"Fine.","enforcement":{"apply":true}})");
+    check(acceptAiResponse(request, policyShaped, now, nullptr, &detail)
+              == AiClassificationOutcome::UnsafeDecision,
+          QStringLiteral("a payload with an enforcement field is rejected"));
+
+    AiProviderResponse newer;
+    newer.ok = true;
+    newer.text = QStringLiteral(
+        R"({"schemaVersion":2,"action":"notify_then_continue","confidence":0.9,"classification":"telemetry","reasonShort":"Fine."})");
+    check(acceptAiResponse(request, newer, now, nullptr, &detail)
+              == AiClassificationOutcome::UnsafeDecision
+              && detail.contains(QStringLiteral("newer")),
+          QStringLiteral("a newer decision schema is rejected"));
+
+    AiProviderResponse huge;
+    huge.ok = true;
+    huge.text = QString(DataSaverAi::kMaxResponseBytes + 1, QLatin1Char('x'));
+    check(acceptAiResponse(request, huge, now, nullptr, &detail)
+              == AiClassificationOutcome::TooLarge,
+          QStringLiteral("an oversized provider answer is refused, not parsed"));
+
+    AiProviderResponse weakThrottle;
+    weakThrottle.ok = true;
+    weakThrottle.text = QStringLiteral(
+        R"({"action":"throttle","confidence":0.9,"classification":"telemetry","reasonShort":"Slow it.","throttle":{"rxBitsPerSecond":102400}})");
+    check(acceptAiResponse(request, weakThrottle, now, nullptr, &detail)
+              == AiClassificationOutcome::UnsafeDecision
+              && detail.contains(QStringLiteral("de facto block")),
+          QStringLiteral("a throttle below 50 KiB/s is refused"));
+
+    AiProviderResponse lowConfidence;
+    lowConfidence.ok = true;
+    lowConfidence.text = QStringLiteral(
+        R"({"action":"throttle","confidence":0.4,"classification":"telemetry","reasonShort":"Slow it.","throttle":{"rxBitsPerSecond":409600}})");
+    check(acceptAiResponse(request, lowConfidence, now, nullptr, &detail)
+              == AiClassificationOutcome::UnsafeDecision
+              && detail.contains(QStringLiteral("0.70")),
+          QStringLiteral("a low-confidence throttle is refused"));
+
+    AiProviderResponse notJson;
+    notJson.ok = true;
+    notJson.text = QStringLiteral("I think this is an updater.");
+    check(acceptAiResponse(request, notJson, now, nullptr, &detail)
+              == AiClassificationOutcome::MalformedResponse,
+          QStringLiteral("prose is a malformed response"));
+
+    // Every provider failure keeps the already-applied local fallback.
+    struct FailureCase { AiFailure failure; AiClassificationOutcome expected; };
+    const FailureCase failures[] = {
+        {AiFailure::Timeout, AiClassificationOutcome::Timeout},
+        {AiFailure::HttpError, AiClassificationOutcome::HttpFailure},
+        {AiFailure::Network, AiClassificationOutcome::NetworkFailure},
+        {AiFailure::MalformedResponse, AiClassificationOutcome::MalformedResponse},
+        {AiFailure::NotConfigured, AiClassificationOutcome::NotConfigured},
+        {AiFailure::Disabled, AiClassificationOutcome::ProviderDisabled},
+        {AiFailure::NoProvider, AiClassificationOutcome::Unavailable},
+    };
+    for (const FailureCase &failureCase : failures) {
+        AiProviderResponse failure;
+        failure.ok = false;
+        failure.failure = failureCase.failure;
+        failure.detail = aiFailureMessage(failureCase.failure);
+        PolicyDecision kept = decision;
+        check(acceptAiResponse(request, failure, now, &kept) == failureCase.expected,
+              QStringLiteral("the %1 failure maps to %2")
+                  .arg(aiFailureToken(failureCase.failure),
+                       aiClassificationOutcomeToken(failureCase.expected)));
+        check(kept.decisionId == decision.decisionId,
+              QStringLiteral("a provider failure never overwrites the local decision"));
+    }
+
+    AiClassificationRequest stale = request;
+    stale.queuedAt = now.addSecs(-(DataSaverAi::kStaleEvidenceSeconds + 60));
+    check(acceptAiResponse(stale, response, now, nullptr, &detail)
+              == AiClassificationOutcome::Stale,
+          QStringLiteral("a result for old evidence is discarded"));
+
+    // AI results are evidence worth reusing, with confidence-derived TTLs.
+    checkEqual(ttlSeconds(DecisionOrigin::Ai, 0.92, true),
+               DataSaverCache::kAiHighConfidenceTtlSeconds,
+               QStringLiteral("a corroborated high-confidence AI result lives for a week"));
+    checkEqual(ttlSeconds(DecisionOrigin::Ai, 0.60, true),
+               DataSaverCache::kAiLowConfidenceTtlSeconds,
+               QStringLiteral("a lower-confidence AI result lives for 30 minutes"));
+    checkEqual(ttlSeconds(DecisionOrigin::Ai, 0.92, false),
+               DataSaverCache::kAiDomainOnlyTtlSeconds,
+               QStringLiteral("a domain-only AI result lives for a day"));
+
+    DecisionCache cache;
+    const CacheContext cacheContext;
+    QString cacheError;
+    check(cache.insert(observation, cacheContext, decision, QString(), now, &cacheError),
+          QStringLiteral("the accepted AI decision is cacheable: %1").arg(cacheError));
+    PolicyDecision hit;
+    QString why;
+    check(cache.lookup(observation, cacheContext, &hit, now.addSecs(120), &why),
+          QStringLiteral("the AI cache entry is found: %1").arg(why));
+    check(hit.origin == DecisionOrigin::Cache && hit.action == Action::Throttle,
+          QStringLiteral("a cache hit is normalised to the tier-4 cache origin"));
+    check(!cache.entries().isEmpty()
+              && cache.entries().first().decision.origin == DecisionOrigin::Ai,
+          QStringLiteral("the stored entry keeps its AI provenance"));
+    PolicyDecision expired;
+    check(!cache.lookup(observation, cacheContext, &expired, now.addDays(8)),
+          QStringLiteral("an AI cache entry expires"));
+
+    // Precedence: a stored AI candidate is tier 4, so a pinned rule still wins.
+    EndpointCatalog emptyCatalog;
+    DecisionResolver resolver(LocalSignatureEngine(emptyCatalog, QList<ProfileRule>()));
+    ResolverInput aiInput = input;
+    aiInput.cachedDecision = &decision;
+    const DecisionResolution aiOnly = resolver.resolve(aiInput);
+    check(aiOnly.evaluated && aiOnly.decision.origin == DecisionOrigin::Cache
+              && aiOnly.decision.tier == 4 && aiOnly.decision.action == Action::Throttle,
+          QStringLiteral("an AI candidate resolves as a tier-4 automatic decision"));
+    PinnedRule pin = makePinnedRule(QStringLiteral("helper.exe"), QStringLiteral("*"),
+                                    Action::Allow);
+    pin.id = QStringLiteral("pin_4444444444444444");
+    pin.createdAt = now;
+    aiInput.pinnedRules << pin;
+    const DecisionResolution pinned = resolver.resolve(aiInput);
+    check(pinned.evaluated && pinned.decision.origin == DecisionOrigin::Pinned
+              && pinned.decision.action == Action::Allow,
+          QStringLiteral("a pinned rule beats an in-flight AI recommendation"));
+
+    // The queue refuses work it must not send, and never calls a provider while
+    // the user has not opted in.
+    DataSaverAiClassifier classifier;
+    AiClassificationOutcome gated = AiClassificationOutcome::Accepted;
+    check(!classifier.enqueue(request, &gated) && gated == AiClassificationOutcome::OptedOut,
+          QStringLiteral("an opt-out refuses every classification"));
+    classifier.setOptIn(true);
+    AiClassificationRequest offRequest = request;
+    offRequest.input.mode = DataSaverMode::Mode::Off;
+    check(!classifier.enqueue(offRequest, &gated) && gated == AiClassificationOutcome::NotEnforcing,
+          QStringLiteral("Off queues no classification"));
+    AiClassificationRequest knownRequest = request;
+    knownRequest.signature = known;
+    check(!classifier.enqueue(knownRequest, &gated) && gated == AiClassificationOutcome::KnownActivity,
+          QStringLiteral("known activity is never queued"));
+    check(!classifier.enqueue(request, &gated) && gated == AiClassificationOutcome::Unavailable,
+          QStringLiteral("no provider means no request is queued"));
+    checkEqual(classifier.queuedCount(), 0,
+               QStringLiteral("a refused request leaves the queue empty"));
+
+    checkEqual(aiClassificationOutcomeToken(AiClassificationOutcome::Timeout),
+               QStringLiteral("timeout"),
+               QStringLiteral("the failure token is stable for the UI and audit"));
+    check(aiDecisionForbiddenFields().contains(QStringLiteral("origin"))
+              && aiDecisionForbiddenFields().contains(QStringLiteral("tier"))
+              && aiDecisionForbiddenFields().contains(QStringLiteral("enforcement"))
+              && !aiDecisionForbiddenFields().contains(QStringLiteral("action")),
+          QStringLiteral("the forbidden-field list covers the locally-assigned fields"));
+}
+
 void runDataSaverTests()
 {
     testDataSaverModeContract();
@@ -2909,4 +3223,5 @@ void runDataSaverTests()
     testDataSaverEnforcement();
     testDataSaverDecisionAudit();
     testDataSaverNotifications();
+    testDataSaverAiClassification();
 }

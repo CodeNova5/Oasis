@@ -301,6 +301,28 @@ not in the policy enum, so the stored policy format version does not change.
    origin. Package installs (`classification = package_install`), protected executables, and
    latency-sensitive UX signals are advisory-only.
 
+### 4.5 Provider classification (`ai`)
+
+Only unknown activity is eligible: the resolver fell through to the tier-5 fallback, Data Saver is
+`enforce`, the user opted in, and no pin, session, profile rule, or cache entry decided it. The local
+fallback is applied and audited before a request is queued, so provider latency can never delay or
+change the local outcome.
+
+The model returns one JSON object containing only `action`, `continueAfterNotify`, `scope`,
+`direction`, `throttle`, `confidence`, `classification`, `reasonShort`, and `nextSteps` (plus an
+optional `schemaVersion` of `1`). Any other key — in particular `origin`, `tier`, `decisionId`,
+`observationId`, `target`, `policyId`, `enforcement`, `conflict`, `createdAt`, or
+`evidenceSummary` — rejects the whole answer. The application assigns the `ai` origin, tier 4, ids,
+target, and evidence locally, then applies §4.4 to the result.
+
+Provider rules: a `block` is refused (only pinned and profile rules may block); a throttle below
+`409600` bits/s is refused and a higher rate is capped; `confidence < 0.70` cannot throttle; the
+response is capped at 4 KiB and a larger answer is refused rather than parsed. Requests run off the
+capture and UI threads, at most two at a time with a bounded waiting queue; a newer evaluation of
+the same observation supersedes an older one, and a result queued more than 15 minutes ago is
+discarded. A failure, timeout, malformed or unsafe answer, opt-out, or `off` mode leaves the
+already-committed local fallback in force and records only a bounded outcome token.
+
 ## 5. Origins, precedence, and the user boundary
 
 | Tier | `origin` | Persisted `NetworkPolicy.source` | Survives Off / Emergency Restore |

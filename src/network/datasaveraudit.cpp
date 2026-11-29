@@ -102,6 +102,7 @@ QString originLabel(DecisionOrigin origin)
     case DecisionOrigin::Session: return QStringLiteral("session override");
     case DecisionOrigin::Profile: return QStringLiteral("profile match");
     case DecisionOrigin::Cache:   return QStringLiteral("cache hit");
+    case DecisionOrigin::Ai:      return QStringLiteral("ai classification");
     case DecisionOrigin::Fallback: return QStringLiteral("fallback");
     }
     return QStringLiteral("fallback");

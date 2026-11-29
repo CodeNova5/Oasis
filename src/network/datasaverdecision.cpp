@@ -237,12 +237,17 @@ bool strongDomain(const FlowObservation &observation)
                || observation.flow.domainConfidence == FlowDomainConfidence::StrongInference);
 }
 
-/// Re-checks a candidate against the automatic-origin safety rules. The
-/// signature engine already guards its own recommendation, but a profile rule
-/// can be replaced at runtime and a cache entry is untrusted input, so the
-/// resolver never trusts an automatic action it did not just check.
-void applyAutomaticGuards(PolicyDecision *decision, const ResolverInput &input,
-                          const SignatureResult &signature, QStringList *notes)
+PolicyDecision makeBaseDecision(const FlowObservation &observation,
+                                const QDateTime &now,
+                                DecisionOrigin origin)
+{
+    return decisionBaseFor(observation, origin, now);
+}
+
+// The public `applyAutomaticGuards` wrapper is defined below the anonymous
+// namespace; this is the single implementation it forwards to.
+void guardAutomaticDecision(PolicyDecision *decision, const ResolverInput &input,
+                            const SignatureResult &signature, QStringList *notes)
 {
     const FlowObservation &observation = input.signature.observation;
 
@@ -308,17 +313,6 @@ void applyAutomaticGuards(PolicyDecision *decision, const ResolverInput &input,
         decision->continueAfterNotify = false;
 }
 
-PolicyDecision makeBaseDecision(const FlowObservation &observation,
-                                const QDateTime &now)
-{
-    PolicyDecision decision;
-    decision.decisionId = mintDecisionId();
-    decision.observationId = observation.observationId;
-    decision.createdAt = now;
-    decision.target = buildTarget(observation);
-    return decision;
-}
-
 PolicyDecision buildProfileDecision(const ResolverInput &input,
                                     const SignatureResult &signature,
                                     const QDateTime &now,
@@ -326,9 +320,7 @@ PolicyDecision buildProfileDecision(const ResolverInput &input,
 {
     const FlowObservation &observation = input.signature.observation;
 
-    PolicyDecision decision = makeBaseDecision(observation, now);
-    decision.origin = DecisionOrigin::Profile;
-    decision.tier = decisionOriginTier(DecisionOrigin::Profile);
+    PolicyDecision decision = makeBaseDecision(observation, now, DecisionOrigin::Profile);
     decision.action = signature.action;
     decision.continueAfterNotify = signature.continueAfterNotify;
     decision.scope = DecisionScope::Executable;
@@ -355,9 +347,7 @@ PolicyDecision buildFallbackDecision(const ResolverInput &input,
 {
     const FlowObservation &observation = input.signature.observation;
 
-    PolicyDecision decision = makeBaseDecision(observation, now);
-    decision.origin = DecisionOrigin::Fallback;
-    decision.tier = decisionOriginTier(DecisionOrigin::Fallback);
+    PolicyDecision decision = makeBaseDecision(observation, now, DecisionOrigin::Fallback);
     decision.action = Action::Notify;
     decision.continueAfterNotify = true;
     decision.scope = DecisionScope::Executable;
@@ -405,8 +395,9 @@ PolicyDecision buildRuleDecision(const RuleMatch &match,
                                  const QDateTime &now,
                                  QStringList *diagnostics)
 {
-    PolicyDecision decision = makeBaseDecision(observation, now);
-    decision.origin = match.tier == 1 ? DecisionOrigin::Pinned : DecisionOrigin::Session;
+    PolicyDecision decision = makeBaseDecision(
+        observation, now,
+        match.tier == 1 ? DecisionOrigin::Pinned : DecisionOrigin::Session);
     decision.tier = match.tier;
     decision.action = match.action;
     decision.continueAfterNotify = match.continueAfterNotify;
@@ -453,7 +444,11 @@ bool buildCacheDecision(const PolicyDecision *candidate, const ResolverInput &in
     const FlowObservation &observation = input.signature.observation;
 
     PolicyDecision cached = *candidate;
-    if (cached.origin != DecisionOrigin::Cache || cached.tier != 4) {
+    // A stored entry is either a local cache hit or the AI recommendation that
+    // populated it (DS-013). Both are tier 4; a hit is normalised to `cache`
+    // below, with the entry keeping the AI origin for provenance.
+    if ((cached.origin != DecisionOrigin::Cache && cached.origin != DecisionOrigin::Ai)
+        || cached.tier != 4) {
         if (why) *why = QStringLiteral("the cache candidate is not a tier-4 cache decision");
         return false;
     }
@@ -499,6 +494,27 @@ bool buildCacheDecision(const PolicyDecision *candidate, const ResolverInput &in
 
 } // namespace
 
+PolicyDecision decisionBaseFor(const FlowObservation &observation,
+                               DecisionOrigin origin, const QDateTime &now,
+                               const QString &uxProfile)
+{
+    PolicyDecision decision;
+    decision.decisionId = mintDecisionId();
+    decision.observationId = observation.observationId;
+    decision.createdAt = now;
+    decision.origin = origin;
+    decision.tier = decisionOriginTier(origin);
+    decision.target = buildTarget(observation);
+    decision.evidence = buildEvidence(observation, uxProfile);
+    return decision;
+}
+
+void applyAutomaticGuards(PolicyDecision *decision, const ResolverInput &input,
+                          const SignatureResult &signature, QStringList *notes)
+{
+    guardAutomaticDecision(decision, input, signature, notes);
+}
+
 QString decisionOriginToken(DecisionOrigin origin)
 {
     switch (origin) {
@@ -507,6 +523,7 @@ QString decisionOriginToken(DecisionOrigin origin)
     case DecisionOrigin::Profile: return QStringLiteral("profile");
     case DecisionOrigin::Cache: return QStringLiteral("cache");
     case DecisionOrigin::Fallback: return QStringLiteral("fallback");
+    case DecisionOrigin::Ai: return QStringLiteral("ai");
     }
     return QStringLiteral("fallback");
 }
@@ -519,6 +536,7 @@ bool decisionOriginFromToken(const QString &text, DecisionOrigin *origin)
     if (token == QStringLiteral("profile")) { if (origin) *origin = DecisionOrigin::Profile; return true; }
     if (token == QStringLiteral("cache")) { if (origin) *origin = DecisionOrigin::Cache; return true; }
     if (token == QStringLiteral("fallback")) { if (origin) *origin = DecisionOrigin::Fallback; return true; }
+    if (token == QStringLiteral("ai")) { if (origin) *origin = DecisionOrigin::Ai; return true; }
     return false;
 }
 
@@ -529,6 +547,7 @@ int decisionOriginTier(DecisionOrigin origin)
     case DecisionOrigin::Session: return 2;
     case DecisionOrigin::Profile: return 3;
     case DecisionOrigin::Cache: return 4;
+    case DecisionOrigin::Ai: return 4;
     case DecisionOrigin::Fallback: return 5;
     }
     return 5;
@@ -995,6 +1014,7 @@ DecisionResolution DecisionResolver::resolve(const ResolverInput &input) const
     SignatureResult signature;
     if (enforcing)
         signature = m_engine.classify(input.signature);
+    resolution.signature = signature;
 
     PolicyDecision profileDecision;
     bool hasProfile = false;

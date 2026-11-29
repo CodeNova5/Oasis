@@ -204,16 +204,17 @@ CacheKey buildCacheKey(const FlowObservation &observation, const CacheContext &c
 
 qint64 ttlSeconds(DecisionOrigin origin, double confidence, bool corroborated)
 {
-    // The confidence-derived AI TTLs below the profile row of the contract
-    // table become reachable when DS-012/DS-013 add the `ai` origin. Until then
-    // the local profile decision is the only cacheable source.
-    Q_UNUSED(confidence)
-    Q_UNUSED(corroborated)
     switch (origin) {
     case DecisionOrigin::Profile:
         // Local signatures are the highest-confidence source in the contract
         // table: 30 days, or a catalog-version change, whichever comes first.
         return DataSaverCache::kProfileTtlSeconds;
+    case DecisionOrigin::Ai:
+        // DS-013: a domain-only result is reused for a day, a high-confidence
+        // corroborated one for a week, and anything between for 30 minutes.
+        if (!corroborated) return DataSaverCache::kAiDomainOnlyTtlSeconds;
+        return confidence + 1e-9 >= 0.85 ? DataSaverCache::kAiHighConfidenceTtlSeconds
+                                         : DataSaverCache::kAiLowConfidenceTtlSeconds;
     case DecisionOrigin::Pinned:
     case DecisionOrigin::Session:
     case DecisionOrigin::Fallback:
@@ -307,7 +308,8 @@ bool cacheEntryFromJson(const QJsonObject &object, CacheEntry *entry, QString *e
         return fail(error, QStringLiteral("the cache entry's decision is invalid: %1")
                                .arg(decisionError));
     }
-    if (parsed.decision.origin != DecisionOrigin::Profile) {
+    if (parsed.decision.origin != DecisionOrigin::Profile
+        && parsed.decision.origin != DecisionOrigin::Ai) {
         return fail(error, QStringLiteral("the cache entry's decision is not a cacheable origin"));
     }
     if (parsed.decision.decisionId != parsed.decisionId) {
@@ -391,8 +393,10 @@ bool DecisionCache::insert(const FlowObservation &observation, const CacheContex
                            const QDateTime &now, QString *error)
 {
     if (!decision.validate(error)) return false;
-    if (decision.origin != DecisionOrigin::Profile) {
-        return fail(error, QStringLiteral("only a local profile decision is cacheable"));
+    if (decision.origin != DecisionOrigin::Profile
+        && decision.origin != DecisionOrigin::Ai) {
+        return fail(error, QStringLiteral(
+            "only a local profile or validated AI decision is cacheable"));
     }
     if (decision.action == Action::Block) {
         return fail(error, QStringLiteral("a cache entry may never carry a hard block"));
