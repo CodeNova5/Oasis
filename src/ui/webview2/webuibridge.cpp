@@ -408,6 +408,7 @@ QJsonArray dataSaverDecisions(ServiceHost *services)
     AuditEventStore *audit = services ? services->auditStore() : nullptr;
     if (!audit) return rows;
 
+    NetworkWidget *network = services->network();
     AuditQuery query;
     query.types << AuditEvent::EventType::AutomaticDecision
                 << AuditEvent::EventType::UserDecision;
@@ -418,7 +419,18 @@ QJsonArray dataSaverDecisions(ServiceHost *services)
          index >= 0 && rows.size() < kMaxDecisionRows; --index) {
         QJsonObject details;
         if (!dataSaverDecisionDetails(events.at(index), &details)) continue;
-        rows.append(dataSaverDecisionRow(events.at(index), details));
+        QJsonObject row = dataSaverDecisionRow(events.at(index), details);
+        // DS-015: a decision whose notice evidence is still retained can offer
+        // the same reversal actions as the notification card. Evicted evidence
+        // simply omits the key, so the page hides the actions instead of
+        // offering an action the native side would refuse.
+        if (network) {
+            const QString noticeKey = network->noticeKeyForDecision(
+                row.value(QStringLiteral("decisionId")).toString());
+            if (!noticeKey.isEmpty())
+                row.insert(QStringLiteral("noticeKey"), noticeKey);
+        }
+        rows.append(row);
     }
     return rows;
 }

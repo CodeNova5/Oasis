@@ -217,9 +217,17 @@ public:
     bool alwaysAllowForNotice(const QString &notificationKey, bool confirmed,
                               QString *error = nullptr);
     // The evidence behind a notice, for the Inspect action. False once the
-    // notice has been evicted from the bounded retention window.
+    // notice has been evicted from the bounded retention window or its action
+    // was applied.
+    // Drops the evidence behind a notice whose action was just applied, so a
+    // second surface cannot offer the same reversal again.
+    void forgetNotice(const QString &notificationKey);
     bool noticeEvidence(const QString &notificationKey,
                         DataSaverNotifications::DecisionNotice *evidence) const;
+    // DS-015: the live notice key behind a committed decision, so the page's
+    // inspector can offer the same Allow Once / Always Allow actions the notice
+    // card offers. Empty once the bounded notice evidence has evicted it.
+    QString noticeKeyForDecision(const QString &decisionId) const;
     // DS-003: the current canonical evaluation inputs, aggregated from the
     // capture batch. They are never persisted; DS-004 consumes them at
     // milestone crossings.

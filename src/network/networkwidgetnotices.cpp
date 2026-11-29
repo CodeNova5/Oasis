@@ -7,9 +7,9 @@
  * possibly from the tray while the window is hidden. The decision and the
  * observation behind the notice are therefore kept, keyed by the coordinator
  * key the notice carried, until the bounded retention window drops the oldest
- * entry. Acting on a notice only writes a rule; the next milestone crossing
- * resolves it through the normal precedence path, so no action here bypasses
- * DS-008 or DS-009.
+ * entry or the action is applied. Acting on a notice only writes a rule; the
+ * next milestone crossing resolves it through the normal precedence path, so
+ * no action here bypasses DS-008 or DS-009.
  */
 
 #include "networkwidget.h"
@@ -44,6 +44,14 @@ void NetworkWidget::retainNotice(
         m_noticeEvidence.remove(m_noticeOrder.takeFirst());
 }
 
+void NetworkWidget::forgetNotice(const QString &notificationKey)
+{
+    if (notificationKey.isEmpty())
+        return;
+    m_noticeEvidence.remove(notificationKey);
+    m_noticeOrder.removeAll(notificationKey);
+}
+
 bool NetworkWidget::noticeEvidence(
     const QString &notificationKey,
     DataSaverNotifications::DecisionNotice *evidence) const
@@ -60,6 +68,23 @@ bool NetworkWidget::noticeEvidence(
     return true;
 }
 
+QString NetworkWidget::noticeKeyForDecision(const QString &decisionId) const
+{
+    if (decisionId.isEmpty())
+        return QString();
+
+    // Newest first, so two retained notices for the same decision cannot return
+    // an older key. A decision that produced no notice is not actioned here.
+    for (auto it = m_noticeOrder.crbegin(); it != m_noticeOrder.crend(); ++it) {
+        const auto found = m_noticeEvidence.constFind(*it);
+        if (found == m_noticeEvidence.constEnd())
+            continue;
+        if (found->decision.decisionId == decisionId)
+            return *it;
+    }
+    return QString();
+}
+
 bool NetworkWidget::allowOnceForNotice(const QString &notificationKey, QString *error)
 {
     DataSaverNotifications::DecisionNotice evidence;
@@ -74,9 +99,13 @@ bool NetworkWidget::allowOnceForNotice(const QString &notificationKey, QString *
         DataSaverNotifications::allowOnce(evidence.observation, evidence.decision,
                                           &m_sessionOverrides,
                                           QDateTime::currentDateTimeUtc(), nullptr, error);
-    if (applied)
-        emit dataSaverNoticeResolved(notificationKey,
-                                     DataSaverNotifications::allowOnceActionToken());
+    if (applied) {
+        const QString token = DataSaverNotifications::allowOnceActionToken();
+        // Forgetting first means a page reading the status after this signal
+        // cannot still find the actions it just applied.
+        forgetNotice(notificationKey);
+        emit dataSaverNoticeResolved(notificationKey, token);
+    }
     return applied;
 }
 
@@ -95,8 +124,10 @@ bool NetworkWidget::alwaysAllowForNotice(const QString &notificationKey, bool co
         DataSaverNotifications::alwaysAllow(evidence.observation, evidence.decision,
                                             confirmed, QDateTime::currentDateTimeUtc(),
                                             nullptr, error);
-    if (applied)
-        emit dataSaverNoticeResolved(notificationKey,
-                                     DataSaverNotifications::alwaysAllowActionToken());
+    if (applied) {
+        const QString token = DataSaverNotifications::alwaysAllowActionToken();
+        forgetNotice(notificationKey);
+        emit dataSaverNoticeResolved(notificationKey, token);
+    }
     return applied;
 }

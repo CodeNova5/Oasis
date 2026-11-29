@@ -4,6 +4,8 @@ import {
   getDataSaverAiStatus,
   getDataSaverStatus,
   isAvailable,
+  onEvent,
+  performNoticeAction,
   setDataSaverAiOptIn,
   setDataSaverMode,
 } from '../bridge/client.js';
@@ -333,6 +335,7 @@ function normalizeDecision(row) {
     key: decisionId,
     decisionId,
     observationId: cleanText(row.observationId),
+    noticeKey: cleanText(row.noticeKey),
     timestamp: cleanText(row.timestamp),
     origin: cleanText(row.origin),
     tier: finiteNumber(row.tier),
@@ -636,6 +639,123 @@ function DecisionRow({ decision, selected, onSelect }) {
   `;
 }
 
+function DecisionActions({ decision }) {
+  const [confirming, setConfirming] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [outcome, setOutcome] = useState('');
+  const [error, setError] = useState('');
+
+  const labels = {
+    allow_once: 'Allow once',
+    always_allow: 'Always allow',
+  };
+
+  const questions = {
+    allow_once:
+      'Allow this transfer until its next milestone? This writes a session allowance that expires on its own.',
+    always_allow:
+      'Pin an allow rule for this application? The rule stays until you remove it and takes priority over every automatic decision.',
+  };
+
+  const apply = async (action) => {
+    setBusy(true);
+    setError('');
+    try {
+      await performNoticeAction(decision.noticeKey, action, { confirmed: true });
+      setOutcome(action);
+      setConfirming('');
+    } catch (failure) {
+      setError(failure.message || 'The action could not be applied.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Acting from the tray (or a second page) resolves the same notice; the push
+  // carries the applied token, so this inspector shows the outcome too.
+  useEffect(() => {
+    if (!decision.noticeKey) return undefined;
+    return onEvent((event, payload) => {
+      if (event !== 'datasaver.notice.resolved' || payload?.key !== decision.noticeKey)
+        return;
+      setOutcome((current) => (current ? current : payload.action || 'allow_once'));
+      setConfirming('');
+    });
+  }, [decision.noticeKey]);
+
+  // Nothing left to offer: the notice was evicted and no action was applied
+  // here. A recorded outcome stays visible while this decision is selected.
+  if (!decision.noticeKey && !outcome) return null;
+
+  return html`
+    <div class="saver-inspector-block">
+      <h4>Decision actions</h4>
+      ${outcome
+        ? html`<p class="saver-action-success" role="status">
+            ${outcome === 'always_allow'
+              ? 'Always Allow saved. The pinned rule applies at the next milestone.'
+              : 'Allowed once. The allowance expires without further action.'}
+          </p>`
+        : !decision.noticeKey
+          ? null
+          : confirming
+          ? html`<div
+              class="saver-action-confirm"
+              role="group"
+              aria-label=${`Confirm ${labels[confirming].toLowerCase()}`}
+            >
+              <p>${questions[confirming]}</p>
+              <div class="saver-action-row">
+                <button
+                  type="button"
+                  class="saver-action-button is-primary"
+                  disabled=${busy}
+                  onClick=${() => apply(confirming)}
+                >
+                  ${busy ? 'Applying…' : `Confirm ${labels[confirming].toLowerCase()}`}
+                </button>
+                <button
+                  type="button"
+                  class="saver-action-button"
+                  disabled=${busy}
+                  onClick=${() => setConfirming('')}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>`
+          : html`<div class="saver-action-row">
+              <button
+                type="button"
+                class="saver-action-button"
+                onClick=${() => {
+                  setError('');
+                  setConfirming('allow_once');
+                }}
+              >
+                Allow once
+              </button>
+              <button
+                type="button"
+                class="saver-action-button"
+                onClick=${() => {
+                  setError('');
+                  setConfirming('always_allow');
+                }}
+              >
+                Always allow
+              </button>
+            </div>`}
+      ${error ? html`<p class="saver-error" role="alert">${error}</p>` : null}
+      <p class="saver-ai-note">
+        These actions appear only while the live notice for this decision is still
+        available. Each writes a rule that the next milestone resolves; nothing is
+        enforced directly from this page.
+      </p>
+    </div>
+  `;
+}
+
 function DecisionInspector({ decision }) {
   if (!decision) {
     return html`
@@ -794,6 +914,8 @@ function DecisionInspector({ decision }) {
               No next step was recorded for this decision.
             </p>`}
       </div>
+
+      <${DecisionActions} key=${decision.key} decision=${decision} />
 
       <p class="saver-inspector-ids">
         <span>${decision.decisionId}</span>

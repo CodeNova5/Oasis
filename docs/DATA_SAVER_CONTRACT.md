@@ -421,6 +421,8 @@ Enforcement outcomes reuse the shipped vocabulary `EnforcementResult::Status`
   for throttle/block transitions, `info` for notify. `route = TrayAndApp`. Every delivered notice
   carries the application, domain when the confidence allows naming it, milestone, direction/rate,
   reason, and the enforcement status. A notice never claims an action the channel did not confirm.
+  Its retained evidence is dropped once an action succeeds, so a resolved notice can no longer be
+  offered again from the tray or the page.
 
 ## 7. Mode contract and Monitor → Off migration
 
@@ -488,7 +490,8 @@ Rules:
   A row carries the row `timestamp`, `decisionId`, `observationId`, `flowId`, `origin`, `tier`,
   `action`, `scope`, `direction`, `rateBitsPerSecond`, `until`, `confidence`, `targetExecutable`,
   `identityId`, `domain`, `matchedRuleId`, `reason`, `resolverDiagnostic`, `milestone`
-  (`index`/`bytes`), `evidence`, `enforcement`, `nextSteps`, and `conflict` when one was recorded.
+  (`index`/`bytes`), `evidence`, `enforcement`, `nextSteps`, `noticeKey` while the live notice behind
+  the decision is retained, and `conflict` when one was recorded.
   An `AutomaticDecision`/`UserDecision` event that does not parse as a DecisionAudit payload (a
   policy restore or a mode change) is not listed. The array is empty when services are unavailable.
 
