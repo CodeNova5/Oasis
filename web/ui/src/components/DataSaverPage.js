@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { html } from 'htm/preact';
-import { getDataSaverStatus, isAvailable, setDataSaverMode } from '../bridge/client.js';
+import {
+  getDataSaverAiStatus,
+  getDataSaverStatus,
+  isAvailable,
+  setDataSaverAiOptIn,
+  setDataSaverMode,
+} from '../bridge/client.js';
 
 // Shown only when the page runs outside the desktop app (a plain browser or
 // the design preview), the same way Overview falls back to generated traffic.
@@ -17,6 +23,57 @@ const PREVIEW_STATUS = {
   ],
   auditEvents: 128,
   capture: { running: true, adapter: 'Wi-Fi (metered)' },
+};
+
+// Browser/preview fixture for the optional-AI panel. It mirrors the native
+// `datasaver.ai.status` schema, including one exact request body, so the panel
+// can be reviewed without a desktop bridge. The body is built with
+// JSON.stringify so the nested context stays a valid JSON string.
+const PREVIEW_AI_BODY = JSON.stringify({
+  model: 'llama-3.1-8b-instant',
+  messages: [
+    {
+      role: 'system',
+      content:
+        'You classify one redacted network observation for a Windows bandwidth manager. Reply with exactly one JSON object and nothing else.',
+    },
+    {
+      role: 'user',
+      content: JSON.stringify({
+        format: 'oasis-ai-context',
+        schemaVersion: 1,
+        view: {
+          executableName: 'helper.exe',
+          destination: '***.net',
+          bytesPerSecond: 184320,
+          foreground: false,
+        },
+      }),
+    },
+  ],
+});
+
+const PREVIEW_AI = {
+  schemaVersion: 1,
+  servicesAvailable: true,
+  available: true,
+  configured: true,
+  ready: true,
+  optIn: false,
+  enforcing: true,
+  provider: 'groq',
+  providerLabel: 'Groq (OpenAI-compatible)',
+  model: 'llama-3.1-8b-instant',
+  endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+  keyVariable: 'GROQ_API_KEY',
+  keyPresent: true,
+  preview: {
+    endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+    model: 'llama-3.1-8b-instant',
+    bytes: new TextEncoder().encode(PREVIEW_AI_BODY).length,
+    limitBytes: 8192,
+    body: PREVIEW_AI_BODY,
+  },
 };
 
 const icons = {
@@ -66,6 +123,47 @@ function normalizeStatus(payload) {
         ? payload.capture.adapter.trim()
         : '',
     },
+  };
+}
+
+/**
+ * Normalises `datasaver.ai.status`. The panel is shown when a provider is
+ * configured (or an old opt-in is still on, so it can be switched off), and
+ * the switch is only enabled when the credential is present. Unknown fields
+ * fail closed: no panel rather than a false claim about the AI path.
+ */
+function normalizeAiStatus(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+
+  const preview = payload.preview;
+  return {
+    available: payload.available === true,
+    configured: payload.configured === true,
+    ready: payload.ready === true,
+    optIn: payload.optIn === true,
+    enforcing: payload.enforcing === true,
+    providerLabel: typeof payload.providerLabel === 'string' ? payload.providerLabel.trim() : '',
+    model: typeof payload.model === 'string' ? payload.model.trim() : '',
+    endpoint: typeof payload.endpoint === 'string' ? payload.endpoint.trim() : '',
+    keyVariable:
+      typeof payload.keyVariable === 'string' && payload.keyVariable.trim()
+        ? payload.keyVariable.trim()
+        : 'GROQ_API_KEY',
+    keyPresent: payload.keyPresent === true,
+    reason:
+      typeof payload.previewUnavailableReason === 'string'
+        ? payload.previewUnavailableReason
+        : '',
+    preview:
+      preview && typeof preview.body === 'string'
+        ? {
+            body: preview.body,
+            bytes: Number(preview.bytes) || 0,
+            limitBytes: Number(preview.limitBytes) || 0,
+            model: typeof preview.model === 'string' ? preview.model : '',
+            endpoint: typeof preview.endpoint === 'string' ? preview.endpoint : '',
+          }
+        : null,
   };
 }
 
@@ -221,12 +319,117 @@ function CapturePanel({ status, preview }) {
   `;
 }
 
+function AiPanel({ ai, preview, busy, error, onChange }) {
+  // Nothing to configure and nothing switched on: the panel stays absent
+  // instead of claiming an AI path this build does not have.
+  if (!ai || (!ai.available && !ai.optIn)) return null;
+
+  const canToggle = !preview && !busy && (ai.optIn || ai.ready);
+
+  return html`
+    <section class="saver-panel saver-ai" aria-labelledby="saver-ai-title">
+      <div class="saver-panel-head">
+        <div>
+          <h2 id="saver-ai-title">Optional AI classification</h2>
+          <p class="saver-panel-caption">
+            Off by default. Only unknown background activity, and only while Data
+            Saver is enforcing, is sent — after the local result is already applied.
+          </p>
+        </div>
+        <span class=${`saver-count saver-ai-count${ai.optIn ? ' is-on' : ''}`}>
+          ${ai.optIn ? 'On' : 'Off'}
+        </span>
+      </div>
+
+      <label class=${`saver-ai-toggle${canToggle ? '' : ' is-muted'}`}>
+        <input
+          type="checkbox"
+          checked=${ai.optIn}
+          disabled=${!canToggle}
+          onChange=${(event) => onChange(event.currentTarget.checked)}
+        />
+        <span>
+          <strong>Allow optional AI classification</strong>
+          <small>
+            A provider can recommend an outcome, but the app validates it and pinned
+            rules or one-off allowances still win. Nothing is sent while this is off.
+          </small>
+        </span>
+      </label>
+
+      ${!ai.keyPresent
+        ? html`<p class="saver-error" role="alert">
+            The credential is missing. Set ${ai.keyVariable} in the environment and
+            reopen the app. Its value is never stored, logged, or shown here.
+          </p>`
+        : null}
+      ${!ai.configured
+        ? html`<p class="saver-error" role="alert">
+            The configured provider is not usable, so nothing is sent. You can still
+            switch the opt-in off.
+          </p>`
+        : null}
+      ${ai.optIn && !ai.enforcing
+        ? html`<p class="saver-ai-note">
+            Classification runs only while Data Saver is enforcing. The opt-in stays on
+            and resumes when you switch back.
+          </p>`
+        : null}
+      ${error ? html`<p class="saver-error" role="alert">${error}</p>` : null}
+
+      <details class="saver-ai-preview" open=${preview}>
+        <summary>
+          Exact request preview${ai.preview
+            ? ` · ${ai.preview.bytes} of ${ai.preview.limitBytes} bytes`
+            : ''}
+        </summary>
+        <div class="saver-ai-preview-body">
+          ${ai.preview
+            ? html`
+                <dl class="saver-fields">
+                  <div class="saver-field">
+                    <dt>Endpoint</dt>
+                    <dd>${ai.preview.endpoint}</dd>
+                  </div>
+                  <div class="saver-field">
+                    <dt>Model</dt>
+                    <dd>${ai.preview.model}</dd>
+                  </div>
+                  <div class="saver-field">
+                    <dt>Credential</dt>
+                    <dd>${ai.keyVariable} · sent at request time</dd>
+                  </div>
+                </dl>
+                <p class="saver-ai-note">
+                  This is the exact body the classifier would post for the most
+                  recent eligible observation, rebuilt with the current timestamp.
+                  It carries the executable name, a masked destination, and
+                  aggregate rates — no path, address, packet, or credential.
+                </p>
+                <pre
+                  class="saver-ai-body"
+                  tabindex="0"
+                  aria-label="Exact optional AI request body"
+                >${ai.preview.body}</pre>
+              `
+            : html`<p class="saver-ai-note">
+                ${ai.reason || 'No unknown background activity has been eligible yet.'}
+              </p>`}
+        </div>
+      </details>
+    </section>
+  `;
+}
+
 export function DataSaverPage() {
   const preview = !isAvailable();
   const [status, setStatus] = useState(() => normalizeStatus(preview ? PREVIEW_STATUS : {}));
+  const [ai, setAi] = useState(() => normalizeAiStatus(preview ? PREVIEW_AI : null));
   const [error, setError] = useState('');
   const [commandError, setCommandError] = useState('');
+  const [aiError, setAiError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
   // A poll that started before a mode change must not overwrite the newer
   // snapshot with the pre-change one when it lands afterwards.
   const commandSeq = useRef(0);
@@ -258,11 +461,27 @@ export function DataSaverPage() {
       }
     };
 
+    // The AI snapshot is a separate request, so an older native build without
+    // the method hides the panel instead of breaking the whole Data Saver poll.
+    const pollAi = async () => {
+      const seq = commandSeq.current;
+      try {
+        const payload = await getDataSaverAiStatus();
+        if (!cancelled && seq === commandSeq.current) setAi(normalizeAiStatus(payload));
+      } catch {
+        // An older native build has no AI method (the panel stays absent) and a
+        // transient timeout must not hide the last good snapshot.
+      }
+    };
+
     poll();
+    pollAi();
     const timer = setInterval(poll, 2000);
+    const aiTimer = setInterval(pollAi, 5000);
     return () => {
       cancelled = true;
       clearInterval(timer);
+      clearInterval(aiTimer);
     };
   }, [preview]);
 
@@ -281,6 +500,23 @@ export function DataSaverPage() {
       setCommandError(modeError.message || 'The Data Saver mode could not be changed.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const changeAi = async (next) => {
+    if (preview || aiBusy || !ai || next === ai.optIn) return;
+
+    setAiBusy(true);
+    setAiError('');
+    try {
+      const payload = await setDataSaverAiOptIn(next);
+      commandSeq.current += 1;
+      setAi(normalizeAiStatus(payload));
+    } catch (aiFailure) {
+      commandSeq.current += 1;
+      setAiError(aiFailure.message || 'The AI opt-in could not be changed.');
+    } finally {
+      setAiBusy(false);
     }
   };
 
@@ -335,6 +571,14 @@ export function DataSaverPage() {
         <${ControlsPanel} status=${status} />
         <${CapturePanel} status=${status} preview=${preview} />
       </div>
+
+      <${AiPanel}
+        ai=${ai}
+        preview=${preview}
+        busy=${aiBusy}
+        error=${aiError}
+        onChange=${changeAi}
+      />
     </div>
   `;
 }

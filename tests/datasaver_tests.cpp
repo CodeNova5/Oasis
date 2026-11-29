@@ -3228,18 +3228,27 @@ public:
     QString name() const override { return QStringLiteral("recording-provider"); }
 
     AiProviderResponse explain(const AiContextPayload &payload,
-                               const AiProviderSettings &) override
+                               const AiProviderSettings &settings) override
+    {
+        return answerWithInstructions(payload, settings, aiSystemPrompt());
+    }
+
+    AiProviderResponse answerWithInstructions(const AiContextPayload &payload,
+                                              const AiProviderSettings &,
+                                              const QString &instructions) override
     {
         if (delayMs > 0)
             QThread::msleep(static_cast<unsigned long>(delayMs));
         ++calls;
         lastPayload = payload.json;
+        lastInstructions = instructions;
         return response;
     }
 
     int calls = 0;
     int delayMs = 0;
     QString lastPayload;
+    QString lastInstructions;
     AiProviderResponse response;
 };
 
@@ -3326,6 +3335,8 @@ void testDataSaverAiAsyncPipeline()
     check(acceptedId == request.observationId && rejectedId.isEmpty(),
           QStringLiteral("the accepted result is addressed to its observation"));
     checkEqual(provider.calls, 1, QStringLiteral("the provider was called once"));
+    check(provider.lastInstructions == aiClassificationSystemPrompt(),
+          QStringLiteral("the classifier sends the JSON classification prompt"));
     check(acceptedDecisions.size() == 1
               && acceptedDecisions.first().origin == DecisionOrigin::Ai
               && acceptedDecisions.first().action == Action::Throttle,

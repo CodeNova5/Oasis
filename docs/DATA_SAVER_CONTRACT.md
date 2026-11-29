@@ -315,6 +315,12 @@ optional `schemaVersion` of `1`). Any other key — in particular `origin`, `tie
 `evidenceSummary` — rejects the whole answer. The application assigns the `ai` origin, tier 4, ids,
 target, and evidence locally, then applies §4.4 to the result.
 
+The queued request carries a classification system prompt that demands exactly that object and
+forbids the locally-assigned fields; it is sent through `AiProvider::answerWithInstructions`, while
+explanation requests keep the prose prompt. The Data Saver page's exact-request preview is built by
+the same `buildAiProviderRequest` helper an adapter uses, so the shown body cannot drift from the
+posted one, and the preview never contains the credential.
+
 Provider rules: a `block` is refused (only pinned and profile rules may block); a throttle below
 `409600` bits/s is refused and a higher rate is capped; `confidence < 0.70` cannot throttle; the
 response is capped at 4 KiB and a larger answer is refused rather than parsed. Requests run off the

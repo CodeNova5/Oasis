@@ -194,9 +194,19 @@ public:
     // DS-013: the optional AI classifier is off until the user opts in. Only
     // unknown activity that already resolved to the tier-5 fallback is queued,
     // and the answer is committed only through the normal resolver path. The
-    // caller owns persistence of the choice.
+    // choice is persisted through the provider settings, so it survives a
+    // restart; disabling also drops everything queued.
     void setDataSaverAiOptIn(bool enabled);
     bool dataSaverAiOptIn() const { return m_aiClassifier.isOptIn(); }
+    // DS-015: the page's AI panel reads these. A provider is configured when
+    // its token, endpoint, and model are acceptable, independent of the opt-in.
+    // The preview is assembled by the same helpers the classifier sends with,
+    // so the shown body cannot drift from the posted one, and no accessor here
+    // reads or returns the credential's value.
+    bool dataSaverAiConfigured() const;
+    AiProviderSettings dataSaverAiProviderSettings() const { return m_aiAssistant.settings(); }
+    bool dataSaverAiPreviewRequest(AiProviderRequest *request,
+                                   QString *reason = nullptr) const;
     // DS-011 actions on a delivered notice, addressed by the coordinator key the
     // notice carried. Allow Once writes a tier-2 session override that expires
     // on its own; Always Allow writes a tier-1 pinned rule and therefore needs
@@ -417,6 +427,10 @@ private:
     // One provider attempt per observation, so a refused or failed answer can
     // never loop the same evidence back into the queue.
     QSet<QString>               m_aiAttemptedObservations;
+    // DS-015: the newest unknown-activity fallback, retained so the page can
+    // inspect the exact request before opting in. One bounded copy; nothing is
+    // sent until the classifier queues it.
+    AiClassificationRequest    m_aiPreviewRequest;
     // NG-050: bounded local audit trail of detections, decisions, policy
     // changes, enforcement outcomes, and attribution changes. It is persisted
     // by the store itself; nothing here uploads it.

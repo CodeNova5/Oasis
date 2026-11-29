@@ -9,7 +9,9 @@
  * NG-044 payload is posted; the reply is reduced to explanation text.
  *
  * `explain()` blocks until the reply arrives or the configured timeout expires,
- * so a UI caller must run it off the GUI thread.
+ * so a UI caller must run it off the GUI thread. `answerWithInstructions()` is
+ * the same request with a caller-supplied system prompt, used when the caller
+ * needs a structured (JSON) answer rather than explanation text.
  */
 #pragma once
 
@@ -22,6 +24,10 @@ public:
 
     AiProviderResponse explain(const AiContextPayload &payload,
                                const AiProviderSettings &settings) override;
+
+    AiProviderResponse answerWithInstructions(const AiContextPayload &payload,
+                                              const AiProviderSettings &settings,
+                                              const QString &instructions) override;
 
     /// Environment variable holding the bearer token. A key is never persisted.
     static QString apiKeyEnvironmentVariable();

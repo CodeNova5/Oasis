@@ -308,10 +308,14 @@ bool parseAiDecisionCandidate(const QByteArray &text, AiDecisionCandidate *candi
                                        .arg(key));
             }
         }
+        // Both directions are optional; an omitted one is zero, which the
+        // contract's "at least one non-zero" rule then checks below.
         quint64 rx = 0;
         quint64 tx = 0;
-        if (!readUnsigned(throttle.value(QStringLiteral("rxBitsPerSecond")), &rx)
-            || !readUnsigned(throttle.value(QStringLiteral("txBitsPerSecond")), &tx)) {
+        const QJsonValue rxValue = throttle.value(QStringLiteral("rxBitsPerSecond"));
+        const QJsonValue txValue = throttle.value(QStringLiteral("txBitsPerSecond"));
+        if ((!rxValue.isUndefined() && !readUnsigned(rxValue, &rx))
+            || (!txValue.isUndefined() && !readUnsigned(txValue, &tx))) {
             return fail(error,
                         QStringLiteral("the AI throttle rates are not non-negative integers"));
         }
@@ -376,6 +380,32 @@ bool isUnknownActivity(const SignatureResult &signature)
     return signature.profileRuleId.isEmpty()
            && (!signature.matched
                || signature.classification == SignatureClassification::Unknown);
+}
+
+QString aiClassificationSystemPrompt()
+{
+    return QStringLiteral(
+        "You classify one redacted network observation for a Windows bandwidth "
+        "manager. Reply with exactly one JSON object and nothing else: no prose, "
+        "no Markdown, no code fences. Use only these keys. "
+        "\"action\": \"allow\", \"notify\", \"notify_then_continue\", or \"throttle\". "
+        "\"confidence\": a number from 0 to 1. "
+        "\"classification\": \"app_update\", \"extension_update\", "
+        "\"package_install\", \"ai_inference\", \"media_stream\", \"telemetry\", "
+        "\"policy_action\", or \"unknown\". "
+        "\"reasonShort\": one sentence of at most 200 characters. "
+        "\"nextSteps\": an array of at most five short strings. "
+        "\"scope\": \"executable\", the only accepted scope. "
+        "\"direction\": \"download\", \"upload\", or \"both\". "
+        "\"continueAfterNotify\": a boolean, only with notify_then_continue. "
+        "\"throttle\": only when action is throttle: an object with "
+        "\"rxBitsPerSecond\" and/or \"txBitsPerSecond\" in bits per second, at "
+        "least 409600, and an optional \"until\" of \"milestone_next\". "
+        "Never include origin, tier, decisionId, observationId, target, policyId, "
+        "enforcement, conflict, createdAt, or evidenceSummary; the application "
+        "assigns those. Never recommend a block: only a pinned or profile rule may "
+        "block. Do not invent hosts, addresses, rules, or evidence the record does "
+        "not contain, and do not claim that anything was applied.");
 }
 
 bool aiContextForRequest(const AiClassificationRequest &request,
@@ -619,7 +649,8 @@ void DataSaverAiClassifier::startNext()
                 response.detail = aiFailureMessage(AiFailure::NoProvider);
                 return response;
             }
-            return provider->explain(context.boundedJson(), settings);
+            return provider->answerWithInstructions(
+                context.boundedJson(), settings, aiClassificationSystemPrompt());
         }));
     }
 }

@@ -949,20 +949,25 @@ void NetworkWidget::evaluateDataSaverCrossing(const FlowObservation &observation
     // and by now that decision is applied, audited, and notified. Queuing is
     // metadata-only and bounded; nothing on this path waits for a provider.
     if (m_dataSaverMode == DataSaverMode::Mode::Enforce
-        && resolution.decision.origin == DecisionOrigin::Fallback
-        && m_aiClassifier.isOptIn()
-        && !m_aiAttemptedObservations.contains(evaluation.observationId)) {
+        && resolution.decision.origin == DecisionOrigin::Fallback) {
         AiClassificationRequest aiRequest;
         aiRequest.input = input;
         aiRequest.signature = resolution.signature;
         aiRequest.observationId = evaluation.observationId;
         aiRequest.queuedAt = input.now;
-        AiClassificationOutcome aiOutcome = AiClassificationOutcome::Unavailable;
-        if (m_aiClassifier.enqueue(aiRequest, &aiOutcome)) {
-            m_aiAttemptedObservations.insert(evaluation.observationId);
-            m_aiPendingObservations.insert(evaluation.observationId, evaluation);
-            if (m_aiAttemptedObservations.size() > 512)
-                m_aiAttemptedObservations.clear();
+        // DS-015: the page shows the exact request this evidence would produce,
+        // so it is retained whether or not classification is already enabled.
+        m_aiPreviewRequest = aiRequest;
+
+        if (m_aiClassifier.isOptIn()
+            && !m_aiAttemptedObservations.contains(evaluation.observationId)) {
+            AiClassificationOutcome aiOutcome = AiClassificationOutcome::Unavailable;
+            if (m_aiClassifier.enqueue(aiRequest, &aiOutcome)) {
+                m_aiAttemptedObservations.insert(evaluation.observationId);
+                m_aiPendingObservations.insert(evaluation.observationId, evaluation);
+                if (m_aiAttemptedObservations.size() > 512)
+                    m_aiAttemptedObservations.clear();
+            }
         }
     }
 }
@@ -975,8 +980,61 @@ void NetworkWidget::setDataSaverAiOptIn(bool enabled)
     m_aiClassifier.setOptIn(enabled);
     if (!enabled) {
         m_aiPendingObservations.clear();
+        // A later opt-in may retry the evidence that was already attempted; the
+        // retained preview is kept so the request stays inspectable while off.
         m_aiAttemptedObservations.clear();
     }
+    // The choice survives a restart. A settings write failure only means the
+    // session keeps the in-memory choice, which is the same opt-in.
+    m_aiAssistant.saveSettings();
+}
+
+bool NetworkWidget::dataSaverAiConfigured() const
+{
+    const AiProviderSettings settings = m_aiAssistant.settings();
+    return settings.providerProblem().isEmpty()
+        && settings.endpointProblem().isEmpty()
+        && !settings.model.trimmed().isEmpty();
+}
+
+bool NetworkWidget::dataSaverAiPreviewRequest(AiProviderRequest *request,
+                                              QString *reason) const
+{
+    auto unavailable = [reason](const QString &why) {
+        if (reason) *reason = why;
+        return false;
+    };
+    if (!request) return false;
+    if (m_aiPreviewRequest.observationId.isEmpty()) {
+        return unavailable(
+            QStringLiteral("No unknown background activity has been evaluated yet."));
+    }
+
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    if (m_aiPreviewRequest.queuedAt.isValid()
+        && m_aiPreviewRequest.queuedAt.secsTo(now) > DataSaverAi::kStaleEvidenceSeconds) {
+        return unavailable(QStringLiteral("The last eligible observation is older than %1 "
+                                          "minutes.")
+                               .arg(DataSaverAi::kStaleEvidenceSeconds / 60));
+    }
+
+    AiContext context;
+    if (!aiContextForRequest(m_aiPreviewRequest, now, &context)) {
+        return unavailable(
+            QStringLiteral("The last eligible observation has nothing safe to describe."));
+    }
+
+    // Same prompt and helper the classifier sends with, so the shown body is
+    // the classification request and not the explanation one.
+    const AiProviderRequest built = buildAiProviderRequest(
+        context.boundedJson(), m_aiAssistant.settings(), aiClassificationSystemPrompt());
+    if (!built.fits()) {
+        return unavailable(QStringLiteral("The request exceeds %1 bytes and would not be sent.")
+                               .arg(AiProviderRequest::kMaxBytes));
+    }
+    *request = built;
+    if (reason) reason->clear();
+    return true;
 }
 
 void NetworkWidget::onDataSaverAiAccepted(const QString &observationId,

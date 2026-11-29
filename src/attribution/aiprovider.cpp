@@ -147,12 +147,14 @@ QString aiSystemPrompt()
 }
 
 AiProviderRequest buildAiProviderRequest(const AiContextPayload &payload,
-                                         const AiProviderSettings &settings)
+                                         const AiProviderSettings &settings,
+                                         const QString &instructions)
 {
     AiProviderRequest request;
     request.endpoint = settings.endpoint.trimmed();
     request.model = settings.model.trimmed();
-    request.instructions = aiSystemPrompt();
+    request.instructions =
+        instructions.trimmed().isEmpty() ? aiSystemPrompt() : instructions.trimmed();
     request.payloadJson = payload.json;
 
     QJsonObject systemMessage;
@@ -174,6 +176,14 @@ AiProviderRequest buildAiProviderRequest(const AiContextPayload &payload,
     body[QStringLiteral("messages")] = messages;
     request.body = QJsonDocument(body).toJson(QJsonDocument::Compact);
     return request;
+}
+
+AiProviderResponse AiProvider::answerWithInstructions(const AiContextPayload &payload,
+                                                     const AiProviderSettings &settings,
+                                                     const QString &instructions)
+{
+    Q_UNUSED(instructions)
+    return explain(payload, settings);
 }
 
 QString aiProviderRequestPreview(const AiProviderRequest &request)

@@ -150,10 +150,13 @@ struct AiProviderRequest
 /// evidence and forbid proposing, formatting, or applying a policy.
 QString aiSystemPrompt();
 
-/// Build the exact request body for `payload`. Deterministic, metadata only, and
-/// free of any credential.
+/// Build the exact request body for `payload`. `instructions` overrides the
+/// explanation prompt for a caller that needs a structured answer (Data Saver
+/// classification); an empty value uses aiSystemPrompt(). Deterministic,
+/// metadata only, and free of any credential.
 AiProviderRequest buildAiProviderRequest(const AiContextPayload &payload,
-                                         const AiProviderSettings &settings);
+                                         const AiProviderSettings &settings,
+                                         const QString &instructions = QString());
 
 /// Human-readable review of `request`: endpoint, model, size against the limit,
 /// the instructions, and the exact body. It names the environment variable that
@@ -190,6 +193,18 @@ public:
      */
     virtual AiProviderResponse explain(const AiContextPayload &payload,
                                        const AiProviderSettings &settings) = 0;
+
+    /**
+     * Same transport with caller-supplied instructions, for a caller that needs
+     * a structured answer instead of an explanation.
+     *
+     * The default keeps the explanation prompt, so an adapter that only explains
+     * still answers; a structured caller treats that prose as malformed and
+     * keeps its local decision. The shipped adapter overrides this.
+     */
+    virtual AiProviderResponse answerWithInstructions(const AiContextPayload &payload,
+                                                      const AiProviderSettings &settings,
+                                                      const QString &instructions);
 };
 
 /// The provider's contribution. Explanation text only; `fromProvider` is false

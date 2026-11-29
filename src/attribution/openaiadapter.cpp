@@ -61,6 +61,13 @@ QString OpenAiCompatibleProvider::name() const
 AiProviderResponse OpenAiCompatibleProvider::explain(
     const AiContextPayload &payload, const AiProviderSettings &settings)
 {
+    return answerWithInstructions(payload, settings, aiSystemPrompt());
+}
+
+AiProviderResponse OpenAiCompatibleProvider::answerWithInstructions(
+    const AiContextPayload &payload, const AiProviderSettings &settings,
+    const QString &instructions)
+{
     AiProviderResponse result;
 
     const QString endpointProblem = settings.endpointProblem();
@@ -81,7 +88,8 @@ AiProviderResponse OpenAiCompatibleProvider::explain(
 
     // The review screen builds the same request, so what the user inspects is
     // exactly what is posted.
-    const AiProviderRequest built = buildAiProviderRequest(payload, settings);
+    const AiProviderRequest built =
+        buildAiProviderRequest(payload, settings, instructions);
     if (!built.fits()) {
         result.failure = AiFailure::RequestTooLarge;
         result.detail = aiFailureMessage(AiFailure::RequestTooLarge);

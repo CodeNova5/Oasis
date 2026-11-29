@@ -118,6 +118,12 @@ struct AiClassificationRequest
 /// unknown activity is worth sending to a provider.
 bool isUnknownActivity(const SignatureResult &signature);
 
+/// The system prompt sent with a classification request. It lists exactly the
+/// keys the parser accepts, forbids every locally-assigned field and a hard
+/// block, and requires one JSON object with no prose. The page's request
+/// preview shows it verbatim, so it must stay in step with the parser.
+QString aiClassificationSystemPrompt();
+
 /// The redacted, bounded context for one request. `ok` is false when the
 /// observation has nothing safe to describe.
 bool aiContextForRequest(const AiClassificationRequest &request,
