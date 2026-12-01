@@ -120,7 +120,7 @@ rebuild_web_page() {
 
     [[ -f "$web_dir/package.json" ]] || return 0
 
-    local sources=("$web_dir/package.json" "$web_dir/build.mjs" "$web_dir/index.html" "$web_dir/datasaver.html")
+    local sources=("$web_dir/package.json" "$web_dir/build.mjs" "$web_dir/index.html")
     local source stale=0 found
 
     if [[ ! -f "$bundle" ]]; then

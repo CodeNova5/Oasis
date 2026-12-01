@@ -4,7 +4,7 @@
 
 The active app opens the Preact/HTM frontend from `web/ui/dist/index.html` beside the executable (`bin/web/ui/dist/index.html` in the qmake output). Build the frontend from `web/ui` with `npm run build` before qmake packages the application; the build script also refreshes the checked-out tree's `bin/web/ui/dist` copy.
 
-`Oasis.pro` copies the contents of `web/ui/dist` to `$$DESTDIR/web/ui/dist` after linking. The primary shell uses `index.html`; `datasaver.html` is a separate preview page. The Qt resource file embeds the primary page's assets as resources, while the WebView2 host loads the packaged files beside the executable.
+`Oasis.pro` copies the contents of `web/ui/dist` to `$$DESTDIR/web/ui/dist` after linking. The packaged UI has one shell (`index.html`); Data Saver views are client-side routes inside that app. The Qt resource file embeds the primary page's assets as resources, while the WebView2 host loads the packaged files beside the executable.
 
 `ServiceHost` starts capture and backend services independently of the WebView2 window. Activity sampling and time-series persistence are owned by `ActivityService`. The legacy native page fallback has been removed. The WebView bridge currently supports `app.status` and `datasaver.status`; Activity and other screen-specific APIs still need to be added before the new frontend can consume those services.
 

@@ -28,18 +28,18 @@ const BLUEPRINTS = [
       { key: 'chrome-renderer', name: 'Chrome Helper (Renderer)', pid: 3312, down: 0.9, up: 0.05, total: 180 * MB },
     ],
   },
-  { key: 'spotify', name: 'Spotify.exe', pid: 2111, monogram: 'Sp', tint: '#3dd598', down: 1.4, up: 0.1, total: 300 * MB },
+  { key: 'spotify', name: 'Spotify.exe', pid: 2111, monogram: 'Sp', tint: '#0f7b0f', down: 1.4, up: 0.1, total: 300 * MB },
   { key: 'svchost', name: 'svchost.exe', pid: 890, monogram: 'Sv', tint: '#8e92b2', down: 4.2, up: 0.2, total: 4.5 * GB },
-  { key: 'discord', name: 'discord.exe', pid: 3320, monogram: 'Di', tint: '#7371fc', down: 0.9, up: 0.3, total: 150 * MB },
-  { key: 'steam', name: 'steam.exe', pid: 4560, monogram: 'St', tint: '#5ce1e6', down: 0.5, up: 0.1, total: 95 * MB },
+  { key: 'discord', name: 'discord.exe', pid: 3320, monogram: 'Di', tint: '#005fb8', down: 0.9, up: 0.3, total: 150 * MB },
+  { key: 'steam', name: 'steam.exe', pid: 4560, monogram: 'St', tint: '#0078d4', down: 0.5, up: 0.1, total: 95 * MB },
   { key: 'edge', name: 'msedge.exe', pid: 5120, monogram: 'Ed', tint: '#4cc3e0', down: 2.4, up: 0.2, total: 2.2 * GB },
   { key: 'onedrive', name: 'OneDrive.exe', pid: 1840, monogram: 'Od', tint: '#4a7fdb', down: 1.6, up: 1.6, total: 3.1 * GB },
   { key: 'explorer', name: 'explorer.exe', pid: 6020, monogram: 'Ex', tint: '#ffb547', down: 0.15, up: 0.02, total: 48 * MB },
-  { key: 'teams', name: 'Teams.exe', pid: 7100, monogram: 'Te', tint: '#a594f9', down: 0.8, up: 0.4, total: 1.4 * GB },
+  { key: 'teams', name: 'Teams.exe', pid: 7100, monogram: 'Te', tint: '#6264a7', down: 0.8, up: 0.4, total: 1.4 * GB },
   { key: 'code', name: 'Code.exe', pid: 8040, monogram: 'Co', tint: '#3ba7e8', down: 0.5, up: 0.1, total: 820 * MB },
   { key: 'slack', name: 'slack.exe', pid: 4290, monogram: 'Sl', tint: '#ff5c75', down: 0.3, up: 0.08, total: 390 * MB },
   { key: 'dropbox', name: 'Dropbox.exe', pid: 2680, monogram: 'Db', tint: '#5a8dee', down: 2.0, up: 0.6, total: 5.4 * GB },
-  { key: 'defender', name: 'MsMpEng.exe', pid: 3310, monogram: 'Md', tint: '#3dd598', down: 0.2, up: 0.1, total: 640 * MB },
+  { key: 'defender', name: 'MsMpEng.exe', pid: 3310, monogram: 'Md', tint: '#0f7b0f', down: 0.2, up: 0.1, total: 640 * MB },
   { key: 'battlenet', name: 'Battle.net.exe', pid: 9210, monogram: 'Bn', tint: '#6f7cff', down: 0.6, up: 0.02, total: 2.8 * GB },
   { key: 'zoom', name: 'Zoom.exe', pid: 7440, monogram: 'Zo', tint: '#4cc3e0', down: 1.1, up: 0.7, total: 1.1 * GB },
   { key: 'firefox', name: 'firefox.exe', pid: 3660, monogram: 'Ff', tint: '#ff9e64', down: 1.7, up: 0.3, total: 940 * MB },
@@ -48,7 +48,7 @@ const BLUEPRINTS = [
     name: 'steamwebhelper.exe',
     pid: 4572,
     monogram: 'Sw',
-    tint: '#5ce1e6',
+    tint: '#0078d4',
     down: 0.35,
     up: 0.03,
     total: 260 * MB,
@@ -56,7 +56,7 @@ const BLUEPRINTS = [
       { key: 'steam-cef', name: 'steamwebhelper (CEF)', pid: 4588, down: 0.2, up: 0.02, total: 140 * MB },
     ],
   },
-  { key: 'gog', name: 'GalaxyClient.exe', pid: 9480, monogram: 'Gg', tint: '#a594f9', down: 0.25, up: 0.01, total: 420 * MB },
+  { key: 'gog', name: 'GalaxyClient.exe', pid: 9480, monogram: 'Gg', tint: '#9d5d00', down: 0.25, up: 0.01, total: 420 * MB },
 ];
 
 // Aggregate base throughput, children included, keeps the chart consistent with
@@ -210,8 +210,8 @@ export function collectIconKeys(processes) {
    and each row gets the icon or fallback tint the table needs. */
 
 const PREVIEW_TINTS = [
-  '#5a8dee', '#3dd598', '#8e92b2', '#7371fc', '#5ce1e6',
-  '#4cc3e0', '#ffb547', '#a594f9', '#ff5c75', '#ff9e64',
+  '#005fb8', '#0f7b0f', '#8e92b2', '#0078d4', '#008272',
+  '#4cc3e0', '#9d5d00', '#6264a7', '#c42b1c', '#da3b01',
 ];
 
 function tintFor(name) {

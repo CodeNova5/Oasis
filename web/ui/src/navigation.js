@@ -1,0 +1,60 @@
+export const APP_ROUTES = {
+  overview: {
+    title: 'Overview',
+    section: 'overview',
+    breadcrumbs: ['Home', 'Overview'],
+  },
+  datasaver: {
+    title: 'Data Saver',
+    section: 'datasaver',
+    view: 'overview',
+    breadcrumbs: ['Protection', 'Data Saver'],
+  },
+  'datasaver-decisions': {
+    title: 'Recent Decisions',
+    section: 'datasaver',
+    view: 'decisions',
+    breadcrumbs: ['Protection', 'Data Saver', 'Decisions'],
+  },
+};
+
+export const NAV_GROUPS = [
+  {
+    label: 'Home',
+    items: [{ id: 'overview', label: 'Overview', icon: 'overview', route: 'overview' }],
+  },
+  {
+    label: 'Network',
+    items: [
+      { id: 'traffic', label: 'Traffic history', icon: 'history' },
+      { id: 'applications', label: 'Applications', icon: 'applications' },
+      { id: 'connections', label: 'Connections', icon: 'connections' },
+    ],
+  },
+  {
+    label: 'Protection',
+    items: [
+      {
+        id: 'datasaver',
+        label: 'Data Saver',
+        icon: 'saver',
+        route: 'datasaver',
+        children: [
+          { id: 'datasaver-overview', label: 'Overview', route: 'datasaver' },
+          { id: 'datasaver-decisions', label: 'Decisions', route: 'datasaver-decisions' },
+        ],
+      },
+      { id: 'firewall', label: 'Firewall', icon: 'firewall' },
+      { id: 'rules', label: 'Rules', icon: 'rules' },
+    ],
+  },
+  {
+    label: 'System',
+    items: [
+      { id: 'activity', label: 'Activity log', icon: 'activity' },
+      { id: 'hardware', label: 'Hardware & devices', icon: 'devices' },
+      { id: 'plugins', label: 'Plugins', icon: 'plugins' },
+      { id: 'settings', label: 'Settings', icon: 'settings' },
+    ],
+  },
+];

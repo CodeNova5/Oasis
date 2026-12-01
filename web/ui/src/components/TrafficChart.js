@@ -133,12 +133,12 @@ export function TrafficChart({ history }) {
         >
           <defs>
             <linearGradient id="download-fill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#7371fc" stop-opacity="0.42" />
-              <stop offset="100%" stop-color="#7371fc" stop-opacity="0.02" />
+              <stop offset="0%" stop-color="var(--accent-primary)" stop-opacity="0.3" />
+              <stop offset="100%" stop-color="var(--accent-primary)" stop-opacity="0.02" />
             </linearGradient>
             <linearGradient id="upload-fill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#5ce1e6" stop-opacity="0.3" />
-              <stop offset="100%" stop-color="#5ce1e6" stop-opacity="0.02" />
+              <stop offset="0%" stop-color="var(--accent-secondary)" stop-opacity="0.24" />
+              <stop offset="100%" stop-color="var(--accent-secondary)" stop-opacity="0.02" />
             </linearGradient>
           </defs>
 
@@ -152,7 +152,7 @@ export function TrafficChart({ history }) {
                   y1=${y}
                   x2=${width - PAD_RIGHT}
                   y2=${y}
-                  stroke="rgba(255, 255, 255, 0.07)"
+                  stroke="var(--border-subtle)"
                   stroke-width="1"
                 />
                 <text x=${PAD_LEFT - 10} y=${y + 4} text-anchor="end" class="chart-axis-label">
@@ -176,15 +176,15 @@ export function TrafficChart({ history }) {
 
           <path d=${downloadArea} fill="url(#download-fill)" />
           <path d=${uploadArea} fill="url(#upload-fill)" />
-          <path d=${downloadLine} fill="none" stroke="#7371fc" stroke-width="2.4" stroke-linecap="round" />
-          <path d=${uploadLine} fill="none" stroke="#5ce1e6" stroke-width="2.4" stroke-linecap="round" />
+          <path d=${downloadLine} fill="none" stroke="var(--accent-primary)" stroke-width="2.4" stroke-linecap="round" />
+          <path d=${uploadLine} fill="none" stroke="var(--accent-secondary)" stroke-width="2.4" stroke-linecap="round" />
 
           <circle
             cx=${xFor(count - 1)}
             cy=${yFor(history[count - 1].downBps)}
             r="3.4"
-            fill="#7371fc"
-            stroke="#1b1d36"
+            fill="var(--accent-primary)"
+            stroke="var(--bg-canvas)"
             stroke-width="2"
           />
 
@@ -195,7 +195,7 @@ export function TrafficChart({ history }) {
                 y1=${PAD_TOP}
                 x2=${xFor(hoverIndex)}
                 y2=${baselineY}
-                stroke="rgba(255, 255, 255, 0.32)"
+                stroke="var(--border-strong)"
                 stroke-width="1"
                 stroke-dasharray="4 4"
               />
@@ -203,16 +203,16 @@ export function TrafficChart({ history }) {
                 cx=${xFor(hoverIndex)}
                 cy=${yFor(activePoint.downBps)}
                 r="4"
-                fill="#7371fc"
-                stroke="#1b1d36"
+                fill="var(--accent-primary)"
+                stroke="var(--bg-canvas)"
                 stroke-width="2"
               />
               <circle
                 cx=${xFor(hoverIndex)}
                 cy=${yFor(activePoint.upBps)}
                 r="4"
-                fill="#5ce1e6"
-                stroke="#1b1d36"
+                fill="var(--accent-secondary)"
+                stroke="var(--bg-canvas)"
                 stroke-width="2"
               />
             </g>

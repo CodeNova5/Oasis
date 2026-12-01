@@ -7,6 +7,7 @@ import { NoticeStack } from './components/NoticeCard.js';
 import { SummaryCard } from './components/SummaryCard.js';
 import { TrafficChart } from './components/TrafficChart.js';
 import { ProcessTable } from './components/ProcessTable.js';
+import { APP_ROUTES } from './navigation.js';
 import {
   advanceTelemetry,
   applyOverviewPayload,
@@ -36,18 +37,15 @@ export function App() {
   // The application detail the Inspect action opens. Null means the shell shows
   // the selected section; the window itself keeps hosting the same page.
   const [applicationView, setApplicationView] = useState(null);
-  // The single page hosts both shell destinations; the sidebar switches between
-  // them without a navigation layer of its own.
-  const [section, setSection] = useState('overview');
+  const [page, setPage] = useState('overview');
+  const route = APP_ROUTES[page] || APP_ROUTES.overview;
   const requestedIcons = useRef(new Set());
 
   useEffect(() => {
     document.title = applicationView
       ? 'Application | Oasis'
-      : section === 'datasaver'
-        ? 'Data Saver | Oasis'
-        : 'Overview | Oasis';
-  }, [applicationView, section]);
+      : `${route.title} | Oasis`;
+  }, [applicationView, route.title]);
 
   const dismissNotice = (key) => {
     setNotices((previous) => previous.filter((notice) => notice.key !== key));
@@ -76,7 +74,7 @@ export function App() {
     } catch (error) {
       setNoticeError(error.message || 'The application detail could not be loaded.');
     }
-  }, []);
+  }, [page]);
 
   useEffect(() => {
     if (!nativeAvailable) return undefined;
@@ -175,95 +173,114 @@ export function App() {
   const total = formatBytes(telemetry.summary.totalBytes);
   const download = formatBytes(telemetry.summary.downloadBytes);
   const upload = formatBytes(telemetry.summary.uploadBytes);
+  const navigateTo = (nextPage) => {
+    if (!APP_ROUTES[nextPage]) return;
+    setApplicationView(null);
+    setPage(nextPage);
+  };
 
   return html`
     <div class="app-shell">
       <${Sidebar}
         paused=${paused}
         onTogglePause=${() => setPaused((value) => !value)}
-        section=${section}
-        onNavigate=${(next) => {
-          setApplicationView(null);
-          setSection(next);
-        }}
+        activePage=${page}
+        onNavigate=${navigateTo}
       />
 
       <main class="workspace">
-        ${applicationView
-          ? html`
-              <${ApplicationDetail}
-                view=${applicationView}
-                backLabel=${section === 'datasaver' ? 'Back to Data Saver' : 'Back to Overview'}
-                onBack=${() => setApplicationView(null)}
-              />
-            `
-          : html`
-              <header class="workspace-header">
-                <h1 class="workspace-title">
-                  ${section === 'datasaver' ? 'Data Saver' : 'Overview'}
-                </h1>
-                <span
-                  class=${`status-pill${paused ? ' is-paused' : ''}${!bridgeOk ? ' is-preview' : ''}`}
-                  role="status"
-                  title=${bridgeOk ? 'Reading live data from the native service' : 'The native overview service is unavailable; showing preview data'}
-                >
-                  <span class="status-dot"></span>
-                  ${paused ? 'Monitoring Paused' : bridgeOk ? 'Monitoring Active' : 'Preview Data'}
-                </span>
-              </header>
+        <header class="workspace-header">
+          <div class="page-heading">
+            <nav class="breadcrumbs" aria-label="Breadcrumb">
+              <ol>
+                ${[...route.breadcrumbs, ...(applicationView ? ['Application'] : [])]
+                  .map((label, index, crumbs) => html`
+                    <li key=${`${label}-${index}`}>
+                      ${index > 0 ? html`<span aria-hidden="true">></span>` : null}
+                      <span aria-current=${index === crumbs.length - 1 ? 'page' : undefined}>
+                        ${label}
+                      </span>
+                    </li>
+                  `)}
+              </ol>
+            </nav>
+            <h1 class="workspace-title">
+              ${applicationView ? 'Application details' : route.title}
+            </h1>
+          </div>
+          <span
+            class=${`status-pill${paused ? ' is-paused' : ''}${!bridgeOk ? ' is-preview' : ''}`}
+            role="status"
+            title=${bridgeOk ? 'Reading live data from the native service' : 'The native overview service is unavailable; showing preview data'}
+          >
+            <span class="status-dot"></span>
+            ${paused ? 'Monitoring Paused' : bridgeOk ? 'Monitoring Active' : 'Preview Data'}
+          </span>
+        </header>
 
-              <${NoticeStack}
-                notices=${notices}
-                onDismiss=${dismissNotice}
-                onResolved=${resolveNotice}
-                onInspect=${openNoticeApplication}
-              />
-              ${noticeStatus
-                ? html`<p class="notice-status" role="status">${noticeStatus}</p>`
-                : null}
-              ${noticeError
-                ? html`<p class="notice-error" role="alert">${noticeError}</p>`
-                : null}
+        <div class="workspace-content">
+          ${applicationView
+            ? html`
+                <${ApplicationDetail}
+                  view=${applicationView}
+                  backLabel=${`Back to ${route.title}`}
+                  onBack=${() => setApplicationView(null)}
+                />
+              `
+            : html`
+                <${NoticeStack}
+                  notices=${notices}
+                  onDismiss=${dismissNotice}
+                  onResolved=${resolveNotice}
+                  onInspect=${openNoticeApplication}
+                />
+                ${noticeStatus
+                  ? html`<p class="notice-status" role="status">${noticeStatus}</p>`
+                  : null}
+                ${noticeError
+                  ? html`<p class="notice-error" role="alert">${noticeError}</p>`
+                  : null}
 
-              ${section === 'datasaver'
-                ? html`<${DataSaverPage} />`
-                : html`
-                    <section class="summary-grid" aria-label="Session totals">
-                      <${SummaryCard}
-                        label="Total Data Usage"
-                        icon="gauge"
-                        tint="#a594f9"
-                        value=${total.value}
-                        unit=${total.unit}
-                        caption="Session Total"
+                ${route.section === 'datasaver'
+                  ? html`<${DataSaverPage} view=${route.view} />`
+                  : html`
+                      <section class="summary-grid" aria-label="Session totals">
+                        <${SummaryCard}
+                          label="Total Data Usage"
+                          icon="gauge"
+                          tint="var(--accent-primary)"
+                          value=${total.value}
+                          unit=${total.unit}
+                          caption="Session Total"
+                        />
+                        <${SummaryCard}
+                          label="Download"
+                          icon="down"
+                          tint="var(--accent-secondary)"
+                          value=${download.value}
+                          unit=${download.unit}
+                          caption="Total Received"
+                        />
+                        <${SummaryCard}
+                          label="Upload"
+                          icon="up"
+                          tint="var(--status-active)"
+                          value=${upload.value}
+                          unit=${upload.unit}
+                          caption="Total Sent"
+                        />
+                      </section>
+
+                      <${TrafficChart} history=${telemetry.history} />
+
+                      <${ProcessTable}
+                        processes=${telemetry.processes}
+                        processCount=${telemetry.processCount}
+                        icons=${icons}
                       />
-                      <${SummaryCard}
-                        label="Download"
-                        icon="down"
-                        tint="#7371fc"
-                        value=${download.value}
-                        unit=${download.unit}
-                        caption="Total Received"
-                      />
-                      <${SummaryCard}
-                        label="Upload"
-                        icon="up"
-                        tint="#5ce1e6"
-                        value=${upload.value}
-                        unit=${upload.unit}
-                        caption="Total Sent"
-                      />
-                    </section>
-
-                    <${TrafficChart} history=${telemetry.history} />
-
-                    <${ProcessTable}
-                      processes=${telemetry.processes}
-                      processCount=${telemetry.processCount}
-                      icons=${icons}
-                    />
-                  `}
-            `}
+                    `}
+              `}
+        </div>
       </main>
     </div>
   `;

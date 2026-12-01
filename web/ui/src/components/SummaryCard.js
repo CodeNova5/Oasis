@@ -17,7 +17,10 @@ export function SummaryCard({ label, icon, value, unit, caption, tint }) {
     <article class="card kpi-card">
       <header class="kpi-header">
         <span class="kpi-label">${label}</span>
-        <span class="kpi-icon" style=${{ color: tint, backgroundColor: `${tint}1f` }}>
+        <span
+          class="kpi-icon"
+          style=${{ color: tint, backgroundColor: `color-mix(in srgb, ${tint} 12%, transparent)` }}
+        >
           ${icons[icon]}
         </span>
       </header>

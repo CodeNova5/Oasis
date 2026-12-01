@@ -26,7 +26,7 @@ class WebUiPage final : public QWidget
 {
 public:
     // pageDir is relative to the executable directory ("web/ui/dist") and
-    // pageFile is the page inside it ("index.html", "datasaver.html").
+    // pageFile is the page inside it (normally "index.html").
     // displayName is only used in fallback messages. services, when supplied,
     // is what the page can read through the JSON message bridge; without it the
     // page still loads and the bridge reports the services as unavailable.

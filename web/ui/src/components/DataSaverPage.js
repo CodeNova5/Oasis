@@ -460,7 +460,10 @@ function SaverStat({ label, value, detail, icon, tint }) {
     <article class="card saver-stat">
       <header class="saver-stat-head">
         <span class="saver-stat-label">${label}</span>
-        <span class="saver-stat-icon" style=${{ color: tint, backgroundColor: `${tint}1f` }}>
+        <span
+          class="saver-stat-icon"
+          style=${{ color: tint, backgroundColor: `color-mix(in srgb, ${tint} 12%, transparent)` }}
+        >
           ${icons[icon]}
         </span>
       </header>
@@ -1148,7 +1151,7 @@ function AiPanel({ ai, preview, busy, error, onChange }) {
   `;
 }
 
-export function DataSaverPage() {
+export function DataSaverPage({ view = 'overview' }) {
   const preview = !isAvailable();
   const [status, setStatus] = useState(() => normalizeStatus(preview ? PREVIEW_STATUS : {}));
   const [ai, setAi] = useState(() => normalizeAiStatus(preview ? PREVIEW_AI : null));
@@ -1249,65 +1252,67 @@ export function DataSaverPage() {
 
   return html`
     <div class="saver-view">
-      <${ModeHero}
-        status=${status}
-        preview=${preview}
-        busy=${busy}
-        onChange=${changeMode}
-      />
+      ${view === 'decisions'
+        ? html`<${DecisionFlowPanel} status=${status} />`
+        : html`
+            <${ModeHero}
+              status=${status}
+              preview=${preview}
+              busy=${busy}
+              onChange=${changeMode}
+            />
 
-      ${commandError
-        ? html`<p class="saver-error" role="alert">${commandError}</p>`
-        : null}
-      ${error ? html`<p class="saver-error" role="alert">${error}</p>` : null}
+            ${commandError
+              ? html`<p class="saver-error" role="alert">${commandError}</p>`
+              : null}
+            ${error ? html`<p class="saver-error" role="alert">${error}</p>` : null}
 
-      <section class="saver-stat-grid" aria-label="Data Saver summary">
-        <${SaverStat}
-          label="Current mode"
-          value=${status.enforcing ? 'Enforce' : 'Off'}
-          detail=${status.enforcing
-            ? 'Automatic controls enabled'
-            : 'Automatic controls withdrawn'}
-          icon="mode"
-          tint="#a594f9"
-        />
-        <${SaverStat}
-          label="Throttled applications"
-          value=${status.throttled.length}
-          detail="Active automatic controls"
-          icon="controls"
-          tint="#7371fc"
-        />
-        <${SaverStat}
-          label="Audit events"
-          value=${status.auditEvents}
-          detail="Recorded in the audit store"
-          icon="audit"
-          tint="#5ce1e6"
-        />
-        <${SaverStat}
-          label="Capture"
-          value=${status.capture.running ? 'Live' : 'Idle'}
-          detail=${status.capture.adapter || 'No adapter reported'}
-          icon="capture"
-          tint="#3dd598"
-        />
-      </section>
+            <section class="saver-stat-grid" aria-label="Data Saver summary">
+              <${SaverStat}
+                label="Current mode"
+                value=${status.enforcing ? 'Enforce' : 'Off'}
+                detail=${status.enforcing
+                  ? 'Automatic controls enabled'
+                  : 'Automatic controls withdrawn'}
+                icon="mode"
+                tint="var(--accent-primary)"
+              />
+              <${SaverStat}
+                label="Throttled applications"
+                value=${status.throttled.length}
+                detail="Active automatic controls"
+                icon="controls"
+                tint="var(--accent-secondary)"
+              />
+              <${SaverStat}
+                label="Audit events"
+                value=${status.auditEvents}
+                detail="Recorded in the audit store"
+                icon="audit"
+                tint="var(--status-warning)"
+              />
+              <${SaverStat}
+                label="Capture"
+                value=${status.capture.running ? 'Live' : 'Idle'}
+                detail=${status.capture.adapter || 'No adapter reported'}
+                icon="capture"
+                tint="var(--status-active)"
+              />
+            </section>
 
-      <div class="saver-columns">
-        <${ControlsPanel} status=${status} />
-        <${CapturePanel} status=${status} preview=${preview} />
-      </div>
+            <div class="saver-columns">
+              <${ControlsPanel} status=${status} />
+              <${CapturePanel} status=${status} preview=${preview} />
+            </div>
 
-      <${DecisionFlowPanel} status=${status} />
-
-      <${AiPanel}
-        ai=${ai}
-        preview=${preview}
-        busy=${aiBusy}
-        error=${aiError}
-        onChange=${changeAi}
-      />
+            <${AiPanel}
+              ai=${ai}
+              preview=${preview}
+              busy=${aiBusy}
+              error=${aiError}
+              onChange=${changeAi}
+            />
+          `}
     </div>
   `;
 }
