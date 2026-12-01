@@ -149,6 +149,7 @@ input:focus-visible {
 .app-shell {
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   height: 100dvh;
   width: 100%;
   min-width: 320px;
@@ -439,6 +440,7 @@ input:focus-visible {
   flex-direction: column;
   gap: var(--space-5);
   height: 100dvh;
+  min-height: 0;
   min-width: 0;
   padding: var(--space-7) var(--space-7) var(--space-5);
   overflow: hidden;
@@ -1116,6 +1118,13 @@ input:focus-visible {
 
   .summary-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-height: 760px) {
+  .table-card {
+    min-height: 320px;
+    flex: none;
   }
 }
 
