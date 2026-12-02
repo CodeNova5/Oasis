@@ -54,7 +54,7 @@ export function App() {
   const resolveNotice = (key, action, result) => {
     dismissNotice(key);
     const fallback = action === 'allow_once'
-      ? 'Allowed once. The control is paused for this flow for one hour.'
+      ? 'Allowed for 60 minutes. This flow is paused; other transfers are still checked.'
       : 'Always allowed. A pinned rule now covers this application.';
     setNoticeStatus(result?.message || fallback);
   };

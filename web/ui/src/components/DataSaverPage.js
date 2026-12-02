@@ -594,7 +594,7 @@ function decisionNoticeStateLabel(noticeState) {
   if (!noticeState) return '';
   const pinned = noticeState.action === 'always_allow';
   if (noticeState.phase === 'pending') return pinned ? 'Pinning…' : 'Allowing…';
-  if (noticeState.phase === 'resolved') return pinned ? 'Pinned' : 'Allowed once';
+  if (noticeState.phase === 'resolved') return pinned ? 'Pinned' : 'Allowed · 60 min';
   if (noticeState.phase === 'failed') return 'Action failed';
   return '';
 }
@@ -652,13 +652,13 @@ function DecisionActions({ decision, noticeState, onApply }) {
   const error = noticeState?.phase === 'failed' ? noticeState.message : '';
 
   const labels = {
-    allow_once: 'Allow once',
+    allow_once: 'Allow for 60 minutes',
     always_allow: 'Always allow',
   };
 
   const questions = {
     allow_once:
-      'Allow this transfer until its next milestone? This writes a session allowance that expires on its own.',
+      'Allow this flow for 60 minutes? The session allowance covers only this flow, expires on its own, and other transfers are still checked.',
     always_allow:
       'Pin an allow rule for this application? The rule stays until you remove it and takes priority over every automatic decision.',
   };
@@ -683,7 +683,7 @@ function DecisionActions({ decision, noticeState, onApply }) {
         ? html`<p class="saver-action-success" role="status">
             ${outcome === 'always_allow'
               ? 'Always Allow saved. The pinned rule applies at the next milestone.'
-              : 'Allowed once. The allowance expires without further action.'}
+              : 'Allowed for 60 minutes. This flow only; the allowance expires on its own.'}
           </p>`
         : !decision.noticeKey
           ? null
@@ -719,7 +719,7 @@ function DecisionActions({ decision, noticeState, onApply }) {
                 class="saver-action-button"
                 onClick=${() => setConfirming('allow_once')}
               >
-                Allow once
+                ${labels.allow_once}
               </button>
               <button
                 type="button"
@@ -733,8 +733,8 @@ function DecisionActions({ decision, noticeState, onApply }) {
       ${decision.noticeKey
         ? html`<p class="saver-ai-note">
             These actions appear only while the live notice for this decision is
-            still available. Each writes a rule that the next milestone resolves;
-            nothing is enforced directly from this page.
+            still available. Each writes a policy for later decisions; nothing is
+            enforced directly from this page.
           </p>`
         : null}
     </div>

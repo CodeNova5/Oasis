@@ -221,8 +221,9 @@ int main(int argc, char *argv[])
                 // The notice is resolved now; do not offer the same reversal
                 // again from a stale menu.
                 tray.setNoticeActions(noticeKey, QList<QPair<QString, QString>>());
-                tray.showNotice(QStringLiteral("Allowed once"),
-                                QStringLiteral("The control is paused for this flow for one hour."),
+                tray.showNotice(QStringLiteral("Allowed for 60 minutes"),
+                                QStringLiteral("This flow is paused; other transfers are "
+                                               "still checked."),
                                 false);
             } else {
                 tray.showNotice(QStringLiteral("Could not allow the flow"),

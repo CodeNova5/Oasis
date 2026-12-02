@@ -2459,7 +2459,7 @@ void testDataSaverDecisionAudit()
                record.diagnostic,
                QStringLiteral("the audit records the resolver diagnostic"));
     const QJsonArray nextSteps = details.value(QStringLiteral("nextSteps")).toArray();
-    checkEqual(nextSteps.size(), 2,
+    checkEqual(static_cast<int>(nextSteps.size()), 2,
                QStringLiteral("the audit keeps the decision's safe next steps"));
     checkEqual(nextSteps.at(0).toString(), decision.nextSteps.first(),
                QStringLiteral("the audit preserves each next step in order"));
@@ -2472,7 +2472,7 @@ void testDataSaverDecisionAudit()
     const QJsonArray cappedSteps = objectOf(eventFor(manyStepsRecord, now).details)
                                        .value(QStringLiteral("nextSteps"))
                                        .toArray();
-    checkEqual(cappedSteps.size(), kMaxNextSteps,
+    checkEqual(static_cast<int>(cappedSteps.size()), kMaxNextSteps,
                QStringLiteral("the audit caps next steps at the documented bound"));
 
     const QJsonObject evidence = details.value(QStringLiteral("evidence")).toObject();
@@ -2725,7 +2725,7 @@ void testDataSaverNotifications()
     check(applied.message.contains(decision.decisionId)
               && applied.message.contains(observation.observationId),
           QStringLiteral("the notice links to the decision and observation"));
-    check(applied.message.contains(QStringLiteral("Allow once"))
+    check(applied.message.contains(QStringLiteral("Allow for 60 minutes"))
               && applied.message.contains(QStringLiteral("Always allow"))
               && applied.message.contains(QStringLiteral("Inspect application")),
           QStringLiteral("the notice offers the three reversal actions"));
@@ -2754,8 +2754,9 @@ void testDataSaverNotifications()
               && payloadActions.at(1).toString() == alwaysAllowActionToken()
               && payloadActions.at(2).toString() == inspectActionToken(),
           QStringLiteral("the event payload carries the action tokens"));
-    checkEqual(actionLabel(allowOnceActionToken()), QStringLiteral("Allow once"),
-               QStringLiteral("an action token has a display label"));
+    checkEqual(actionLabel(allowOnceActionToken()),
+               QStringLiteral("Allow for 60 minutes"),
+               QStringLiteral("the Allow once action label names its time window"));
     check(actionLabel(QStringLiteral("not_an_action")).isEmpty(),
           QStringLiteral("an unknown action token has no display label"));
 

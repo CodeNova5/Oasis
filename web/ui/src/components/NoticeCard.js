@@ -5,7 +5,7 @@ import { performNoticeAction } from '../bridge/client.js';
 // Labels mirror `DataSaverNotifications::actionLabel()`; a token this build does
 // not know is not rendered, so the page never shows a dead button.
 const ACTION_LABELS = {
-  allow_once: 'Allow once',
+  allow_once: 'Allow for 60 minutes',
   always_allow: 'Always allow',
   inspect: 'Inspect application',
 };

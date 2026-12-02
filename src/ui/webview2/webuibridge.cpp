@@ -839,8 +839,8 @@ QJsonObject WebUiBridge::dispatch(const QJsonObject &request, ServiceHost *servi
         result.insert(QStringLiteral("action"), action);
         result.insert(QStringLiteral("message"),
                       action == DataSaverNotifications::allowOnceActionToken()
-                          ? QStringLiteral("Allowed once. The control is paused for this flow "
-                                           "for one hour.")
+                          ? QStringLiteral("Allowed for 60 minutes. This flow is paused; "
+                                           "other transfers are still checked.")
                           : QStringLiteral("Always allowed. A pinned rule now covers this "
                                            "application."));
         return okReply(id, result);

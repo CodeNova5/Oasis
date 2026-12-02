@@ -244,7 +244,7 @@ QString messageFor(const DataSaverNotifications::DecisionNotice &notice)
                                   ? notice.observation.observationId
                                   : decision.observationId,
                               64));
-    lines << QStringLiteral("Actions: Allow once (expires in %1 minutes); "
+    lines << QStringLiteral("Actions: Allow for %1 minutes (this flow only); "
                             "Always allow (asks for confirmation); Inspect application")
                  .arg(DataSaverNotifications::kAllowOnceTtlSeconds / 60);
 
@@ -266,7 +266,9 @@ QString inspectActionToken() { return kInspectToken; }
 
 QString actionLabel(const QString &token)
 {
-    if (token == kAllowOnceToken) return QStringLiteral("Allow once");
+    if (token == kAllowOnceToken)
+        return QStringLiteral("Allow for %1 minutes")
+            .arg(kAllowOnceTtlSeconds / 60);
     if (token == kAlwaysAllowToken) return QStringLiteral("Always allow");
     if (token == kInspectToken) return QStringLiteral("Inspect application");
     return QString();
