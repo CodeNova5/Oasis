@@ -242,7 +242,7 @@ export function App() {
                   : null}
 
                 ${route.section === 'datasaver'
-                  ? html`<${DataSaverPage} view=${route.view} />`
+                  ? html`<${DataSaverPage} view=${route.view} onNavigate=${navigateTo} />`
                   : html`
                       <section class="summary-grid" aria-label="Session totals">
                         <${SummaryCard}

@@ -455,24 +455,6 @@ function executableName(path) {
   return parts[parts.length - 1] || String(path);
 }
 
-function SaverStat({ label, value, detail, icon, tint }) {
-  return html`
-    <article class="card saver-stat">
-      <header class="saver-stat-head">
-        <span class="saver-stat-label">${label}</span>
-        <span
-          class="saver-stat-icon"
-          style=${{ color: tint, backgroundColor: `color-mix(in srgb, ${tint} 12%, transparent)` }}
-        >
-          ${icons[icon]}
-        </span>
-      </header>
-      <strong class="saver-stat-value tabular-nums">${value}</strong>
-      <span class="saver-stat-detail">${detail}</span>
-    </article>
-  `;
-}
-
 function ModeSwitch({ mode, busy, disabled, onChange }) {
   return html`
     <div class="saver-mode-switch" role="group" aria-label="Data Saver mode">
@@ -494,41 +476,72 @@ function ModeSwitch({ mode, busy, disabled, onChange }) {
 
 function ModeHero({ status, preview, busy, onChange }) {
   const enforcing = status.enforcing;
+  const captureState = !status.servicesAvailable
+    ? 'Unavailable'
+    : status.capture.running
+      ? 'Active'
+      : 'Stopped';
+  const metrics = [
+    { label: 'Capture state', value: captureState, icon: 'capture', active: status.capture.running },
+    { label: 'Adapter', value: status.capture.adapter || 'No adapter', icon: 'capture' },
+    { label: 'Active throttles', value: status.throttled.length, icon: 'controls' },
+    { label: 'Audit events', value: status.auditEvents, icon: 'audit' },
+  ];
 
   return html`
-    <section class=${`saver-hero${enforcing ? ' is-enforcing' : ''}`} aria-label="Data Saver mode">
-      <div class="saver-hero-copy">
-        <span class="saver-eyebrow">Protection mode</span>
-        <h2 class="saver-hero-title">${enforcing ? 'Enforcing' : 'Off'}</h2>
-        <p class="saver-hero-text">
-          ${enforcing
-            ? 'Automatic controls can limit sustained background transfers. Pinned rules and one-off allowances still take priority over anything Data Saver decides.'
-            : 'Traffic is measured, but no automatic limit is applied. Pinned rules remain in effect while Data Saver is off.'}
-        </p>
+    <section class=${`saver-hero${enforcing ? ' is-enforcing' : ''}`} aria-label="Data Saver mode and system status">
+      <div class="saver-hero-primary">
+        <span class="saver-hero-mark">${icons.controls}</span>
+        <div class="saver-hero-copy">
+          <span class="saver-eyebrow">Data Saver mode</span>
+          <h2 class="saver-hero-title">${enforcing ? 'Enforcing' : 'Off'}</h2>
+          <p class="saver-hero-text">
+            ${enforcing
+              ? 'Automatic controls can limit sustained background transfers. Pinned rules and one-off allowances still take priority.'
+              : 'Traffic is measured, but no automatic limit is applied. Pinned rules remain in effect while Data Saver is off.'}
+          </p>
+        </div>
+        <div class="saver-mode-state">
+          <${ModeSwitch}
+            mode=${enforcing ? 'enforce' : 'off'}
+            busy=${busy}
+            disabled=${preview}
+            onChange=${onChange}
+          />
+          <span class="saver-mode-caption">
+            ${busy
+              ? 'Applying the change…'
+              : enforcing
+                ? 'Automatic throttling is available'
+                : 'Automatic throttling is withdrawn'}
+          </span>
+        </div>
       </div>
 
-      <div class="saver-mode-state">
-        <${ModeSwitch}
-          mode=${enforcing ? 'enforce' : 'off'}
-          busy=${busy}
-          disabled=${preview}
-          onChange=${onChange}
-        />
-        <span class="saver-mode-caption">
-          ${busy
-            ? 'Applying the change…'
-            : enforcing
-              ? 'Automatic throttling is available'
-              : 'Automatic throttling is withdrawn'}
-        </span>
-        ${preview ? html`<span class="saver-preview-tag">Preview data</span>` : null}
+      <div class="saver-system-status">
+        <h3 class="saver-system-heading">
+          <span class=${`saver-system-pulse${status.servicesAvailable ? '' : ' is-inactive'}`} aria-hidden="true"></span>
+          System status
+        </h3>
+        <div class="saver-system-metrics">
+          ${metrics.map((metric) => html`
+            <div class="saver-system-metric" key=${metric.label}>
+              <div class="saver-system-metric-heading">
+                ${icons[metric.icon]}
+                <span>${metric.label}</span>
+              </div>
+              <strong class=${metric.active ? 'is-active' : ''}>${metric.value}</strong>
+            </div>
+          `)}
+        </div>
       </div>
     </section>
   `;
 }
 
-function ControlsPanel({ status }) {
+function ControlsPanel({ status, ai, onOpenAi }) {
   const controls = status.throttled;
+  const canConfigureAi = ai && (ai.available || ai.optIn);
 
   return html`
     <section class="saver-panel">
@@ -539,7 +552,14 @@ function ControlsPanel({ status }) {
             Executables currently limited by Data Saver enforcement.
           </p>
         </div>
-        <span class="saver-count">${controls.length} active</span>
+        <div class="saver-panel-actions">
+          ${canConfigureAi
+            ? html`<button type="button" class="saver-ai-open" onClick=${onOpenAi}>
+                AI settings <span class=${ai.optIn ? 'is-on' : ''}>${ai.optIn ? 'On' : 'Off'}</span>
+              </button>`
+            : null}
+          <span class="saver-count">${controls.length} active</span>
+        </div>
       </div>
 
       ${controls.length > 0
@@ -566,41 +586,6 @@ function ControlsPanel({ status }) {
               </p>
             </div>
           `}
-    </section>
-  `;
-}
-
-function CapturePanel({ status, preview }) {
-  const adapter = status.capture.adapter;
-
-  return html`
-    <section class="saver-panel">
-      <div class="saver-panel-head">
-        <h2>Capture</h2>
-        <span
-          class=${`saver-state-dot${status.capture.running ? ' is-running' : ''}`}
-          aria-hidden="true"
-        ></span>
-      </div>
-
-      <dl class="saver-fields">
-        <div class="saver-field">
-          <dt>Status</dt>
-          <dd>${status.capture.running ? 'Running' : 'Stopped'}</dd>
-        </div>
-        <div class="saver-field">
-          <dt>Adapter</dt>
-          <dd>${adapter || 'No adapter reported'}</dd>
-        </div>
-        <div class="saver-field">
-          <dt>Services</dt>
-          <dd>${status.servicesAvailable ? 'Available' : 'Unavailable'}</dd>
-        </div>
-        <div class="saver-field">
-          <dt>Source</dt>
-          <dd>${preview ? 'Preview fixture' : 'Native service'}</dd>
-        </div>
-      </dl>
     </section>
   `;
 }
@@ -1049,6 +1034,74 @@ function DecisionFlowPanel({ status }) {
   `;
 }
 
+function RecentDecisionsPanel({ decisions, onViewAll }) {
+  const recent = decisions.slice(0, 5);
+
+  return html`
+    <section class="saver-panel saver-recent" aria-labelledby="saver-recent-title">
+      <div class="saver-panel-head">
+        <div>
+          <h2 id="saver-recent-title">Recent decisions</h2>
+          <p class="saver-panel-caption">Latest committed outcomes and enforcement results.</p>
+        </div>
+        <button type="button" class="saver-view-all" onClick=${onViewAll}>
+          View all decisions
+        </button>
+      </div>
+
+      ${recent.length > 0
+        ? html`<div class="saver-recent-scroll">
+            <table class="saver-recent-table">
+              <thead>
+                <tr>
+                  <th scope="col">Target</th>
+                  <th scope="col">Action</th>
+                  <th scope="col">Source</th>
+                  <th scope="col">Time</th>
+                  <th scope="col">Enforcement</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${recent.map((decision) => {
+                  const action = ACTION_LABELS[decision.action] || decision.action || 'Unknown';
+                  const origin = ORIGIN_LABELS[decision.origin] || decision.origin || 'Unknown';
+                  const enforcement =
+                    ENFORCEMENT_LABELS[decision.enforcement.status] || 'Not reported';
+                  const failed =
+                    decision.enforcement.status === 'failed' ||
+                    decision.enforcement.status === 'partial';
+                  return html`<tr key=${decision.key}>
+                    <td class="saver-recent-target">
+                      <strong>${decision.executable || decision.domain || 'Unknown target'}</strong>
+                      ${decision.domain && decision.domain !== decision.executable
+                        ? html`<small>${decision.domain}</small>`
+                        : null}
+                    </td>
+                    <td>
+                      <span class=${`saver-decision-action saver-decision-action--${decision.action || 'unknown'}`}>
+                        ${action}
+                      </span>
+                    </td>
+                    <td>${origin}</td>
+                    <td class="saver-recent-time">${formatDecisionTime(decision.timestamp) || '—'}</td>
+                    <td>
+                      <span class=${`saver-decision-status${failed ? ' is-failure' : decision.enforcement.status === 'applied' ? ' is-success' : ''}`}>
+                        ${enforcement}
+                      </span>
+                    </td>
+                  </tr>`;
+                })}
+              </tbody>
+            </table>
+          </div>`
+        : html`<div class="saver-empty">
+            <strong>No decisions yet.</strong>
+            <p>Committed decisions will appear here with their enforcement result.</p>
+          </div>`}
+    </section>
+  `;
+}
+
 function AiPanel({ ai, preview, busy, error, onChange }) {
   // Nothing to configure and nothing switched on: the panel stays absent
   // instead of claiming an AI path this build does not have.
@@ -1057,7 +1110,7 @@ function AiPanel({ ai, preview, busy, error, onChange }) {
   const canToggle = !preview && !busy && (ai.optIn || ai.ready);
 
   return html`
-    <section class="saver-panel saver-ai" aria-labelledby="saver-ai-title">
+    <section class="saver-ai" aria-labelledby="saver-ai-title">
       <div class="saver-panel-head">
         <div>
           <h2 id="saver-ai-title">Optional AI classification</h2>
@@ -1151,7 +1204,48 @@ function AiPanel({ ai, preview, busy, error, onChange }) {
   `;
 }
 
-export function DataSaverPage({ view = 'overview' }) {
+function AiSettingsDialog({ open, ai, preview, busy, error, onChange, onClose }) {
+  const dialogRef = useRef(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  if (!ai || (!ai.available && !ai.optIn)) return null;
+
+  return html`
+    <dialog
+      ref=${dialogRef}
+      class="saver-ai-dialog"
+      aria-labelledby="saver-ai-dialog-label"
+      onCancel=${onClose}
+      onClose=${onClose}
+      onKeyDown=${(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          onClose();
+        }
+      }}
+    >
+      <header class="saver-dialog-head">
+        <span id="saver-ai-dialog-label" class="saver-eyebrow">AI settings</span>
+        <button type="button" class="saver-dialog-close" onClick=${onClose}>Close</button>
+      </header>
+      <${AiPanel}
+        ai=${ai}
+        preview=${preview}
+        busy=${busy}
+        error=${error}
+        onChange=${onChange}
+      />
+    </dialog>
+  `;
+}
+
+export function DataSaverPage({ view = 'overview', onNavigate }) {
   const preview = !isAvailable();
   const [status, setStatus] = useState(() => normalizeStatus(preview ? PREVIEW_STATUS : {}));
   const [ai, setAi] = useState(() => normalizeAiStatus(preview ? PREVIEW_AI : null));
@@ -1160,6 +1254,7 @@ export function DataSaverPage({ view = 'overview' }) {
   const [aiError, setAiError] = useState('');
   const [busy, setBusy] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
   // A poll that started before a mode change must not overwrite the newer
   // snapshot with the pre-change one when it lands afterwards.
   const commandSeq = useRef(0);
@@ -1267,50 +1362,25 @@ export function DataSaverPage({ view = 'overview' }) {
               : null}
             ${error ? html`<p class="saver-error" role="alert">${error}</p>` : null}
 
-            <section class="saver-stat-grid" aria-label="Data Saver summary">
-              <${SaverStat}
-                label="Current mode"
-                value=${status.enforcing ? 'Enforce' : 'Off'}
-                detail=${status.enforcing
-                  ? 'Automatic controls enabled'
-                  : 'Automatic controls withdrawn'}
-                icon="mode"
-                tint="var(--accent-primary)"
-              />
-              <${SaverStat}
-                label="Throttled applications"
-                value=${status.throttled.length}
-                detail="Active automatic controls"
-                icon="controls"
-                tint="var(--accent-secondary)"
-              />
-              <${SaverStat}
-                label="Audit events"
-                value=${status.auditEvents}
-                detail="Recorded in the audit store"
-                icon="audit"
-                tint="var(--status-warning)"
-              />
-              <${SaverStat}
-                label="Capture"
-                value=${status.capture.running ? 'Live' : 'Idle'}
-                detail=${status.capture.adapter || 'No adapter reported'}
-                icon="capture"
-                tint="var(--status-active)"
-              />
-            </section>
+            <${ControlsPanel}
+              status=${status}
+              ai=${ai}
+              onOpenAi=${() => setAiSettingsOpen(true)}
+            />
 
-            <div class="saver-columns">
-              <${ControlsPanel} status=${status} />
-              <${CapturePanel} status=${status} preview=${preview} />
-            </div>
+            <${RecentDecisionsPanel}
+              decisions=${status.decisions}
+              onViewAll=${() => onNavigate?.('datasaver-decisions')}
+            />
 
-            <${AiPanel}
+            <${AiSettingsDialog}
+              open=${aiSettingsOpen}
               ai=${ai}
               preview=${preview}
               busy=${aiBusy}
               error=${aiError}
               onChange=${changeAi}
+              onClose=${() => setAiSettingsOpen(false)}
             />
           `}
     </div>

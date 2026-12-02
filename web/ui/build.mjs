@@ -14,7 +14,7 @@ const dist = join(root, "dist");
 
 // `entry` is relative to src/, `name` is the bundle basename.
 const pages = [
-    { entry: "main.js", css: "styles.css", name: "app", shell: "index.html" },
+    { entry: "main.js", name: "app", shell: "index.html" },
 ];
 
 await mkdir(dist, { recursive: true });
@@ -27,8 +27,6 @@ for (const outputDir of [dist, packagedDist]) {
 
 for (const page of pages) {
     const entryPoint = join(root, "src", page.entry);
-    const cssOut = join(dist, `${page.name}.css`);
-
     await build({
         entryPoints: [entryPoint],
         bundle: true,
@@ -37,16 +35,6 @@ for (const page of pages) {
         // stray JSX tag fails the build instead of emitting React.createElement
         // calls (React is not a dependency).
         outfile: join(dist, `${page.name}.js`),
-        logLevel: "warning",
-    });
-
-    // The stylesheet is also imported from the entry so esbuild emits it; this
-    // pass guarantees a standalone, minified file even if the import is removed.
-    await build({
-        entryPoints: [join(root, "src", page.css)],
-        bundle: true,
-        minify: true,
-        outfile: cssOut,
         logLevel: "warning",
     });
 
