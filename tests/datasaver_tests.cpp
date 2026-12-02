@@ -2908,12 +2908,82 @@ void testDataSaverNotifications()
     checkEqual(static_cast<int>(sessions.activeOverrides(
                    now.addSecs(kAllowOnceTtlSeconds)).size()),
                0, QStringLiteral("the Allow Once override expires on time"));
+
+    // Expiry hands the flow back to the ordinary tiers instead of leaving a
+    // silent gap, and a continuing transfer is noticed again at the next
+    // milestone because that crossing carries a fresh key.
+    const RuleResolution beforeExpiry = RuleResolver::resolve(
+        observation, QList<PinnedRule>(),
+        sessions.activeOverrides(now.addSecs(kAllowOnceTtlSeconds - 1)),
+        now.addSecs(kAllowOnceTtlSeconds - 1));
+    check(beforeExpiry.matched && beforeExpiry.winner.tier == 2,
+          QStringLiteral("the flow still resolves to the allowance just before it expires"));
+    const RuleResolution afterExpiry = RuleResolver::resolve(
+        observation, QList<PinnedRule>(),
+        sessions.activeOverrides(now.addSecs(kAllowOnceTtlSeconds)),
+        now.addSecs(kAllowOnceTtlSeconds));
+    check(!afterExpiry.matched,
+          QStringLiteral("the flow returns to the ordinary tiers once Allow Once expires"));
+    FlowObservation afterExpiryMilestone = observation;
+    afterExpiryMilestone.metrics.milestoneIndex = observation.metrics.milestoneIndex + 1;
+    afterExpiryMilestone.metrics.milestoneBytes = 25 * VolumeMilestone::kMiB;
+    check(notificationKey(afterExpiryMilestone, decision)
+              != notificationKey(observation, decision),
+          QStringLiteral("the milestone after expiry carries a new notice key"));
+
     const RuleResolution allowOnceResolution = RuleResolver::resolve(
         observation, QList<PinnedRule>(), sessions.activeOverrides(now), now);
     check(allowOnceResolution.matched
               && allowOnceResolution.winner.tier == 2
               && allowOnceResolution.winner.action == NetworkPolicy::Action::Allow,
           QStringLiteral("the Allow Once override wins at tier 2"));
+
+    // Isolation: the allowance answers the flow the user was shown, so a second
+    // flow of the same application to the same destination is still resolved
+    // through the ordinary tiers.
+    FlowObservation secondFlow = makeMilestoneObservation(
+        QStringLiteral("flow_bbbbbbbbbbbbbbbb"), QStringLiteral("pid:100:1000"),
+        QStringLiteral("update.googleapis.com"), 12 * VolumeMilestone::kMiB);
+    secondFlow.process.exeName = observation.process.exeName;
+    const RuleResolution secondFlowResolution = RuleResolver::resolve(
+        secondFlow, QList<PinnedRule>(), sessions.activeOverrides(now), now);
+    check(!secondFlowResolution.matched,
+          QStringLiteral("Allow Once does not silence a second flow"));
+
+    // Without a usable flow id the allowance falls back to the executable and
+    // attributed domain, and that broader scope is recorded explicitly.
+    FlowObservation noFlowId = makeMilestoneObservation(
+        QString(), QStringLiteral("pid:100:1000"),
+        QStringLiteral("update.googleapis.com"), 12 * VolumeMilestone::kMiB);
+    noFlowId.process.exeName = observation.process.exeName;
+    SessionOverrideStore domainSessions;
+    SessionOverride domainOverride;
+    check(allowOnce(noFlowId, decision, &domainSessions, now, &domainOverride, &error),
+          QStringLiteral("Allow Once falls back to executable/domain: %1").arg(error));
+    check(domainOverride.scope == SessionScope::ExecutableDomain
+              && domainOverride.executable == QStringLiteral("chromeupdate.exe")
+              && domainOverride.domainPattern == QStringLiteral("update.googleapis.com"),
+          QStringLiteral("the fallback records the executable and attributed domain"));
+
+    FlowObservation sameTarget = makeMilestoneObservation(
+        QStringLiteral("flow_cccccccccccccccc"), QStringLiteral("pid:100:1000"),
+        QStringLiteral("update.googleapis.com"), 12 * VolumeMilestone::kMiB);
+    sameTarget.process.exeName = observation.process.exeName;
+    const RuleResolution fallbackResolution = RuleResolver::resolve(
+        sameTarget, QList<PinnedRule>(), domainSessions.activeOverrides(now), now);
+    check(fallbackResolution.matched
+              && fallbackResolution.winner.tier == 2
+              && fallbackResolution.winner.action == NetworkPolicy::Action::Allow,
+          QStringLiteral("the executable/domain fallback covers another flow of that target"));
+
+    FlowObservation otherDomain = sameTarget;
+    otherDomain.flow.flowId = QStringLiteral("flow_dddddddddddddddd");
+    otherDomain.flow.domain = QStringLiteral("example.com");
+    const RuleResolution otherDomainResolution = RuleResolver::resolve(
+        otherDomain, QList<PinnedRule>(), domainSessions.activeOverrides(now), now);
+    check(!otherDomainResolution.matched,
+          QStringLiteral("the executable/domain fallback does not cover another destination"));
+
     check(!allowOnce(observation, decision, nullptr, now, nullptr, &error),
           QStringLiteral("Allow Once requires a session store"));
 

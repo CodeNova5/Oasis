@@ -6,6 +6,11 @@
 #include "datasavernotification.h"
 
 #include <QFileInfo>
+
+// The tray and the page render the window as whole minutes (`allowOnceTtlMinutes`).
+// A TTL that is not a multiple of 60 would silently truncate in that division.
+static_assert(DataSaverNotifications::kAllowOnceTtlSeconds % 60 == 0,
+              "Allow once TTL must be a whole number of minutes");
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QStringList>
