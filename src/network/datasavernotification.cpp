@@ -10,6 +10,8 @@
 #include <QJsonObject>
 #include <QStringList>
 
+#include "datasavercache.h"
+
 namespace {
 
 const QString kAllowOnceToken = QStringLiteral("allow_once");
@@ -107,6 +109,17 @@ QString volumeText(quint64 bytes)
     return QStringLiteral("%1 MiB").arg(mib, 0, 'f', precision);
 }
 
+QString receiveBucketLabel(quint64 rxBytes)
+{
+    const QString bucket = receiveBucket(rxBytes);
+    if (bucket == QLatin1String("below_10MB")) return QStringLiteral("Below 10 MiB range");
+    if (bucket == QLatin1String("10_25MB")) return QStringLiteral("10-25 MiB range");
+    if (bucket == QLatin1String("25_50MB")) return QStringLiteral("25-50 MiB range");
+    if (bucket == QLatin1String("50_100MB")) return QStringLiteral("50-100 MiB range");
+    if (bucket == QLatin1String("100MB_plus")) return QStringLiteral("100+ MiB range");
+    return QStringLiteral("Unknown range");
+}
+
 QString rateText(quint64 bitsPerSecond)
 {
     const quint64 kibPerSecond = bitsPerSecond / 8 / 1024;
@@ -192,9 +205,16 @@ QString messageFor(const DataSaverNotifications::DecisionNotice &notice)
     const int milestoneIndex = notice.observation.metrics.milestoneIndex != 0
                                    ? notice.observation.metrics.milestoneIndex
                                    : decision.evidence.milestoneIndex;
-    lines << QStringLiteral("Milestone: %1 (index %2)")
-                 .arg(volumeText(milestoneBytes))
-                 .arg(milestoneIndex);
+    QString milestone = receiveBucketLabel(notice.observation.metrics.rxBytes);
+    if (milestoneIndex > 0) {
+        const QString threshold = milestoneBytes > 0
+                                      ? volumeText(milestoneBytes)
+                                      : QStringLiteral("reached");
+        milestone += QStringLiteral(" (threshold %1; index %2)")
+                         .arg(threshold)
+                         .arg(milestoneIndex);
+    }
+    lines << QStringLiteral("Milestone: %1").arg(milestone);
 
     lines << QStringLiteral("Change: %1").arg(changeText(notice));
     const QString reason = bounded(decision.reasonShort,
@@ -348,9 +368,14 @@ QJsonObject evidenceSummary(const DecisionNotice &notice)
     const int milestoneIndex = notice.observation.metrics.milestoneIndex != 0
                                    ? notice.observation.metrics.milestoneIndex
                                    : notice.decision.evidence.milestoneIndex;
+    const quint64 milestoneBytes = notice.observation.metrics.milestoneBytes != 0
+                                       ? notice.observation.metrics.milestoneBytes
+                                       : notice.decision.evidence.milestoneBytes;
     summary.insert(QStringLiteral("milestoneBytes"),
-                   static_cast<qint64>(notice.observation.metrics.milestoneBytes));
+                   static_cast<qint64>(milestoneBytes));
     summary.insert(QStringLiteral("milestoneIndex"), milestoneIndex);
+    summary.insert(QStringLiteral("receiveBucket"),
+                   receiveBucket(notice.observation.metrics.rxBytes));
     summary.insert(QStringLiteral("action"), actionToken(notice.decision.action));
     summary.insert(QStringLiteral("direction"), directionToken(notice.decision.direction));
     summary.insert(QStringLiteral("rateBitsPerSecond"),

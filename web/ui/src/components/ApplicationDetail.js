@@ -22,11 +22,29 @@ function Stat({ label, value, unit = '', detail }) {
 }
 
 function formatMilestone(notice) {
+  const bucketLabels = {
+    below_10MB: 'Below 10 MiB',
+    '10_25MB': '10-25 MiB',
+    '25_50MB': '25-50 MiB',
+    '50_100MB': '50-100 MiB',
+    '100MB_plus': '100+ MiB',
+  };
+  const bucket = bucketLabels[notice?.receiveBucket];
   const bytes = Number(notice?.milestoneBytes);
+  const index = Number(notice?.milestoneIndex) || 0;
+  const threshold = Number.isFinite(bytes) && bytes > 0
+    ? `${bytes / (1024 * 1024)} MiB threshold`
+    : '';
+
+  if (bucket) {
+    return index > 0 && threshold
+      ? `${bucket} range · ${threshold}`
+      : `${bucket} range`;
+  }
   if (!Number.isFinite(bytes) || bytes <= 0) return '';
   const mib = bytes / (1024 * 1024);
   const size = mib >= 10 ? mib.toFixed(0) : mib.toFixed(1);
-  return `${size} MiB · index ${notice.milestoneIndex ?? 0}`;
+  return index > 0 ? `${size} MiB · index ${index}` : `${size} MiB`;
 }
 
 function formatInstalled(value) {

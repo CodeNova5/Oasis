@@ -2683,9 +2683,36 @@ void testDataSaverNotifications()
           QStringLiteral("the notice names the application"));
     check(applied.message.contains(QStringLiteral("Domain: update.googleapis.com")),
           QStringLiteral("a confidently attributed domain is named"));
-    check(applied.message.contains(QStringLiteral("10 MiB"))
-              && applied.message.contains(QStringLiteral("index 1")),
-          QStringLiteral("the notice names the milestone"));
+      check(applied.message.contains(QStringLiteral("Milestone: 10-25 MiB range"))
+                    && applied.message.contains(QStringLiteral("threshold 10 MiB; index 1")),
+              QStringLiteral("the notice names the volume range and actual crossing"));
+
+      const quint64 bucketBytes[] = {
+            0,
+            10 * VolumeMilestone::kMiB,
+            25 * VolumeMilestone::kMiB,
+            50 * VolumeMilestone::kMiB,
+            100 * VolumeMilestone::kMiB,
+      };
+      const QString bucketLabels[] = {
+            QStringLiteral("Below 10 MiB range"),
+            QStringLiteral("10-25 MiB range"),
+            QStringLiteral("25-50 MiB range"),
+            QStringLiteral("50-100 MiB range"),
+            QStringLiteral("100+ MiB range"),
+      };
+      for (int bucket = 0; bucket < 5; ++bucket) {
+            DecisionNotice bucketNotice = appliedNotice;
+            bucketNotice.observation.metrics.rxBytes = bucketBytes[bucket];
+            bucketNotice.observation.metrics.milestoneBytes = 0;
+            bucketNotice.observation.metrics.milestoneIndex = 0;
+            bucketNotice.decision.evidence.milestoneBytes = 0;
+            bucketNotice.decision.evidence.milestoneIndex = 0;
+            const QString message = forDecision(bucketNotice).message;
+            check(message.contains(QStringLiteral("Milestone: %1").arg(bucketLabels[bucket]))
+                          && !message.contains(QStringLiteral("index 0")),
+                    QStringLiteral("the notice renders a receive bucket without a fake crossing"));
+      }
     check(applied.message.contains(QStringLiteral("409600 bits/s"))
               && applied.message.contains(QStringLiteral("download")),
           QStringLiteral("the notice names the direction and rate"));
@@ -2747,6 +2774,9 @@ void testDataSaverNotifications()
     checkEqual(summary.value(QStringLiteral("domain")).toString(),
                QStringLiteral("update.googleapis.com"),
                QStringLiteral("the evidence summary names a confirmed domain"));
+      checkEqual(summary.value(QStringLiteral("receiveBucket")).toString(),
+                     QStringLiteral("10_25MB"),
+                     QStringLiteral("the evidence summary carries the receive bucket"));
     check(!summary.contains(QStringLiteral("exePath"))
               && !summary.contains(QStringLiteral("endpoint"))
               && !summary.value(QStringLiteral("reason")).toString().contains(
