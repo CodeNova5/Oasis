@@ -16,7 +16,7 @@ import {
   createInitialTelemetry,
 } from './state/overviewStore.js';
 import { isAvailable, onEvent, performNoticeAction, request } from './bridge/client.js';
-import { formatBytes } from './utils/formatters.js';
+import { allowOnceMinutes, formatBytes } from './utils/formatters.js';
 
 export function App() {
   const nativeAvailable = isAvailable();
@@ -52,9 +52,12 @@ export function App() {
   };
 
   const resolveNotice = (key, action, result) => {
+    // Read the window off the notice before retiring it, so this fallback copy
+    // cannot drift from the native label if the constant changes.
+    const notice = notices.find((entry) => entry.key === key);
     dismissNotice(key);
     const fallback = action === 'allow_once'
-      ? 'Allowed for 60 minutes. This flow is paused; other transfers are still checked.'
+      ? `Allowed for ${allowOnceMinutes(notice?.allowOnceTtlMinutes)} minutes. This flow is paused; other transfers are still checked.`
       : 'Always allowed. A pinned rule now covers this application.';
     setNoticeStatus(result?.message || fallback);
   };

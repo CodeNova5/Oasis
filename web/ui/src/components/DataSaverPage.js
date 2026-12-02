@@ -9,6 +9,7 @@ import {
   setDataSaverAiOptIn,
   setDataSaverMode,
 } from '../bridge/client.js';
+import { allowOnceMinutes } from '../utils/formatters.js';
 
 // Shown only when the page runs outside the desktop app (a plain browser or
 // the design preview), the same way Overview falls back to generated traffic.
@@ -16,6 +17,7 @@ import {
 // enforcement state.
 const PREVIEW_STATUS = {
   schemaVersion: 1,
+  allowOnceTtlMinutes: 60,
   servicesAvailable: true,
   mode: { token: 'enforce', label: 'enforce', value: 2 },
   enforcing: true,
@@ -397,6 +399,7 @@ function normalizeStatus(payload) {
     enforcing: mode === 'enforce' && payload?.enforcing !== false,
     throttled: executables,
     auditEvents: Number(payload?.auditEvents) || 0,
+    allowOnceTtlMinutes: allowOnceMinutes(payload?.allowOnceTtlMinutes),
     capture: {
       running: Boolean(payload?.capture?.running),
       adapter: typeof payload?.capture?.adapter === 'string'
@@ -590,22 +593,23 @@ function ControlsPanel({ status, ai, onOpenAi }) {
   `;
 }
 
-function decisionNoticeStateLabel(noticeState) {
+function decisionNoticeStateLabel(noticeState, allowOnceTtlMinutes) {
   if (!noticeState) return '';
   const pinned = noticeState.action === 'always_allow';
   if (noticeState.phase === 'pending') return pinned ? 'Pinning…' : 'Allowing…';
-  if (noticeState.phase === 'resolved') return pinned ? 'Pinned' : 'Allowed · 60 min';
+  if (noticeState.phase === 'resolved')
+    return pinned ? 'Pinned' : `Allowed · ${allowOnceTtlMinutes} min`;
   if (noticeState.phase === 'failed') return 'Action failed';
   return '';
 }
 
-function DecisionRow({ decision, selected, onSelect, noticeState }) {
+function DecisionRow({ decision, selected, onSelect, noticeState, allowOnceTtlMinutes }) {
   const action = ACTION_LABELS[decision.action] || decision.action || 'Decision';
   const origin = ORIGIN_LABELS[decision.origin] || decision.origin;
   const enforcement = ENFORCEMENT_LABELS[decision.enforcement.status] || 'Not applied';
   const failing =
     decision.enforcement.status === 'failed' || decision.enforcement.status === 'partial';
-  const flag = decisionNoticeStateLabel(noticeState);
+  const flag = decisionNoticeStateLabel(noticeState, allowOnceTtlMinutes);
   const meta = [
     origin,
     decision.tier === null ? '' : `tier ${decision.tier}`,
@@ -645,20 +649,19 @@ function DecisionRow({ decision, selected, onSelect, noticeState }) {
   `;
 }
 
-function DecisionActions({ decision, noticeState, onApply }) {
+function DecisionActions({ decision, noticeState, onApply, allowOnceTtlMinutes }) {
   const [confirming, setConfirming] = useState('');
   const busy = noticeState?.phase === 'pending';
   const outcome = noticeState?.phase === 'resolved' ? noticeState.action : '';
   const error = noticeState?.phase === 'failed' ? noticeState.message : '';
 
   const labels = {
-    allow_once: 'Allow for 60 minutes',
+    allow_once: `Allow for ${allowOnceTtlMinutes} minutes`,
     always_allow: 'Always allow',
   };
 
   const questions = {
-    allow_once:
-      'Allow this flow for 60 minutes? The session allowance covers only this flow, expires on its own, and other transfers are still checked.',
+    allow_once: `Allow this flow for ${allowOnceTtlMinutes} minutes? The session allowance covers only this flow, expires on its own, and other transfers are still checked.`,
     always_allow:
       'Pin an allow rule for this application? The rule stays until you remove it and takes priority over every automatic decision.',
   };
@@ -683,7 +686,7 @@ function DecisionActions({ decision, noticeState, onApply }) {
         ? html`<p class="saver-action-success" role="status">
             ${outcome === 'always_allow'
               ? 'Always Allow saved. The pinned rule applies at the next milestone.'
-              : 'Allowed for 60 minutes. This flow only; the allowance expires on its own.'}
+              : `Allowed for ${allowOnceTtlMinutes} minutes. This flow only; the allowance expires on its own.`}
           </p>`
         : !decision.noticeKey
           ? null
@@ -741,7 +744,7 @@ function DecisionActions({ decision, noticeState, onApply }) {
   `;
 }
 
-function DecisionInspector({ decision, noticeState, onApply }) {
+function DecisionInspector({ decision, noticeState, onApply, allowOnceTtlMinutes }) {
   if (!decision) {
     return html`
       <aside class="saver-inspector" aria-label="Decision inspector">
@@ -905,6 +908,7 @@ function DecisionInspector({ decision, noticeState, onApply }) {
         decision=${decision}
         noticeState=${noticeState}
         onApply=${onApply}
+        allowOnceTtlMinutes=${allowOnceTtlMinutes}
       />
 
       <p class="saver-inspector-ids">
@@ -1008,6 +1012,7 @@ function DecisionFlowPanel({ status }) {
                     decision=${decision}
                     selected=${selected !== null && decision.key === selected.key}
                     noticeState=${noticeStates[decision.key]}
+                    allowOnceTtlMinutes=${status.allowOnceTtlMinutes}
                     onSelect=${setSelectedKey}
                   />
                 `)}
@@ -1016,6 +1021,7 @@ function DecisionFlowPanel({ status }) {
                 decision=${selected}
                 noticeState=${selected ? noticeStates[selected.key] : null}
                 onApply=${applyNoticeAction}
+                allowOnceTtlMinutes=${status.allowOnceTtlMinutes}
               />
             </div>
           `

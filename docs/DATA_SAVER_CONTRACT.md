@@ -426,7 +426,8 @@ Enforcement outcomes reuse the shipped vocabulary `EnforcementResult::Status`
   `critical` for `failed` enforcement or failed withdrawal (bypasses cooldown and caps), `warning`
   for throttle/block transitions, `info` for notify. `route = TrayAndApp`. Every delivered notice
   carries the application, domain when the confidence allows naming it, milestone, direction/rate,
-  reason, and the enforcement status. A notice never claims an action the channel did not confirm.
+  reason, the enforcement status, and `allowOnceTtlMinutes` (§6.1). A notice never claims an action
+  the channel did not confirm.
   Its retained evidence is dropped once an action succeeds, so a resolved notice can no longer be
   offered again from the tray or the page.
 
@@ -443,11 +444,11 @@ Enforcement outcomes reuse the shipped vocabulary `EnforcementResult::Status`
 | Isolation | A `flow` override matches only that exact flow id, so a second, unrelated transfer keeps its own resolution and its own notice key. The `executable_domain` fallback necessarily covers every flow of that executable to that domain pattern while it is active; that is the only case where one Allow once is broader than a single flow. |
 | Expiry | `SessionOverrideStore::activeOverrides(now)` stops returning the override once `now >= expiresAt`; nothing needs to be cleaned up. If heavy usage continues, the next eligible milestone crossing can commit a new decision and deliver a new notice for the same flow. `Always allow` remains the tier-1 pinned rule that persists until the user removes it. |
 
-The native label and the notice actions line are derived from `kAllowOnceTtlSeconds`, so the tray
-menu and the notice body cannot disagree. The bundled page cannot read that constant and repeats
-the same value in its fixed copy (`web/ui/src/components/DataSaverPage.js`,
-`web/ui/src/components/NoticeCard.js`), so changing the constant means updating those strings in the
-same change. User-facing copy:
+The native label and the notice actions line are derived from `kAllowOnceTtlSeconds`, and both
+`datasaver.status` and every notice payload carry the same window as `allowOnceTtlMinutes`. The tray
+menu, the notice card, and the decision inspector therefore format one value instead of repeating
+the duration in copy. The bundled page falls back to `60` only when an older native build omits the
+field. With the shipped window the copy renders as:
 
 | Surface | Copy |
 | --- | --- |
@@ -520,6 +521,10 @@ Rules:
 - `mode.value`: retained for compatibility, `0` or `2` only. It is deprecated; new consumers read
   `mode.token`.
 - `enforcing` remains `mode.token == "enforce"` and is `false` for any unknown value.
+- `allowOnceTtlMinutes`: the Allow once window in whole minutes (`kAllowOnceTtlSeconds / 60`, so
+  `60` today). The page renders the action label, confirmation, success text, and decision-row flag
+  from this value; a notice payload carries the same field so a card can be labelled without a
+  status poll.
 - `decisions`: newest-first, at most 20 committed decision rows, built from the audit store's newest
   `DecisionAudit` events (at most 400 candidate events inspected, so the page's poll stays bounded).
   A row carries the row `timestamp`, `decisionId`, `observationId`, `flowId`, `origin`, `tier`,

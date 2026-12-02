@@ -1,14 +1,18 @@
 import { useState } from 'preact/hooks';
 import { html } from 'htm/preact';
 import { performNoticeAction } from '../bridge/client.js';
+import { allowOnceMinutes } from '../utils/formatters.js';
 
 // Labels mirror `DataSaverNotifications::actionLabel()`; a token this build does
-// not know is not rendered, so the page never shows a dead button.
-const ACTION_LABELS = {
-  allow_once: 'Allow for 60 minutes',
-  always_allow: 'Always allow',
-  inspect: 'Inspect application',
-};
+// not know is not rendered, so the page never shows a dead button. The Allow
+// once window comes from the notice payload, which carries the same
+// `kAllowOnceTtlSeconds` the native label is built from.
+function actionLabel(token, allowOnceTtlMinutes) {
+  if (token === 'allow_once') return `Allow for ${allowOnceTtlMinutes} minutes`;
+  if (token === 'always_allow') return 'Always allow';
+  if (token === 'inspect') return 'Inspect application';
+  return '';
+}
 
 const PRIORITY_LABELS = {
   critical: 'Enforcement problem',
@@ -21,7 +25,10 @@ function NoticeCard({ notice, onDismiss, onResolved, onInspect }) {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState('');
 
-  const tokens = (notice.actions || []).filter((token) => ACTION_LABELS[token]);
+  const allowOnceTtlMinutes = allowOnceMinutes(notice.allowOnceTtlMinutes);
+  const tokens = (notice.actions || []).filter((token) =>
+    actionLabel(token, allowOnceTtlMinutes),
+  );
 
   const run = async (token) => {
     // Inspect applies nothing; the shell opens the application detail view for
@@ -117,7 +124,9 @@ function NoticeCard({ notice, onDismiss, onResolved, onInspect }) {
                   disabled=${Boolean(pendingToken)}
                   onClick=${() => run(token)}
                 >
-                  ${pendingToken === token ? 'Working…' : ACTION_LABELS[token]}
+                  ${pendingToken === token
+                    ? 'Working…'
+                    : actionLabel(token, allowOnceTtlMinutes)}
                 </button>
               `)}
             </div>

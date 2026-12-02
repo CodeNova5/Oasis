@@ -300,7 +300,7 @@ Any transition to throttle or block creates one deduplicated notification contai
 - Inspect Application or Activity details.
 - For known app updates, the app-specific next step supplied by local rules or AI suggestions.
 
-Allow Once creates a Tier 2 session override for the flow or executable/domain pair.
+Allow Once creates a Tier 2 session override for the flow or executable/domain pair. It is a 60-minute wall-clock pause (`kAllowOnceTtlSeconds`), not an allowance that lasts until the next milestone: it expires on its own, a second unrelated flow keeps being evaluated, and the next eligible milestone after expiry may notify again. The action and its confirmation are labelled **Allow for 60 minutes** and state that the pause covers only this flow.
 
 Always Allow creates a Tier 1 persistent pinned allow rule. It requires explicit user confirmation because it overrides lower-tier AI decisions.
 
@@ -429,7 +429,7 @@ stateDiagram-v2
 - Session overrides expire correctly.
 - Cache entries expire and invalidate on app version or bucket changes.
 - Every policy transition creates an audit record.
-- Throttle/block notifications support Allow Once and Always Allow.
+- Throttle/block notifications support Allow Once (60 minutes, this flow only) and Always Allow.
 - AI failure or timeout degrades to a local or safe fallback.
 - Data Saver disable and emergency restore do not remove user-pinned rules.
 
@@ -448,7 +448,7 @@ Tests must cover:
 - Groq adapter success, timeout, malformed JSON, HTTP failure, and missing key.
 - Policy engine isolation from provider output.
 - Audit immutability and payload-free exports.
-- Notification dedupe and Allow Once/Always Allow behavior.
+- Notification dedupe and Allow Once/Always Allow behavior, including the 60-minute window, flow isolation, expiry, and re-notification at the next eligible milestone.
 - Automatic policy withdrawal on disable and restore.
 - Live WinDivert/firewall behavior where elevated Windows testing is available.
 

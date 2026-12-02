@@ -1,12 +1,28 @@
 /**
- * Byte / rate formatting shared by the KPI cards, chart axis and process table.
+ * Shared formatting helpers: byte / rate values for the KPI cards, chart axis
+ * and process table, plus the Allow once window both native surfaces report.
  *
- * Every helper auto-scales between B, KB, MB, GB and TB (1024-based, matching
- * how the native layer counts bytes) so a value never has to be pre-formatted
- * by the caller.
+ * Every byte helper auto-scales between B, KB, MB, GB and TB (1024-based,
+ * matching how the native layer counts bytes) so a value never has to be
+ * pre-formatted by the caller.
  */
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
+
+/**
+ * Fallback for a native build that predates `allowOnceTtlMinutes`. It matches
+ * `DataSaverNotifications::kAllowOnceTtlSeconds`; every surface that shows the
+ * duration goes through `allowOnceMinutes`, so this is the only literal.
+ */
+export const DEFAULT_ALLOW_ONCE_TTL_MINUTES = 60;
+
+/** The Allow once window, in whole minutes, as reported by the native side. */
+export function allowOnceMinutes(value) {
+  const minutes = Number(value);
+  return Number.isFinite(minutes) && minutes > 0
+    ? Math.round(minutes)
+    : DEFAULT_ALLOW_ONCE_TTL_MINUTES;
+}
 
 export function formatBytes(bytes) {
   const negative = bytes < 0;
