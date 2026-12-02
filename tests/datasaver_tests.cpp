@@ -2748,6 +2748,9 @@ void testDataSaverNotifications()
                QStringLiteral("the event payload names the priority"));
     checkEqual(payload.value(QStringLiteral("suppressedCount")).toInt(), 2,
                QStringLiteral("the event payload carries the folded count"));
+    checkEqual(payload.value(QStringLiteral("allowOnceTtlMinutes")).toInt(),
+               kAllowOnceTtlSeconds / 60,
+               QStringLiteral("the event payload carries the Allow once window"));
     const QJsonArray payloadActions = payload.value(QStringLiteral("actions")).toArray();
     check(payloadActions.size() == 3
               && payloadActions.at(0).toString() == allowOnceActionToken()

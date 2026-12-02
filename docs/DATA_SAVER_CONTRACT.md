@@ -334,7 +334,7 @@ already-committed local fallback in force and records only a bounded outcome tok
 | Tier | `origin` | Persisted `NetworkPolicy.source` | Survives Off / Emergency Restore |
 | --- | --- | --- | --- |
 | 1 | `pinned` | `user` (explicitly pinned flag in `description`/UI) | yes |
-| 2 | `session` | not persisted (in-memory override with expiry) | yes, until session end |
+| 2 | `session` | not persisted (in-memory override, 60-minute expiry; §6.1) | yes, until the override expires or the session ends |
 | 3 | `profile` | `system` | no |
 | 4 | `cache` | `ai` for AI-derived, `system` for local signature | no |
 | 5 | `fallback` | not persisted (ephemeral decision) | no |
@@ -414,6 +414,7 @@ Enforcement outcomes reuse the shipped vocabulary `EnforcementResult::Status`
   or pinned-rule (`pin_…`) id the action wrote, `scope` is the executable base name, and `details`
   carries `actionToken`, `decisionId`, `observationId`, `executable`, `appliedRuleId`, and the
   bounded decision reason. The ids tie the reversal to the committed decision it came from.
+  `allow_once` writes the 60-minute, flow-scoped override defined in §6.1.
 - `nextSteps` carries the decision's own bounded advice list (at most 4 entries, 300 characters each),
   so the Data Saver decision inspector can show the recorded recommendation without re-resolving. It
   is advice only and never an instruction the page turns into enforcement.
@@ -428,6 +429,35 @@ Enforcement outcomes reuse the shipped vocabulary `EnforcementResult::Status`
   reason, and the enforcement status. A notice never claims an action the channel did not confirm.
   Its retained evidence is dropped once an action succeeds, so a resolved notice can no longer be
   offered again from the tray or the page.
+
+### 6.1 Allow once is a 60-minute, flow-scoped pause
+
+`allow_once` is neither a permanent allowance nor "until the next milestone". It writes one tier-2
+`SessionOverride` (`DataSaverNotifications::allowOnce`) that expires on its own:
+
+| Property | Contract |
+| --- | --- |
+| Scope | `flow` when the observation carries a usable `flowId` (§3.2); otherwise `executable_domain` with the normalized executable and the attributed domain pattern (`*` when no domain is known). The fallback is refused when the observation has no executable identity. |
+| Duration | `kAllowOnceTtlSeconds` = 3600 s (60 minutes) from the decision time. This is a wall-clock window, independent of volume: a stalled transfer cannot extend it and a fast one cannot consume it early. |
+| Action / direction | `allow`, both directions. |
+| Isolation | A `flow` override matches only that exact flow id, so a second, unrelated transfer keeps its own resolution and its own notice key. The `executable_domain` fallback necessarily covers every flow of that executable to that domain pattern while it is active; that is the only case where one Allow once is broader than a single flow. |
+| Expiry | `SessionOverrideStore::activeOverrides(now)` stops returning the override once `now >= expiresAt`; nothing needs to be cleaned up. If heavy usage continues, the next eligible milestone crossing can commit a new decision and deliver a new notice for the same flow. `Always allow` remains the tier-1 pinned rule that persists until the user removes it. |
+
+The native label and the notice actions line are derived from `kAllowOnceTtlSeconds`, so the tray
+menu and the notice body cannot disagree. The bundled page cannot read that constant and repeats
+the same value in its fixed copy (`web/ui/src/components/DataSaverPage.js`,
+`web/ui/src/components/NoticeCard.js`), so changing the constant means updating those strings in the
+same change. User-facing copy:
+
+| Surface | Copy |
+| --- | --- |
+| Action label (`DataSaverNotifications::actionLabel()`, tray menu and notice card) | `Allow for 60 minutes` |
+| Notice actions line | `Actions: Allow for 60 minutes (this flow only); Always allow (asks for confirmation); Inspect application` |
+| Bridge result after applying | `Allowed for 60 minutes. This flow is paused; other transfers are still checked.` |
+| Tray toast | title `Allowed for 60 minutes`; body `This flow is paused; other transfers are still checked.` |
+| Data Saver page confirmation | `Allow this flow for 60 minutes? The session allowance covers only this flow, expires on its own, and other transfers are still checked.` |
+| Decision inspector success | `Allowed for 60 minutes. This flow only; the allowance expires on its own.` |
+| Decision list flag | `Allowed · 60 min` |
 
 ## 7. Mode contract and Monitor → Off migration
 

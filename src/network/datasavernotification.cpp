@@ -351,6 +351,9 @@ QJsonObject eventPayload(const AppNotification &notification, int suppressedCoun
                               : QStringLiteral("info")));
     payload.insert(QStringLiteral("actions"), QJsonArray::fromStringList(notification.actions));
     payload.insert(QStringLiteral("suppressedCount"), suppressedCount < 0 ? 0 : suppressedCount);
+    // The page labels the Allow once control from the same window the notice
+    // body and the tray use, so the duration is never duplicated as copy.
+    payload.insert(QStringLiteral("allowOnceTtlMinutes"), kAllowOnceTtlSeconds / 60);
     if (!notification.identityId.isEmpty())
         payload.insert(QStringLiteral("identityId"), notification.identityId);
     if (!notification.policyId.isEmpty())

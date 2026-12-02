@@ -470,6 +470,10 @@ QJsonObject dataSaverStatus(ServiceHost *services)
     result.insert(QStringLiteral("enforcing"), enforcing);
     result.insert(QStringLiteral("throttledExecutables"), throttled);
     result.insert(QStringLiteral("auditEvents"), audit ? audit->count() : 0);
+    // DS-011: the page formats the Allow once label and confirmation from this
+    // window instead of repeating the duration in its own copy.
+    result.insert(QStringLiteral("allowOnceTtlMinutes"),
+                  DataSaverNotifications::kAllowOnceTtlSeconds / 60);
     result.insert(QStringLiteral("capture"), capture);
     // DS-015: newest-first decision history for the flow list and inspector.
     // Each row carries the committed decision, its evidence, and its real
