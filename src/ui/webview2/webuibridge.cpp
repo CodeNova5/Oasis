@@ -7,6 +7,7 @@
 
 #include <QBuffer>
 #include <QByteArray>
+#include <QDate>
 #include <QHash>
 #include <QIcon>
 #include <QJsonArray>
@@ -18,11 +19,14 @@
 #include <QSet>
 #include <QStringList>
 #include <QTime>
+#include <QTimeZone>
 
 #include <string>
 
+#include "activity/activityservice.h"
 #include "core/servicehost.h"
 #include "core/version.h"
+#include "network/applicationsnapshot.h"
 #include "network/auditeventstore.h"
 #include "network/datasavernotification.h"
 #include "network/datasavermode.h"
@@ -328,6 +332,162 @@ QJsonObject overviewStatus(ServiceHost *services)
     result.insert(QStringLiteral("summary"), summaryObject);
     result.insert(QStringLiteral("realtime"), realtime);
     result.insert(QStringLiteral("processes"), processes);
+    return result;
+}
+
+QJsonObject applicationsStatus(const QJsonValue &id, const QJsonObject &params,
+                               ServiceHost *services)
+{
+    const bool hasFrom = params.contains(QStringLiteral("from"));
+    const bool hasTo = params.contains(QStringLiteral("to"));
+    if (hasFrom != hasTo
+        || (hasFrom && (!params.value(QStringLiteral("from")).isString()
+                        || !params.value(QStringLiteral("to")).isString()))) {
+        return errorReply(id, QStringLiteral("invalid_params"),
+                          QStringLiteral("Applications history requires both "
+                                         "\"from\" and \"to\" as ISO dates."));
+    }
+
+    const QString fromText = params.value(QStringLiteral("from")).toString();
+    const QString toText = params.value(QStringLiteral("to")).toString();
+    const QDate today = QDate::currentDate();
+    const QDate from = fromText.isEmpty() && toText.isEmpty()
+        ? today : QDate::fromString(fromText, Qt::ISODate);
+    const QDate to = fromText.isEmpty() && toText.isEmpty()
+        ? today : QDate::fromString(toText, Qt::ISODate);
+    if (!from.isValid() || !to.isValid()
+        || (hasFrom && (from.toString(Qt::ISODate) != fromText
+                        || to.toString(Qt::ISODate) != toText))
+        || from > to || from.daysTo(to) >= 35) {
+        return errorReply(id, QStringLiteral("invalid_params"),
+                          QStringLiteral("Applications history needs a valid ISO date range of at most 35 days."));
+    }
+
+    NetworkWidget *network = services ? services->network() : nullptr;
+    ActivityService *activity = services ? services->activity() : nullptr;
+    if (!network || !activity) {
+        return errorReply(id, QStringLiteral("services_unavailable"),
+                          QStringLiteral("The Applications services are not running."));
+    }
+
+    struct ApplicationRow
+    {
+        QString key;
+        QString executable;
+        QString name;
+        QString status = QStringLiteral("Background");
+        quint64 downBps = 0;
+        quint64 upBps = 0;
+        bool hasLiveSnapshot = false;
+    };
+
+    QList<ApplicationRow> rows;
+    QHash<QString, int> rowByName;
+    const auto ensureRow = [&rows, &rowByName](const QString &executable) {
+        const QString name = executable.trimmed();
+        const QString key = name.toCaseFolded();
+        const auto found = rowByName.constFind(key);
+        if (found != rowByName.constEnd())
+            return found.value();
+        ApplicationRow row;
+        row.key = key;
+        row.executable = name;
+        row.name = name;
+        const int index = rows.size();
+        rows.append(row);
+        rowByName.insert(key, index);
+        return index;
+    };
+
+    for (const Applications::Snapshot &snapshot : network->applicationSnapshots()) {
+        const QString executable = snapshot.name.trimmed();
+        if (executable.isEmpty())
+            continue;
+        ApplicationRow &row = rows[ensureRow(executable)];
+        row.hasLiveSnapshot = true;
+        if (!snapshot.displayName.trimmed().isEmpty())
+            row.name = snapshot.displayName.trimmed();
+        row.downBps += snapshot.rxBytesPerSecond;
+        row.upBps += snapshot.txBytesPerSecond;
+        if (snapshot.activity == QLatin1String("System")) {
+            row.status = QStringLiteral("System");
+        } else if (row.status != QLatin1String("System") && snapshot.isActive()) {
+            row.status = QStringLiteral("Active");
+        }
+    }
+
+    const QStringList historicalNames = activity->calendarApplications(from, to);
+    for (const QString &name : historicalNames)
+        ensureRow(name);
+
+    const Activity::SeriesTotals rangeTotals = activity->calendarTotals(from, to);
+    const QDateTime rangeStart(from, QTime(0, 0), QTimeZone::systemTimeZone());
+    const QDateTime rangeEnd(to.addDays(1), QTime(0, 0), QTimeZone::systemTimeZone());
+
+    QJsonArray applications;
+    int activeCount = 0;
+    for (const ApplicationRow &row : rows) {
+        const Activity::SeriesTotals appTotals =
+            activity->calendarTotals(from, to, row.executable);
+        QJsonObject value;
+        value.insert(QStringLiteral("executable"), row.executable);
+        value.insert(QStringLiteral("name"), row.name);
+        value.insert(QStringLiteral("status"), row.status);
+        value.insert(QStringLiteral("active"), row.hasLiveSnapshot
+                         && row.downBps + row.upBps > 0);
+        value.insert(QStringLiteral("iconKey"), row.executable);
+        value.insert(QStringLiteral("downBps"), QJsonValue(static_cast<qint64>(row.downBps)));
+        value.insert(QStringLiteral("upBps"), QJsonValue(static_cast<qint64>(row.upBps)));
+        if (appTotals.available) {
+            value.insert(QStringLiteral("downloadedBytes"),
+                         QJsonValue(static_cast<qint64>(appTotals.rxBytes)));
+            value.insert(QStringLiteral("uploadedBytes"),
+                         QJsonValue(static_cast<qint64>(appTotals.txBytes)));
+        } else {
+            value.insert(QStringLiteral("downloadedBytes"), QJsonValue());
+            value.insert(QStringLiteral("uploadedBytes"), QJsonValue());
+        }
+        applications.append(value);
+        if (row.hasLiveSnapshot && row.downBps + row.upBps > 0)
+            ++activeCount;
+    }
+
+    QHash<QString, QString> latestOutcome;
+    AuditEventStore *audit = services->auditStore();
+    if (audit) {
+        for (const AuditEvent &event : audit->events()) {
+            if (event.type == AuditEvent::EventType::EnforcementResult
+                && !event.relatedPolicyId.trimmed().isEmpty()) {
+                latestOutcome.insert(event.relatedPolicyId, event.result.trimmed().toLower());
+            }
+        }
+    }
+
+    const TopConsumers::Summary summary = network->dashboardSummary();
+    int enforcedCount = 0;
+    for (const TopConsumers::Control &control : summary.controls) {
+        if (latestOutcome.value(control.policyId) == QLatin1String("applied"))
+            ++enforcedCount;
+    }
+
+    QJsonObject summaryObject;
+    summaryObject.insert(QStringLiteral("activeApplications"), activeCount);
+    summaryObject.insert(QStringLiteral("downBps"),
+                         QJsonValue(static_cast<qint64>(summary.totalRxBytesPerSecond)));
+    summaryObject.insert(QStringLiteral("upBps"),
+                         QJsonValue(static_cast<qint64>(summary.totalTxBytesPerSecond)));
+    summaryObject.insert(QStringLiteral("policiesEnforced"), enforcedCount);
+
+    QJsonObject history;
+    history.insert(QStringLiteral("available"), rangeTotals.available);
+    history.insert(QStringLiteral("from"), rangeStart.toString(Qt::ISODate));
+    history.insert(QStringLiteral("to"), rangeEnd.toString(Qt::ISODate));
+
+    QJsonObject result;
+    result.insert(QStringLiteral("schemaVersion"), 1);
+    result.insert(QStringLiteral("summary"), summaryObject);
+    result.insert(QStringLiteral("history"), history);
+    result.insert(QStringLiteral("applications"), applications);
     return result;
 }
 
@@ -768,6 +928,8 @@ QJsonObject WebUiBridge::dispatch(const QJsonObject &request, ServiceHost *servi
     }
     if (method == QStringLiteral("overview.status"))
         return okReply(id, overviewStatus(services));
+    if (method == QStringLiteral("applications.status"))
+        return applicationsStatus(id, paramsValue.toObject(), services);
     if (method == QStringLiteral("overview.icon")) {
         const QString name = paramsValue.toObject()
                                  .value(QStringLiteral("name"))

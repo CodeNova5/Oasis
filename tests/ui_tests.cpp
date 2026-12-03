@@ -1547,6 +1547,38 @@ void testActivitySeries()
     Activity::SeriesStore empty;
     check(empty.series(Activity::Range::Week).isEmpty(),
           QStringLiteral("an empty activity store returns no week points"));
+
+    Activity::SeriesStore calendar;
+    const QDate today = QDate::currentDate();
+    for (int daysAgo = 39; daysAgo >= 0; --daysAgo) {
+        const QDateTime sample(today.addDays(-daysAgo), QTime(12, 0),
+                               QTimeZone::systemTimeZone());
+        calendar.addSample(sample, 100, 50,
+                           { { QStringLiteral("chrome.exe"), 80, 20 } });
+    }
+    const Activity::SeriesTotals selectedDay =
+        calendar.calendarTotals(today.addDays(-20), today.addDays(-20),
+                                QStringLiteral("chrome.exe"));
+    check(selectedDay.available,
+          QStringLiteral("calendar history retains a selected date beyond one week"));
+    checkEqual(selectedDay.rxBytes, quint64(80),
+               QStringLiteral("calendar totals keep per-application downloads"));
+    checkEqual(selectedDay.txBytes, quint64(20),
+               QStringLiteral("calendar totals keep per-application uploads"));
+      check(calendar.calendarAppNames(today.addDays(-20), today.addDays(-20))
+                    .contains(QStringLiteral("chrome.exe")),
+              QStringLiteral("calendar history lists applications that moved bytes"));
+    check(!calendar.calendarTotals(today.addDays(-35), today.addDays(-35)).available,
+          QStringLiteral("calendar history marks dates outside retention unavailable"));
+    checkEqual(int(calendar.series(Activity::Range::Week).size()), 7,
+               QStringLiteral("longer calendar retention does not change the week chart"));
+
+    Activity::SeriesStore restoredCalendar;
+    check(restoredCalendar.fromJsonString(calendar.toJsonString()),
+          QStringLiteral("extended calendar history persists"));
+    check(restoredCalendar.calendarTotals(today.addDays(-20), today.addDays(-20),
+                                          QStringLiteral("chrome.exe")).available,
+          QStringLiteral("extended calendar history survives a round-trip"));
 }
 
 void testActivityDetector()

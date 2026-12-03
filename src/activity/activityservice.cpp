@@ -71,6 +71,18 @@ Activity::SeriesTotals ActivityService::totals(
     return m_series.totals(range, application);
 }
 
+Activity::SeriesTotals ActivityService::calendarTotals(
+    const QDate &from, const QDate &to, const QString &application) const
+{
+    return m_series.calendarTotals(from, to, application);
+}
+
+QStringList ActivityService::calendarApplications(const QDate &from,
+                                                  const QDate &to) const
+{
+    return m_series.calendarAppNames(from, to);
+}
+
 void ActivityService::setProfile(Activity::DetectionProfile profile)
 {
     if (m_profile == profile)

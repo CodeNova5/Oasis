@@ -25,6 +25,7 @@ constexpr int kHourSeconds = 3600;
 constexpr int kHourCount = 24;
 constexpr int kDaySeconds = 86400;
 constexpr int kDayCount = 7;
+constexpr int kCalendarDayCount = 35;
 
 } // namespace
 
@@ -194,7 +195,7 @@ void SeriesStore::addSample(const QDateTime &at, quint64 rxBytesPerSecond,
         { &m_live,   kLiveSeconds,   kLiveCount },
         { &m_minute, kMinuteSeconds, kMinuteCount },
         { &m_hour,   kHourSeconds,   kHourCount },
-        { &m_day,    kDaySeconds,    kDayCount }
+        { &m_day,    kDaySeconds,    kCalendarDayCount }
     };
 
     for (const Level &level : levels) {
@@ -275,6 +276,7 @@ SeriesTotals SeriesStore::totals(Range range, const QString &app) const
     if (points.isEmpty())
         return totals;
 
+    totals.available = true;
     totals.from = points.first().start;
     totals.to = points.last().start.addSecs(totals.bucketSeconds);
     for (const SeriesPoint &point : points) {
@@ -283,6 +285,66 @@ SeriesTotals SeriesStore::totals(Range range, const QString &app) const
         totals.peakBucketBytes = std::max(totals.peakBucketBytes, point.totalBytes());
     }
     return totals;
+}
+
+SeriesTotals SeriesStore::calendarTotals(const QDate &from, const QDate &to,
+                                          const QString &app) const
+{
+    SeriesTotals totals;
+    totals.bucketSeconds = kDaySeconds;
+    if (!from.isValid() || !to.isValid() || from > to || m_day.isEmpty())
+        return totals;
+
+    const QDate oldest = QDateTime::fromSecsSinceEpoch(m_day.firstKey()).date();
+    const QDate newest = QDateTime::fromSecsSinceEpoch(m_day.lastKey()).date();
+    if (from < oldest || to > newest)
+        return totals;
+
+    totals.available = true;
+    totals.from = QDateTime(from, QTime(0, 0), QTimeZone::systemTimeZone());
+    totals.to = QDateTime(to.addDays(1), QTime(0, 0), QTimeZone::systemTimeZone());
+    const QString appKey = app.trimmed();
+    for (auto it = m_day.constBegin(); it != m_day.constEnd(); ++it) {
+        const QDate day = QDateTime::fromSecsSinceEpoch(it.key()).date();
+        if (day < from || day > to)
+            continue;
+
+        quint64 rxBytes = it->rxBytes;
+        quint64 txBytes = it->txBytes;
+        if (!appKey.isEmpty()) {
+            const auto appIt = it->apps.constFind(appKey);
+            rxBytes = appIt == it->apps.constEnd() ? 0 : appIt->first;
+            txBytes = appIt == it->apps.constEnd() ? 0 : appIt->second;
+        }
+        totals.rxBytes += rxBytes;
+        totals.txBytes += txBytes;
+        totals.peakBucketBytes = std::max(totals.peakBucketBytes, rxBytes + txBytes);
+    }
+    return totals;
+}
+
+QStringList SeriesStore::calendarAppNames(const QDate &from, const QDate &to) const
+{
+    QStringList names;
+    if (!from.isValid() || !to.isValid() || from > to)
+        return names;
+
+    QSet<QString> seen;
+    for (auto it = m_day.constBegin(); it != m_day.constEnd(); ++it) {
+        const QDate day = QDateTime::fromSecsSinceEpoch(it.key()).date();
+        if (day < from || day > to)
+            continue;
+        for (auto app = it->apps.constBegin(); app != it->apps.constEnd(); ++app) {
+            if ((app->first > 0 || app->second > 0) && !seen.contains(app.key())) {
+                seen.insert(app.key());
+                names.append(app.key());
+            }
+        }
+    }
+    std::sort(names.begin(), names.end(), [](const QString &a, const QString &b) {
+        return QString::compare(a, b, Qt::CaseInsensitive) < 0;
+    });
+    return names;
 }
 
 QStringList SeriesStore::appNames(Range range) const
@@ -357,7 +419,7 @@ bool SeriesStore::fromJson(const QJsonObject &object)
         { "live",   &m_live,   kLiveCount },
         { "minute", &m_minute, kMinuteCount },
         { "hour",   &m_hour,   kHourCount },
-        { "day",    &m_day,    kDayCount }
+        { "day",    &m_day,    kCalendarDayCount }
     };
 
     for (const auto &level : levels) {

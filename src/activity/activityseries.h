@@ -7,7 +7,7 @@
  *   Live   5 s buckets, 60 of them  (last 5 minutes)
  *   1 hour 1 min buckets, 60 of them
  *   24 h   1 h buckets, 24 of them
- *   7 d    1 day buckets, 7 of them
+ *   7 d    1 day buckets, 7 displayed from a 35-day retained daily level
  *
  * Bytes are accumulated from one-second telemetry, both for the whole capture
  * and for each named application, so selecting an application can redraw the
@@ -19,6 +19,7 @@
 #pragma once
 
 #include <QDateTime>
+#include <QDate>
 #include <QHash>
 #include <QJsonObject>
 #include <QList>
@@ -61,6 +62,7 @@ struct SeriesTotals
     quint64 txBytes = 0;
     quint64 peakBucketBytes = 0;
     int     bucketSeconds = 0;
+    bool    available = false;
     QDateTime from;
     QDateTime to;
 };
@@ -92,6 +94,9 @@ public:
     /// not empty only that application's bytes are returned.
     QVector<SeriesPoint> series(Range range, const QString &app = QString()) const;
     SeriesTotals totals(Range range, const QString &app = QString()) const;
+    SeriesTotals calendarTotals(const QDate &from, const QDate &to,
+                                const QString &app = QString()) const;
+    QStringList calendarAppNames(const QDate &from, const QDate &to) const;
 
     /// Applications that moved bytes in the requested range.
     QStringList appNames(Range range) const;

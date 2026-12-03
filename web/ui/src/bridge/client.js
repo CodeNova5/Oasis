@@ -114,6 +114,10 @@ export function getDataSaverStatus() {
   return request('datasaver.status');
 }
 
+export function getApplicationsStatus(from, to) {
+  return request('applications.status', { from, to });
+}
+
 /**
  * Requests one of the two contract modes. The native side rejects anything
  * that is not `"off"` or `"enforce"`, persists the change, withdraws automatic

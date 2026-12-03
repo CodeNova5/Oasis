@@ -34,6 +34,9 @@ public:
                                            const QString &application = QString()) const;
     Activity::SeriesTotals totals(Activity::Range range,
                                   const QString &application = QString()) const;
+    Activity::SeriesTotals calendarTotals(const QDate &from, const QDate &to,
+                                          const QString &application = QString()) const;
+    QStringList calendarApplications(const QDate &from, const QDate &to) const;
     QList<Activity::Event> events() const { return m_events; }
     QStringList applications() const { return m_applications; }
     QDateTime lastUpdated() const { return m_lastBeat; }

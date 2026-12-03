@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { html } from 'htm/preact';
 import { Sidebar } from './components/Sidebar.js';
 import { ApplicationDetail } from './components/ApplicationDetail.js';
+import { ApplicationsPage } from './components/ApplicationsPage.js';
 import { DataSaverPage } from './components/DataSaverPage.js';
 import { NoticeStack } from './components/NoticeCard.js';
 import { SummaryCard } from './components/SummaryCard.js';
@@ -37,6 +38,7 @@ export function App() {
   // The application detail the Inspect action opens. Null means the shell shows
   // the selected section; the window itself keeps hosting the same page.
   const [applicationView, setApplicationView] = useState(null);
+  const [selectedApplication, setSelectedApplication] = useState(null);
   const [page, setPage] = useState('overview');
   const route = APP_ROUTES[page] || APP_ROUTES.overview;
   const requestedIcons = useRef(new Set());
@@ -44,8 +46,8 @@ export function App() {
   useEffect(() => {
     document.title = applicationView
       ? 'Application | Oasis'
-      : `${route.title} | Oasis`;
-  }, [applicationView, route.title]);
+      : `${route.section === 'application-detail' ? selectedApplication?.name || route.title : route.title} | Oasis`;
+  }, [applicationView, route.section, route.title, selectedApplication]);
 
   const dismissNotice = (key) => {
     setNotices((previous) => previous.filter((notice) => notice.key !== key));
@@ -179,7 +181,14 @@ export function App() {
   const navigateTo = (nextPage) => {
     if (!APP_ROUTES[nextPage]) return;
     setApplicationView(null);
+    setSelectedApplication(null);
     setPage(nextPage);
+  };
+
+  const openApplication = (application) => {
+    setApplicationView(null);
+    setSelectedApplication(application);
+    setPage('application-detail');
   };
 
   return html`
@@ -196,7 +205,11 @@ export function App() {
           <div class="page-heading">
             <nav class="breadcrumbs" aria-label="Breadcrumb">
               <ol>
-                ${[...route.breadcrumbs, ...(applicationView ? ['Application'] : [])]
+                ${[...route.breadcrumbs, ...(applicationView
+                  ? ['Application']
+                  : route.section === 'application-detail'
+                    ? [selectedApplication?.name || 'Application']
+                    : [])]
                   .map((label, index, crumbs) => html`
                     <li key=${`${label}-${index}`}>
                       ${index > 0 ? html`<span aria-hidden="true">></span>` : null}
@@ -208,7 +221,11 @@ export function App() {
               </ol>
             </nav>
             <h1 class="workspace-title">
-              ${applicationView ? 'Application details' : route.title}
+              ${applicationView
+                ? 'Application details'
+                : route.section === 'application-detail'
+                  ? selectedApplication?.name || route.title
+                  : route.title}
             </h1>
           </div>
           <span
@@ -246,7 +263,15 @@ export function App() {
 
                 ${route.section === 'datasaver'
                   ? html`<${DataSaverPage} view=${route.view} onNavigate=${navigateTo} />`
-                  : html`
+                  : route.section === 'applications'
+                    ? html`<${ApplicationsPage} onOpenApplication=${openApplication} />`
+                    : route.section === 'application-detail'
+                      ? html`<section class="application-route-placeholder">
+                          <button class="detail-back" type="button" onClick=${() => navigateTo('applications')}>
+                            <span aria-hidden="true">←</span> Back to Applications
+                          </button>
+                        </section>`
+                      : html`
                       <section class="summary-grid" aria-label="Session totals">
                         <${SummaryCard}
                           label="Total Data Usage"
