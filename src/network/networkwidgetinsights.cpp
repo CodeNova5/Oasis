@@ -465,6 +465,29 @@ Applications::Details NetworkWidget::applicationDetails(quint32 pid, const QStri
                 details.endpoints.append(endpoint);
             }
         }
+        // The Connections tab shows the sockets themselves, not the de-duplicated
+        // destination list above. The model already holds every field here, so
+        // nothing about a socket is inferred.
+        for (const ConnectionStat &connection : snap.connections) {
+            if (details.connections.size() >= 40) break;
+            if (connection.remoteAddress.trimmed().isEmpty()
+                && connection.domain.trimmed().isEmpty())
+                continue;
+            Applications::Connection row;
+            row.remoteAddress = connection.remoteAddress;
+            row.domain = connection.domain;
+            row.protocol = connection.key.protocol;
+            // The remote side is the source for a download and the destination
+            // for an upload, so the remote port comes from the matching side.
+            row.remotePort = connection.remoteAddress == connection.key.srcIP
+                                 ? connection.key.srcPort
+                                 : connection.key.dstPort;
+            row.rxBytes = connection.rxBytes;
+            row.txBytes = connection.txBytes;
+            row.rxBytesPerSecond = connection.rxSpeed;
+            row.txBytesPerSecond = connection.txSpeed;
+            details.connections.append(row);
+        }
         details.connectionCount = snap.connections.size();
         details.remoteAddressCount = addresses.size();
     }
@@ -490,12 +513,14 @@ Applications::Details NetworkWidget::applicationDetails(quint32 pid, const QStri
     if (query.executableName.trimmed().isEmpty())
         query.executableName = details.name;
 
+    const QList<NetworkPolicy> storedPolicies = PolicyStore::loadPolicies();
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+
     details.rule = QStringLiteral("allow");
     if (m_firewall && !details.path.isEmpty() && m_firewall->isBlocked(details.path)) {
         details.rule = QStringLiteral("block");
     } else {
-        const QDateTime now = QDateTime::currentDateTimeUtc();
-        for (const NetworkPolicy &policy : PolicyStore::loadPolicies()) {
+        for (const NetworkPolicy &policy : storedPolicies) {
             if (!policy.enabled || policy.action != NetworkPolicy::Action::Ask)
                 continue;
             if (policy.expiration.isValid() && policy.expiration <= now)
@@ -505,6 +530,29 @@ Applications::Details NetworkWidget::applicationDetails(quint32 pid, const QStri
                 break;
             }
         }
+    }
+
+    // Every stored policy that targets this application, not only the one that
+    // decides the current rule. The activation state is the scheduler's, so a
+    // disabled or out-of-window policy is listed as such instead of looking
+    // enforced.
+    for (const NetworkPolicy &policy : storedPolicies) {
+        if (!ApplicationDetail::policyTargets(policy, query, pid))
+            continue;
+        Applications::Policy entry;
+        entry.id = policy.id;
+        entry.summary = ApplicationDetail::policySummaryText(policy);
+        entry.scope = policy.scope;
+        entry.targetId = policy.targetId;
+        entry.action = ApplicationDetail::actionLabel(policy.action);
+        entry.direction = ApplicationDetail::directionLabel(policy.direction);
+        const PolicyActivationState state = policyActivationAt(policy, now);
+        entry.state = policyActivationName(state);
+        if (!entry.state.isEmpty())
+            entry.state[0] = entry.state.at(0).toUpper();
+        entry.inForce = state == PolicyActivationState::Active;
+        entry.expiration = policy.expiration;
+        details.policies.append(entry);
     }
     return details;
 }

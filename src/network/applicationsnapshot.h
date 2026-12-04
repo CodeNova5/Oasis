@@ -49,6 +49,36 @@ struct Snapshot
     }
 };
 
+/// One socket the live model currently holds for the process. Only values the
+/// packet model records are carried; a state or last-seen time is not inferred.
+struct Connection
+{
+    QString remoteAddress;
+    QString domain;            // empty when no name is attributed
+    quint16 remotePort = 0;
+    QString protocol;          // TCP or UDP
+    quint64 rxBytes = 0;
+    quint64 txBytes = 0;
+    quint64 rxBytesPerSecond = 0;
+    quint64 txBytesPerSecond = 0;
+};
+
+/// One stored policy whose target matches this application, including entries
+/// that are disabled or outside their window, so the view can say why a stored
+/// rule is not enforcing.
+struct Policy
+{
+    QString id;
+    QString summary;           // description when present, else scope: target
+    QString scope;
+    QString targetId;
+    QString action;            // Allow, Throttle, Block, ...
+    QString direction;         // Download, Upload, Both
+    QString state;             // Active, Inactive, Expired, Disabled, Unsupported
+    bool inForce = false;
+    QDateTime expiration;
+};
+
 /// Everything the right-side details drawer shows for one application. The
 /// snapshot is read when the drawer opens, not once per beat: version metadata
 /// and file dates cost a file open and are static for the life of the image.
@@ -75,6 +105,8 @@ struct Details
     int connectionCount = 0;
     int remoteAddressCount = 0;
     QStringList endpoints;     // "domain · address" or the direct address
+    QList<Connection> connections;
+    QList<Policy> policies;
 };
 
 /// A process that hosts Windows services is presented as a system service,

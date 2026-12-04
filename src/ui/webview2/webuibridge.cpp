@@ -739,6 +739,48 @@ QJsonObject applicationDetailJson(const Applications::Details &details)
     result.insert(QStringLiteral("remoteAddressCount"), details.remoteAddressCount);
     result.insert(QStringLiteral("endpoints"),
                   QJsonArray::fromStringList(details.endpoints));
+
+    // The Connections tab reads the sockets the live model holds, not the
+    // de-duplicated destination list above. Values are copied from ConnectionStat
+    // as-is; a state or last-seen time is not invented in the bridge.
+    QJsonArray connections;
+    for (const Applications::Connection &connection : details.connections) {
+        QJsonObject row;
+        row.insert(QStringLiteral("host"), connection.domain);
+        row.insert(QStringLiteral("address"), connection.remoteAddress);
+        row.insert(QStringLiteral("port"), static_cast<int>(connection.remotePort));
+        row.insert(QStringLiteral("protocol"), connection.protocol);
+        row.insert(QStringLiteral("downBps"),
+                   QJsonValue(static_cast<qint64>(connection.rxBytesPerSecond)));
+        row.insert(QStringLiteral("upBps"),
+                   QJsonValue(static_cast<qint64>(connection.txBytesPerSecond)));
+        row.insert(QStringLiteral("bytes"),
+                   QJsonValue(static_cast<qint64>(connection.rxBytes
+                                                 + connection.txBytes)));
+        connections.append(row);
+    }
+    result.insert(QStringLiteral("connections"), connections);
+
+    // Stored policies that target this application. The scheduler's activation
+    // state is included, so the coverage list can separate in-force entries from
+    // disabled or expired ones without re-deriving schedules in the page.
+    QJsonArray policies;
+    for (const Applications::Policy &policy : details.policies) {
+        QJsonObject row;
+        row.insert(QStringLiteral("id"), policy.id);
+        row.insert(QStringLiteral("summary"), policy.summary);
+        row.insert(QStringLiteral("scope"), policy.scope);
+        row.insert(QStringLiteral("target"), policy.targetId);
+        row.insert(QStringLiteral("action"), policy.action);
+        row.insert(QStringLiteral("direction"), policy.direction);
+        row.insert(QStringLiteral("state"), policy.state);
+        row.insert(QStringLiteral("inForce"), policy.inForce);
+        if (policy.expiration.isValid())
+            row.insert(QStringLiteral("expiration"),
+                       policy.expiration.toUTC().toString(Qt::ISODate));
+        policies.append(row);
+    }
+    result.insert(QStringLiteral("policies"), policies);
     return result;
 }
 
