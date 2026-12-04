@@ -1,11 +1,11 @@
 /**
  * Sample rows for the Applications preview page.
  *
- * The page is deliberately read-only and bridge-free for now. The shape mirrors
- * the fields the native application snapshot/detail path can supply
- * (`name`, `path`, `publisher`, `pid`, session bytes, live rates, connections,
- * destinations, covering policies), so replacing this fixture with a bridge
- * payload later should not change the page markup.
+ * The page reads the native `applications.status` feed and uses these rows only
+ * when that feed is unavailable, where the UI labels them as sample data. The
+ * shape mirrors what the native snapshot/detail path supplies (`name`, `path`,
+ * `publisher`, `pid`, activity bytes, live rates, connections, destinations,
+ * covering policies), so the fallback renders through the same markup.
  *
  * The population is "observed + policy-covered": every row was seen in this
  * session, or is listed because a rule covers it (Slack below).
@@ -55,7 +55,7 @@ function makeApplication(config) {
   };
 }
 
-export const PREVIEW_APPLICATIONS = [
+const APPLICATIONS = [
   makeApplication({
     id: 'steam',
     name: 'Steam',
@@ -382,3 +382,15 @@ export const PREVIEW_APPLICATIONS = [
     ],
   }),
 ];
+
+// The detail page shows each row's share of the whole list, so the total travels
+// with the rows instead of being recomputed from one fixed source.
+const SESSION_TOTAL_BYTES = APPLICATIONS.reduce(
+  (total, application) => total + application.totalBytes,
+  0,
+);
+
+export const PREVIEW_APPLICATIONS = APPLICATIONS.map((application) => ({
+  ...application,
+  sessionTotalBytes: SESSION_TOTAL_BYTES,
+}));

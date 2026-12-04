@@ -115,7 +115,14 @@ export function getDataSaverStatus() {
 }
 
 export function getApplicationsStatus(from, to) {
-  return request('applications.status', { from, to });
+  // The native side reads a missing range as today; sending explicit
+  // "undefined" keys instead would fail its string validation.
+  const params = {};
+  if (from && to) {
+    params.from = from;
+    params.to = to;
+  }
+  return request('applications.status', params);
 }
 
 /**

@@ -1,24 +1,34 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { html } from 'htm/preact';
 import { TrafficChart } from './TrafficChart.js';
 import { PREVIEW_APPLICATIONS } from '../data/applicationsPreview.js';
+import { getApplicationsStatus, isAvailable } from '../bridge/client.js';
 import { formatBytes, formatBytesString, formatRate } from '../utils/formatters.js';
 
 /**
- * Read-only Applications preview.
+ * Read-only Applications page.
  *
- * The population is the union of applications observed this session and
- * applications covered by a policy, which is what the native snapshot path can
- * supply without enumerating every installed program. Nothing here talks to the
- * bridge yet: the rows come from the preview fixture and rule controls are
- * deliberately disabled. The dedicated detail subpage shows what was paid in
- * data and what the application is moving right now.
+ * The list reads the native `applications.status` feed on mount: observed
+ * applications plus the names the activity store recorded for today. When that
+ * feed is unavailable (a plain browser, or a failed request) the page falls back
+ * to clearly labelled sample data so its layout can still be reviewed. Rule
+ * controls stay disabled until they are connected to the native confirmation
+ * flow. The dedicated detail subpage shows what was paid in data and what the
+ * application is moving right now.
  */
 
-const SESSION_TOTAL_BYTES = PREVIEW_APPLICATIONS.reduce(
-  (total, application) => total + application.totalBytes,
-  0,
-);
+const PALETTE = [
+  '#1b6dc1', '#2a7f62', '#7a5af8', '#0b6fa4', '#0f7b0f',
+  '#5b5fc7', '#c42b1c', '#9d5d00', '#611f69',
+];
+
+// The native feed reports a display status, which is coarser than the states
+// this page renders; blocked and not-running only come from the sample rows.
+const NATIVE_STATES = {
+  Active: 'active',
+  System: 'active',
+  Background: 'idle',
+};
 
 const RULE_LABELS = {
   allow: 'Allow',
@@ -79,6 +89,108 @@ function sortValue(application, key) {
   return application.totalBytes;
 }
 
+function initialsFrom(name) {
+  const words = name.replace(/[^A-Za-z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return '??';
+  if (words.length === 1) return words[0].slice(0, 2).toLocaleUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toLocaleUpperCase();
+}
+
+function tintFrom(key) {
+  let hash = 0;
+  for (let index = 0; index < key.length; index += 1)
+    hash = (hash * 31 + key.charCodeAt(index)) >>> 0;
+  return PALETTE[hash % PALETTE.length];
+}
+
+/**
+ * Maps one `applications.status` row onto the shape this page renders. The feed
+ * carries identity, live rates, and activity-store byte totals only, so the
+ * detail fields (endpoints, policies, events, history) start empty and are
+ * filled by the detail request later. Nullable byte totals mean the activity
+ * store had no record for that application, not that it moved nothing.
+ */
+function fromNativeApplication(row, index) {
+  const executable = String(row?.executable || row?.name || '').trim();
+  const name = String(row?.name || executable || 'Unknown application').trim();
+  const id = (executable || `application-${index}`).toLocaleLowerCase();
+  const downloadedBytes = Number.isFinite(row?.downloadedBytes) ? row.downloadedBytes : 0;
+  const uploadedBytes = Number.isFinite(row?.uploadedBytes) ? row.uploadedBytes : 0;
+
+  return {
+    id,
+    name,
+    executable: executable || name,
+    initials: initialsFrom(name),
+    tint: tintFrom(id),
+    publisher: '',
+    version: '',
+    path: '',
+    observed: true,
+    state: NATIVE_STATES[row?.status] || (row?.active ? 'active' : 'idle'),
+    rule: 'none',
+    current: {
+      downBps: Number.isFinite(row?.downBps) ? row.downBps : 0,
+      upBps: Number.isFinite(row?.upBps) ? row.upBps : 0,
+    },
+    downloadedBytes,
+    uploadedBytes,
+    totalBytes: downloadedBytes + uploadedBytes,
+    connectionCount: 0,
+    remoteAddressCount: 0,
+    history: [],
+    endpoints: [],
+    connections: [],
+    policies: [],
+    events: [],
+  };
+}
+
+function rowsWithSessionTotal(rows) {
+  const sessionTotalBytes = rows.reduce(
+    (total, application) => total + application.totalBytes,
+    0,
+  );
+  return rows.map((application) => ({ ...application, sessionTotalBytes }));
+}
+
+/**
+ * Loads the native feed once on mount. The sample rows are only used when the
+ * bridge is absent or the request fails, and the caller labels which source is
+ * on screen, so illustrative figures are never presented as measured traffic.
+ */
+function useApplicationFeed() {
+  const nativeAvailable = isAvailable();
+  const [rows, setRows] = useState(nativeAvailable ? [] : PREVIEW_APPLICATIONS);
+  const [source, setSource] = useState(nativeAvailable ? 'loading' : 'preview');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!nativeAvailable) return undefined;
+    let cancelled = false;
+
+    getApplicationsStatus()
+      .then((result) => {
+        if (cancelled) return;
+        const applications = Array.isArray(result?.applications) ? result.applications : [];
+        setRows(rowsWithSessionTotal(applications.map(fromNativeApplication)));
+        setSource('native');
+      })
+      .catch((reason) => {
+        if (cancelled) return;
+        setRows(PREVIEW_APPLICATIONS);
+        setSource('preview');
+        setError(reason?.message || 'The native application feed could not be loaded.');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [nativeAvailable]);
+
+  return { rows, source, error };
+}
+
 function AppAvatar({ application, large = false }) {
   return html`
     <span
@@ -119,8 +231,8 @@ function StatCard({ label, value, unit = '', detail, tone }) {
 }
 
 function UsageCell({ application }) {
-  const share = SESSION_TOTAL_BYTES > 0
-    ? (application.totalBytes / SESSION_TOTAL_BYTES) * 100
+  const share = application.sessionTotalBytes > 0
+    ? (application.totalBytes / application.sessionTotalBytes) * 100
     : 0;
 
   return html`
@@ -140,20 +252,21 @@ function UsageCell({ application }) {
 }
 
 function ApplicationsList({ onOpen }) {
+  const { rows, source, error } = useApplicationFeed();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [sort, setSort] = useState({ key: 'totalBytes', direction: 'desc' });
 
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const visible = useMemo(() => {
-    const rows = PREVIEW_APPLICATIONS.filter((application) => {
+    const matched = rows.filter((application) => {
       if (!matchesFilter(application, filter)) return false;
       if (!normalizedQuery) return true;
       return [application.name, application.executable, application.publisher, application.path]
-        .some((value) => value.toLocaleLowerCase().includes(normalizedQuery));
+        .some((value) => value && value.toLocaleLowerCase().includes(normalizedQuery));
     });
 
-    rows.sort((left, right) => {
+    matched.sort((left, right) => {
       const leftValue = sortValue(left, sort.key);
       const rightValue = sortValue(right, sort.key);
       const comparison = typeof leftValue === 'string'
@@ -162,24 +275,27 @@ function ApplicationsList({ onOpen }) {
       return sort.direction === 'asc' ? comparison : -comparison;
     });
 
-    return rows;
-  }, [filter, normalizedQuery, sort]);
+    return matched;
+  }, [rows, filter, normalizedQuery, sort]);
 
-  const downTotal = PREVIEW_APPLICATIONS.reduce(
+  const downTotal = rows.reduce(
     (total, application) => total + application.current.downBps,
     0,
   );
-  const upTotal = PREVIEW_APPLICATIONS.reduce(
+  const upTotal = rows.reduce(
     (total, application) => total + application.current.upBps,
     0,
   );
-  const total = formatBytes(SESSION_TOTAL_BYTES);
+  const sessionBytes = rows.reduce(
+    (total, application) => total + application.totalBytes,
+    0,
+  );
+  const total = formatBytes(sessionBytes);
   const down = formatBytes(downTotal);
   const up = formatBytes(upTotal);
-  const policyCount = PREVIEW_APPLICATIONS.filter(isPolicyCovered).length;
-  const activeCount = PREVIEW_APPLICATIONS.filter(
-    (application) => application.state === 'active',
-  ).length;
+  const policyCount = rows.filter(isPolicyCovered).length;
+  const activeCount = rows.filter((application) => application.state === 'active').length;
+  const native = source === 'native';
 
   const changeSort = (key) => {
     if (!SORTABLE.has(key)) return;
@@ -198,11 +314,25 @@ function ApplicationsList({ onOpen }) {
   return html`
     <div class="apps-view">
       <div class="apps-preview-note" role="note">
-        <span class="apps-preview-badge">Preview</span>
+        <span class=${`apps-preview-badge${native ? ' is-live' : ''}`}>
+          ${native ? 'Live' : 'Preview'}
+        </span>
         <p>
-          <strong>Sample data.</strong> This page is read-only while the native
-          application feed and rule controls are being connected. Figures below are
-          illustrative, not measured traffic.
+          ${native
+            ? html`
+                <strong>Desktop data.</strong> Values come from the native application
+                feed. Rule controls stay read-only while they are being connected.
+              `
+            : error
+              ? html`
+                  <strong>Sample data.</strong> ${error} Showing illustrative figures
+                  instead, not measured traffic.
+                `
+              : html`
+                  <strong>Sample data.</strong> This page is read-only while the native
+                  application feed and rule controls are being connected. Figures below
+                  are illustrative, not measured traffic.
+                `}
         </p>
       </div>
 
@@ -229,8 +359,10 @@ function ApplicationsList({ onOpen }) {
         />
         <${StatCard}
           label="Applications tracked"
-          value=${PREVIEW_APPLICATIONS.length}
-          detail=${`${policyCount} policy-covered`}
+          value=${rows.length}
+          detail=${native
+            ? 'From the native feed'
+            : `${policyCount} policy-covered`}
         />
       </section>
 
@@ -239,10 +371,12 @@ function ApplicationsList({ onOpen }) {
           <div>
             <h2 id="apps-list-title">Applications</h2>
             <p class="apps-table-caption">
-              Observed this session, plus applications covered by a rule.
+              ${native
+                ? 'Live processes, plus applications with activity today.'
+                : 'Observed this session, plus applications covered by a rule.'}
             </p>
           </div>
-          <span class="apps-count">${visible.length} of ${PREVIEW_APPLICATIONS.length}</span>
+          <span class="apps-count">${visible.length} of ${rows.length}</span>
         </header>
 
         <div class="apps-toolbar">
@@ -275,7 +409,9 @@ function ApplicationsList({ onOpen }) {
           </div>
         </div>
 
-        ${visible.length > 0
+        ${source === 'loading'
+          ? html`<p class="apps-loading" role="status">Loading applications…</p>`
+          : visible.length > 0
           ? html`
               <div class="apps-table-scroll">
                 <table class="apps-table">
@@ -329,7 +465,9 @@ function ApplicationsList({ onOpen }) {
                                   onOpen(application);
                                 }}
                               >${application.name}</button>
-                              <small>${application.publisher} · ${application.executable}</small>
+                              <small>${application.publisher
+                                ? `${application.publisher} · ${application.executable}`
+                                : application.executable}</small>
                             </span>
                           </div>
                         </td>
@@ -378,7 +516,7 @@ function splitShare(value, total) {
 function OverviewTab({ application }) {
   const downloadShare = splitShare(application.downloadedBytes, application.totalBytes);
   const uploadShare = splitShare(application.uploadedBytes, application.totalBytes);
-  const shareOfAll = splitShare(application.totalBytes, SESSION_TOTAL_BYTES);
+  const shareOfAll = splitShare(application.totalBytes, application.sessionTotalBytes);
 
   return html`
     <div class="apps-detail-grid">
@@ -601,6 +739,14 @@ function ApplicationDetailPage({ application, onBack }) {
   const peakDown = Math.max(0, ...application.history.map((point) => point.downBps));
   const peakUp = Math.max(0, ...application.history.map((point) => point.upBps));
 
+  // The list feed carries identity and rates but not publisher or version, so
+  // the header shows only the parts it actually has.
+  const identity = [
+    application.publisher,
+    application.version ? `v${application.version}` : '',
+    application.pid ? `PID ${application.pid}` : '',
+  ].filter(Boolean);
+
   const TABS = [
     { id: 'overview', label: 'Overview' },
     { id: 'connections', label: 'Connections' },
@@ -621,11 +767,12 @@ function ApplicationDetailPage({ application, onBack }) {
             <${StateBadge} application=${application} />
             <${RuleBadge} rule=${application.rule} />
           </div>
-          <p class="apps-detail-identity">
-            ${application.publisher} · v${application.version}
-            ${application.pid ? ` · PID ${application.pid}` : ''}
-          </p>
-          <p class="apps-detail-path">${application.path}</p>
+          ${identity.length > 0
+            ? html`<p class="apps-detail-identity">${identity.join(' · ')}</p>`
+            : null}
+          ${application.path
+            ? html`<p class="apps-detail-path">${application.path}</p>`
+            : null}
         </div>
         <div class="apps-detail-actions">
           <span class="apps-actions-label">Rule</span>
@@ -645,8 +792,8 @@ function ApplicationDetailPage({ application, onBack }) {
       </header>
 
       <p class="apps-readonly-note" role="note">
-        Rule editing and native enforcement are not connected yet. This subpage reads
-        from sample data only.
+        Rule editing and native enforcement are not connected yet, so this subpage is
+        read-only.
       </p>
 
       <section class="apps-kpis" aria-label="Application usage">

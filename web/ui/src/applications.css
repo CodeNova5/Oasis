@@ -45,6 +45,18 @@
   text-transform: uppercase;
 }
 
+.apps-preview-badge.is-live {
+  background-color: var(--status-active-bg);
+  color: var(--status-active);
+}
+
+.apps-loading {
+  margin: 0;
+  padding: var(--space-6);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
 /* Traffic summary --------------------------------------------------------- */
 .apps-summary,
 .apps-kpis {

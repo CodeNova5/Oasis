@@ -71,6 +71,20 @@ export function TrafficChart({
   }, []);
 
   const count = history.length;
+
+  // A feed can supply rates without a retained history (the application list
+  // does), so an empty series renders the frame instead of dereferencing it.
+  if (count === 0) {
+    return html`
+      <section class="card chart-card">
+        <header class="chart-header">
+          <h2 class="chart-title">${title} <span class="chart-subtitle">${subtitle}</span></h2>
+        </header>
+        <p class="chart-empty">No throughput samples yet.</p>
+      </section>
+    `;
+  }
+
   const plotWidth = Math.max(1, width - PAD_LEFT - PAD_RIGHT);
   const plotHeight = HEIGHT - PAD_TOP - PAD_BOTTOM;
   const baselineY = PAD_TOP + plotHeight;

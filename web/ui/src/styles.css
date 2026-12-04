@@ -654,6 +654,15 @@ input:focus-visible {
   user-select: none;
 }
 
+.chart-empty {
+  display: grid;
+  place-items: center;
+  height: 200px;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
 .chart-svg {
   display: block;
   overflow: visible;
