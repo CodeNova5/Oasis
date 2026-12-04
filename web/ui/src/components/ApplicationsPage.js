@@ -54,7 +54,6 @@ const COLUMNS = [
   { key: 'downBps', label: 'Download', numeric: true },
   { key: 'upBps', label: 'Upload', numeric: true },
   { key: 'totalBytes', label: 'Data consumed', numeric: true },
-  { key: 'spark', label: 'Activity' },
 ];
 
 const SORTABLE = new Set(['name', 'downBps', 'upBps', 'totalBytes']);
@@ -116,33 +115,6 @@ function StatCard({ label, value, unit = '', detail, tone }) {
       </span>
       ${detail ? html`<span class="apps-stat-detail">${detail}</span>` : null}
     </article>
-  `;
-}
-
-function Sparkline({ history }) {
-  const points = history.slice(-45);
-  if (points.length === 0) return null;
-
-  const width = 108;
-  const height = 30;
-  const pad = 3;
-  const peak = Math.max(1, ...points.map((point) => Math.max(point.downBps, point.upBps)));
-  const x = (index) => pad + (index / Math.max(1, points.length - 1)) * (width - pad * 2);
-  const y = (value) => height - pad - (value / peak) * (height - pad * 2);
-  const line = (key) => points
-    .map((point, index) => `${index === 0 ? 'M' : 'L'} ${x(index).toFixed(1)} ${y(point[key]).toFixed(1)}`)
-    .join(' ');
-
-  return html`
-    <svg
-      class="apps-spark"
-      viewBox=${`0 0 ${width} ${height}`}
-      role="img"
-      aria-label="Download and upload rate over the last 45 seconds"
-    >
-      <path d=${line('downBps')} fill="none" stroke="var(--accent-primary)" stroke-width="1.6" stroke-linecap="round" />
-      <path d=${line('upBps')} fill="none" stroke="var(--accent-secondary)" stroke-width="1.4" stroke-linecap="round" opacity="0.85" />
-    </svg>
   `;
 }
 
@@ -370,7 +342,6 @@ function ApplicationsList({ onOpen }) {
                           <span class="apps-rate is-up">${formatRate(application.current.upBps)}</span>
                         </td>
                         <td class="is-numeric"><${UsageCell} application=${application} /></td>
-                        <td><${Sparkline} history=${application.history} /></td>
                       </tr>
                     `)}
                   </tbody>

@@ -500,13 +500,6 @@
   background-color: var(--accent-primary);
 }
 
-.apps-spark {
-  display: block;
-  width: 108px;
-  height: 30px;
-  flex-shrink: 0;
-}
-
 .apps-empty {
   display: grid;
   justify-items: start;
