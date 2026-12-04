@@ -2,19 +2,18 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { html } from 'htm/preact';
 import { TrafficChart } from './TrafficChart.js';
 import { PREVIEW_APPLICATIONS } from '../data/applicationsPreview.js';
-import { getApplicationsStatus, isAvailable } from '../bridge/client.js';
+import { getApplicationDetail, getApplicationsStatus, isAvailable } from '../bridge/client.js';
 import { formatBytes, formatBytesString, formatRate } from '../utils/formatters.js';
 
 /**
  * Read-only Applications page.
  *
  * The list reads the native `applications.status` feed on mount: observed
- * applications plus the names the activity store recorded for today. When that
- * feed is unavailable (a plain browser, or a failed request) the page falls back
- * to clearly labelled sample data so its layout can still be reviewed. Rule
- * controls stay disabled until they are connected to the native confirmation
- * flow. The dedicated detail subpage shows what was paid in data and what the
- * application is moving right now.
+ * applications plus the names the activity store recorded for today. Opening a
+ * row reads `applications.detail` for its identity and observed sockets. When
+ * the bridge is unavailable (a plain browser, or a failed request) both surfaces
+ * fall back to clearly labelled sample data. Rule controls stay disabled until
+ * they are connected to the native confirmation flow.
  */
 
 const PALETTE = [
@@ -126,6 +125,7 @@ function fromNativeApplication(row, index) {
     publisher: '',
     version: '',
     path: '',
+    pid: Number.isFinite(row?.pid) && row.pid > 0 ? row.pid : undefined,
     observed: true,
     state: NATIVE_STATES[row?.status] || (row?.active ? 'active' : 'idle'),
     rule: 'none',
@@ -144,6 +144,93 @@ function fromNativeApplication(row, index) {
     policies: [],
     events: [],
   };
+}
+
+function parseNativeEndpoints(endpoints) {
+  if (!Array.isArray(endpoints)) return [];
+
+  return endpoints.map((value, index) => {
+    const [host, address] = String(value).split(' · ');
+    return {
+      id: `endpoint-${index}`,
+      host: (host || '').trim(),
+      address: (address || '').trim(),
+      protocol: '',
+      downBps: 0,
+      upBps: 0,
+      bytes: 0,
+    };
+  });
+}
+
+/**
+ * The list row owns the byte totals (the activity store's range totals) and the
+ * live rates; the detail request only replaces the identity, rule, and socket
+ * fields the list does not carry. Keeping one source for bytes means the
+ * detail's share-of-total stays on the same basis as the list bars.
+ */
+function withNativeDetail(application, detail) {
+  if (!detail) return application;
+
+  return {
+    ...application,
+    name: detail.displayName || detail.name || application.name,
+    executable: detail.name || application.executable,
+    publisher: detail.publisher || '',
+    version: detail.version || '',
+    path: detail.path || '',
+    pid: detail.pid || application.pid,
+    installedAt: detail.installedAt ? String(detail.installedAt).slice(0, 10) : '',
+    rule: detail.rule || application.rule,
+    connectionCount: Number.isFinite(detail.connectionCount) ? detail.connectionCount : 0,
+    remoteAddressCount: Number.isFinite(detail.remoteAddressCount)
+      ? detail.remoteAddressCount
+      : 0,
+    endpoints: parseNativeEndpoints(detail.endpoints),
+  };
+}
+
+/**
+ * Reads one application's native detail when the subpage opens. A failure keeps
+ * the list row on screen, so identity and rates still render; only the fields
+ * the detail request supplies are missing.
+ */
+function useApplicationDetail(application) {
+  const nativeAvailable = isAvailable();
+  const [detail, setDetail] = useState(null);
+  const [status, setStatus] = useState(nativeAvailable ? 'loading' : 'preview');
+  const [error, setError] = useState('');
+
+  const applicationId = application?.id;
+  const executable = application?.executable;
+  const pid = application?.pid;
+
+  useEffect(() => {
+    if (!nativeAvailable || !applicationId) return undefined;
+    let cancelled = false;
+
+    setStatus('loading');
+    setDetail(null);
+    setError('');
+
+    getApplicationDetail({ executable, pid })
+      .then((result) => {
+        if (cancelled) return;
+        setDetail(result || null);
+        setStatus('ready');
+      })
+      .catch((reason) => {
+        if (cancelled) return;
+        setStatus('failed');
+        setError(reason?.message || 'The application detail could not be loaded.');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [nativeAvailable, applicationId, executable, pid]);
+
+  return { detail, status, error };
 }
 
 function rowsWithSessionTotal(rows) {
@@ -571,10 +658,10 @@ function OverviewTab({ application }) {
                               <small>${endpoint.address}</small>
                             </span>
                           </td>
-                          <td>${endpoint.protocol}</td>
-                          <td class="is-numeric tabular-nums">${formatRate(endpoint.downBps)}</td>
-                          <td class="is-numeric tabular-nums">${formatRate(endpoint.upBps)}</td>
-                          <td class="is-numeric tabular-nums">${formatBytesString(endpoint.bytes)}</td>
+                          <td>${endpoint.protocol || '—'}</td>
+                          <td class="is-numeric tabular-nums">${endpoint.protocol ? formatRate(endpoint.downBps) : '—'}</td>
+                          <td class="is-numeric tabular-nums">${endpoint.protocol ? formatRate(endpoint.upBps) : '—'}</td>
+                          <td class="is-numeric tabular-nums">${endpoint.protocol ? formatBytesString(endpoint.bytes) : '—'}</td>
                         </tr>
                       `)}
                     </tbody>
@@ -620,8 +707,9 @@ function OverviewTab({ application }) {
               `
             : html`
                 <p class="apps-empty-text">
-                  No rule covers this application. It appears because it is currently
-                  observed.
+                  ${application.rule === 'none'
+                    ? 'No rule covers this application. It appears because it is currently observed.'
+                    : 'No stored policies were reported for this application; only its current rule is known.'}
                 </p>
               `}
         </section>
@@ -679,8 +767,7 @@ function ConnectionsTab({ application }) {
           `
         : html`
             <p class="apps-empty-text">
-              No connections are recorded. The application is listed because a rule
-              covers it, not because traffic was observed.
+              No connections are recorded for this application right now.
             </p>
           `}
     </section>
@@ -698,28 +785,38 @@ function ActivityTab({ application }) {
         <span class="apps-count">${application.events.length} events</span>
       </div>
 
-      <ul class="apps-timeline">
-        ${application.events.map((event, index) => html`
-          <li key=${`${application.id}-event-${index}`} class="apps-event">
-            <span class="apps-event-time">${event.when}</span>
-            <span class=${`apps-badge is-${event.action === 'observe' ? 'none' : event.action}`}>
-              ${EVENT_LABELS[event.action] || event.action}
-            </span>
-            <span class="apps-event-copy">
-              <strong>${event.title}</strong>
-              <small>${event.detail}</small>
-            </span>
-          </li>
-        `)}
-      </ul>
+      ${application.events.length > 0
+        ? html`
+            <ul class="apps-timeline">
+              ${application.events.map((event, index) => html`
+                <li key=${`${application.id}-event-${index}`} class="apps-event">
+                  <span class="apps-event-time">${event.when}</span>
+                  <span class=${`apps-badge is-${event.action === 'observe' ? 'none' : event.action}`}>
+                    ${EVENT_LABELS[event.action] || event.action}
+                  </span>
+                  <span class="apps-event-copy">
+                    <strong>${event.title}</strong>
+                    <small>${event.detail}</small>
+                  </span>
+                </li>
+              `)}
+            </ul>
+          `
+        : html`
+            <p class="apps-empty-text">
+              No rule matches or traffic milestones have been recorded for this
+              application yet.
+            </p>
+          `}
     </section>
   `;
 }
 
-function ApplicationDetailPage({ application, onBack }) {
+function ApplicationDetailPage({ application: row, onBack }) {
   const [tab, setTab] = useState('overview');
+  const { detail, status: detailStatus, error: detailError } = useApplicationDetail(row);
 
-  if (!application) {
+  if (!row) {
     return html`
       <div class="apps-view">
         <button type="button" class="apps-back" onClick=${onBack}>
@@ -732,6 +829,17 @@ function ApplicationDetailPage({ application, onBack }) {
       </div>
     `;
   }
+
+  const application = withNativeDetail(row, detail);
+
+  const detailNote =
+    detailStatus === 'loading'
+      ? 'Loading native details…'
+      : detailStatus === 'failed'
+        ? `Native details could not be loaded. ${detailError}`
+        : detailStatus === 'preview'
+          ? 'Sample data. Rule editing and native enforcement are not connected yet, so this subpage is read-only.'
+          : 'Read-only. Rule editing and native enforcement are not connected yet.';
 
   const total = formatBytes(application.totalBytes);
   const downNow = formatBytes(application.current.downBps);
@@ -787,14 +895,14 @@ function ApplicationDetailPage({ application, onBack }) {
               >${RULE_LABELS[rule]}</button>
             `)}
           </div>
-          <span class="apps-actions-note">Read-only preview</span>
+          <span class="apps-actions-note">Read-only</span>
         </div>
       </header>
 
-      <p class="apps-readonly-note" role="note">
-        Rule editing and native enforcement are not connected yet, so this subpage is
-        read-only.
-      </p>
+      <p
+        class="apps-readonly-note"
+        role=${detailStatus === 'failed' ? 'alert' : 'note'}
+      >${detailNote}</p>
 
       <section class="apps-kpis" aria-label="Application usage">
         <${StatCard}
@@ -807,14 +915,18 @@ function ApplicationDetailPage({ application, onBack }) {
           label="Download now"
           value=${downNow.value}
           unit=${`${downNow.unit}/s`}
-          detail=${`Peak ${formatRate(peakDown)}`}
+          detail=${application.history.length > 0
+            ? `Peak ${formatRate(peakDown)}`
+            : 'No history yet'}
           tone="down"
         />
         <${StatCard}
           label="Upload now"
           value=${upNow.value}
           unit=${`${upNow.unit}/s`}
-          detail=${`Peak ${formatRate(peakUp)}`}
+          detail=${application.history.length > 0
+            ? `Peak ${formatRate(peakUp)}`
+            : 'No history yet'}
           tone="up"
         />
         <${StatCard}

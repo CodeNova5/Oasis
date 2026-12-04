@@ -376,6 +376,7 @@ QJsonObject applicationsStatus(const QJsonValue &id, const QJsonObject &params,
         QString executable;
         QString name;
         QString status = QStringLiteral("Background");
+        quint32 pid = 0;
         quint64 downBps = 0;
         quint64 upBps = 0;
         bool hasLiveSnapshot = false;
@@ -405,6 +406,10 @@ QJsonObject applicationsStatus(const QJsonValue &id, const QJsonObject &params,
             continue;
         ApplicationRow &row = rows[ensureRow(executable)];
         row.hasLiveSnapshot = true;
+        // The detail request needs a live pid; the first one seen for the
+        // executable is enough to resolve its identity metadata.
+        if (row.pid == 0 && snapshot.pid != 0)
+            row.pid = snapshot.pid;
         if (!snapshot.displayName.trimmed().isEmpty())
             row.name = snapshot.displayName.trimmed();
         row.downBps += snapshot.rxBytesPerSecond;
@@ -433,6 +438,7 @@ QJsonObject applicationsStatus(const QJsonValue &id, const QJsonObject &params,
         value.insert(QStringLiteral("executable"), row.executable);
         value.insert(QStringLiteral("name"), row.name);
         value.insert(QStringLiteral("status"), row.status);
+        value.insert(QStringLiteral("pid"), static_cast<int>(row.pid));
         value.insert(QStringLiteral("active"), row.hasLiveSnapshot
                          && row.downBps + row.upBps > 0);
         value.insert(QStringLiteral("iconKey"), row.executable);
@@ -735,6 +741,38 @@ QJsonObject applicationDetailJson(const Applications::Details &details)
     return result;
 }
 
+// Screen 03 details: the Applications page opens one row and reads its static
+// identity and the sockets the last beat observed. The pid is resolved by the native
+// side, so the page cannot name an arbitrary file; a row that is not running
+// still resolves its rule by executable name.
+QJsonObject applicationDetailReply(const QJsonValue &id, const QJsonObject &params,
+                                   ServiceHost *services)
+{
+    NetworkWidget *network = services ? services->network() : nullptr;
+    if (!network) {
+        return errorReply(id, QStringLiteral("services_unavailable"),
+                          QStringLiteral("The application services are not running."));
+    }
+
+    const QJsonValue pidValue = params.value(QStringLiteral("pid"));
+    if (!pidValue.isUndefined() && !pidValue.isNull() && !pidValue.isDouble()) {
+        return errorReply(id, QStringLiteral("invalid_params"),
+                          QStringLiteral("\"pid\" must be a process id."));
+    }
+
+    const QString executable = params.value(QStringLiteral("executable")).toString().trimmed();
+    const int pid = pidValue.isDouble() ? pidValue.toInt() : 0;
+    if (pid < 0 || (pid == 0 && executable.isEmpty())) {
+        return errorReply(id, QStringLiteral("invalid_params"),
+                          QStringLiteral("applications.detail needs a positive \"pid\" "
+                                         "or an \"executable\"."));
+    }
+
+    const Applications::Details details =
+        network->applicationDetails(static_cast<quint32>(pid), QString(), executable);
+    return okReply(id, applicationDetailJson(details));
+}
+
 } // namespace
 
 WebUiBridge::WebUiBridge(ICoreWebView2 *webView, ServiceHost *services, QObject *parent)
@@ -930,6 +968,8 @@ QJsonObject WebUiBridge::dispatch(const QJsonObject &request, ServiceHost *servi
         return okReply(id, overviewStatus(services));
     if (method == QStringLiteral("applications.status"))
         return applicationsStatus(id, paramsValue.toObject(), services);
+    if (method == QStringLiteral("applications.detail"))
+        return applicationDetailReply(id, paramsValue.toObject(), services);
     if (method == QStringLiteral("overview.icon")) {
         const QString name = paramsValue.toObject()
                                  .value(QStringLiteral("name"))

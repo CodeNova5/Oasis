@@ -114,6 +114,18 @@ export function getDataSaverStatus() {
   return request('datasaver.status');
 }
 
+/**
+ * One application's identity and observed sockets. The native side resolves the
+ * pid against its live model; a row that is not running is looked up by
+ * executable name instead.
+ */
+export function getApplicationDetail({ executable, pid } = {}) {
+  const params = {};
+  if (executable) params.executable = executable;
+  if (pid) params.pid = pid;
+  return request('applications.detail', params);
+}
+
 export function getApplicationsStatus(from, to) {
   // The native side reads a missing range as today; sending explicit
   // "undefined" keys instead would fail its string validation.
