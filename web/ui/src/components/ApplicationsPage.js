@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { html } from 'htm/preact';
 import { TrafficChart } from './TrafficChart.js';
 import { PREVIEW_APPLICATIONS } from '../data/applicationsPreview.js';
-import { getApplicationDetail, getApplicationsStatus, isAvailable } from '../bridge/client.js';
+import { getApplicationDetail, getApplicationsStatus, isAvailable, request } from '../bridge/client.js';
 import { formatBytes, formatBytesString, formatRate } from '../utils/formatters.js';
 
 /**
@@ -135,6 +135,7 @@ function fromNativeApplication(row, index) {
     id,
     name,
     executable: executable || name,
+    iconKey: String(row?.iconKey || executable || name || '').trim(),
     initials: initialsFrom(name),
     tint: tintFrom(id),
     publisher: '',
@@ -479,7 +480,21 @@ function useApplicationFeed() {
   return { rows, source, error };
 }
 
-function AppAvatar({ application, large = false }) {
+function AppAvatar({ application, icons = {}, large = false }) {
+  const iconKey = application?.iconKey || application?.executable;
+  const icon = iconKey ? icons?.[iconKey] : null;
+  if (icon) {
+    return html`
+      <img
+        class=${`apps-avatar${large ? ' is-large' : ''}`}
+        src=${icon}
+        alt=""
+        width=${large ? 52 : 34}
+        height=${large ? 52 : 34}
+        draggable="false"
+      />
+    `;
+  }
   return html`
     <span
       class=${`apps-avatar${large ? ' is-large' : ''}`}
@@ -541,9 +556,37 @@ function UsageCell({ application }) {
 
 function ApplicationsList({ onOpen }) {
   const { rows, source, error } = useApplicationFeed();
+  const [icons, setIcons] = useState({});
+  const requestedIcons = useRef(new Set());
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [sort, setSort] = useState({ key: 'totalBytes', direction: 'desc' });
+
+  const nativeAvailable = isAvailable();
+  useEffect(() => {
+    if (!nativeAvailable) return;
+    for (const application of rows) {
+      if (application?.preview) continue;
+      const key = application?.iconKey || application?.executable;
+      if (!key || requestedIcons.current.has(key)) continue;
+      requestedIcons.current.add(key);
+      request('overview.icon', { name: key }, { timeoutMs: 5000 })
+        .then((result) => {
+          const icon = result?.icon;
+          if (typeof icon !== 'string' || !icon.startsWith('data:image/')) {
+            requestedIcons.current.delete(key);
+            return;
+          }
+          setIcons((previous) =>
+            previous[key] === icon ? previous : { ...previous, [key]: icon },
+          );
+        })
+        .catch((reason) => {
+          requestedIcons.current.delete(key);
+          console.warn(`overview.icon unavailable for ${key}.`, reason);
+        });
+    }
+  }, [rows, nativeAvailable]);
 
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const visible = useMemo(() => {
@@ -746,7 +789,7 @@ function ApplicationsList({ onOpen }) {
                       <tr key=${application.id} class="apps-row" onClick=${() => onOpen(application)}>
                         <td>
                           <div class="apps-identity">
-                            <${AppAvatar} application=${application} />
+                            <${AppAvatar} application=${application} icons=${icons} />
                             <span class="apps-identity-copy">
                               <button
                                 type="button"
@@ -1023,8 +1066,33 @@ function ActivityTab({ application }) {
 
 function ApplicationDetailPage({ application: row, onBack }) {
   const [tab, setTab] = useState('overview');
+  const [icons, setIcons] = useState({});
+  const requestedIcons = useRef(new Set());
   const { detail, status: detailStatus, error: detailError } = useApplicationDetail(row);
   const live = useApplicationLiveRates(row);
+
+  const nativeAvailable = isAvailable();
+  useEffect(() => {
+    if (!nativeAvailable || !row || row.preview) return;
+    const key = row.iconKey || row.executable;
+    if (!key || requestedIcons.current.has(key)) return;
+    requestedIcons.current.add(key);
+    request('overview.icon', { name: key }, { timeoutMs: 5000 })
+      .then((result) => {
+        const icon = result?.icon;
+        if (typeof icon !== 'string' || !icon.startsWith('data:image/')) {
+          requestedIcons.current.delete(key);
+          return;
+        }
+        setIcons((previous) =>
+          previous[key] === icon ? previous : { ...previous, [key]: icon },
+        );
+      })
+      .catch((reason) => {
+        requestedIcons.current.delete(key);
+        console.warn(`overview.icon unavailable for ${key}.`, reason);
+      });
+  }, [nativeAvailable, row]);
 
   if (!row) {
     return html`
@@ -1082,7 +1150,7 @@ function ApplicationDetailPage({ application: row, onBack }) {
       </button>
 
       <header class="apps-detail-header">
-        <${AppAvatar} application=${application} large />
+        <${AppAvatar} application=${application} icons=${icons} large />
         <div class="apps-detail-heading">
           <div class="apps-detail-title-row">
             <h2 class="apps-detail-title">${application.name}</h2>
