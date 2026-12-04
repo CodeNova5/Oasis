@@ -126,6 +126,19 @@ export function getApplicationDetail({ executable, pid } = {}) {
   return request('applications.detail', params);
 }
 
+/**
+ * Applies one application rule (allow, ask, or block) through the native
+ * confirmation flow. The native side may show a confirmation dialog and may
+ * refuse the change; `result.applied` reports whether it took effect.
+ */
+export function applyApplicationRule({ executable, pid, name, rule } = {}) {
+  const params = { rule };
+  if (executable) params.executable = executable;
+  if (pid) params.pid = pid;
+  if (name) params.name = name;
+  return request('applications.rule', params, { timeoutMs: 120000 });
+}
+
 export function getApplicationsStatus(from, to) {
   // The native side reads a missing range as today; sending explicit
   // "undefined" keys instead would fail its string validation. The status

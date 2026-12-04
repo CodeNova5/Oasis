@@ -963,6 +963,50 @@ QJsonObject applicationDetailReply(const QJsonValue &id, const QJsonObject &para
     return okReply(id, result);
 }
 
+QJsonObject applicationRuleReply(const QJsonValue &id, const QJsonObject &params,
+                                ServiceHost *services)
+{
+    NetworkWidget *network = services ? services->network() : nullptr;
+    if (!network) {
+        return errorReply(id, QStringLiteral("services_unavailable"),
+                          QStringLiteral("The application services are not running."));
+    }
+
+    const QString rule = params.value(QStringLiteral("rule")).toString().trimmed().toLower();
+    if (rule != QLatin1String("allow") && rule != QLatin1String("ask")
+        && rule != QLatin1String("block")) {
+        return errorReply(id, QStringLiteral("invalid_params"),
+                          QStringLiteral("\"rule\" must be allow, ask, or block."));
+    }
+
+    const QJsonValue pidValue = params.value(QStringLiteral("pid"));
+    if (!pidValue.isUndefined() && !pidValue.isNull() && !pidValue.isDouble()) {
+        return errorReply(id, QStringLiteral("invalid_params"),
+                          QStringLiteral("\"pid\" must be a process id."));
+    }
+    const int pid = pidValue.isDouble() ? pidValue.toInt() : 0;
+    if (pid < 0) {
+        return errorReply(id, QStringLiteral("invalid_params"),
+                          QStringLiteral("\"pid\" must not be negative."));
+    }
+
+    const QString executable = params.value(QStringLiteral("executable")).toString().trimmed();
+    const QString name = params.value(QStringLiteral("name")).toString().trimmed();
+    if (pid == 0 && executable.isEmpty()) {
+        return errorReply(id, QStringLiteral("invalid_params"),
+                          QStringLiteral("applications.rule needs a positive \"pid\" "
+                                         "or an \"executable\"."));
+    }
+
+    const bool applied = network->applyApplicationRule(
+        static_cast<quint32>(pid), executable, name, rule);
+
+    QJsonObject result;
+    result.insert(QStringLiteral("applied"), applied);
+    result.insert(QStringLiteral("rule"), rule);
+    return okReply(id, result);
+}
+
 } // namespace
 
 WebUiBridge::WebUiBridge(ICoreWebView2 *webView, ServiceHost *services, QObject *parent)
@@ -1184,6 +1228,8 @@ QJsonObject WebUiBridge::dispatch(const QJsonObject &request, ServiceHost *servi
         return applicationsStatus(id, paramsValue.toObject(), services);
     if (method == QStringLiteral("applications.detail"))
         return applicationDetailReply(id, paramsValue.toObject(), services);
+    if (method == QStringLiteral("applications.rule"))
+        return applicationRuleReply(id, paramsValue.toObject(), services);
     if (method == QStringLiteral("overview.icon")) {
         const QString name = paramsValue.toObject()
                                  .value(QStringLiteral("name"))

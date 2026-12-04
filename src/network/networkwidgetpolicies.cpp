@@ -608,13 +608,13 @@ void NetworkWidget::showTrafficControlsFor(quint32 pid, const QString &executabl
     requestThrottlePath(path);
 }
 
-void NetworkWidget::applyApplicationRule(quint32 pid, const QString &executablePath,
+bool NetworkWidget::applyApplicationRule(quint32 pid, const QString &executablePath,
                                          const QString &processName, const QString &rule)
 {
     const QString wanted = rule.trimmed().toLower();
     if (wanted != QLatin1String("allow") && wanted != QLatin1String("ask")
         && wanted != QLatin1String("block")) {
-        return;
+        return false;
     }
 
     QString name = processName.trimmed();
@@ -625,7 +625,7 @@ void NetworkWidget::applyApplicationRule(quint32 pid, const QString &executableP
     if (path.isEmpty())
         path = getExactProcessPath(pid, name);
     if (path.isEmpty() || !m_firewall)
-        return;
+        return false;
 
     // Allow and Ask both lift a direct firewall block; Block applies one. A
     // wider stored Block policy is left alone: the per-row control reflects
@@ -638,14 +638,14 @@ void NetworkWidget::applyApplicationRule(quint32 pid, const QString &executableP
         if (QMessageBox::question(this, QStringLiteral("Block internet access"), prompt,
                                   QMessageBox::Yes | QMessageBox::No,
                                   QMessageBox::No) != QMessageBox::Yes) {
-            return;
+            return false;
         }
         if (!m_firewall->blockApp(path)) {
             QMessageBox::warning(this, QStringLiteral("Firewall rule not applied"),
                                  m_firewall->lastError().isEmpty()
                                      ? QStringLiteral("The firewall rule could not be created.")
                                      : m_firewall->lastError());
-            return;
+            return false;
         }
     } else if (wanted != QLatin1String("block") && blocked && m_firewall) {
         const QString prompt = QStringLiteral(
@@ -653,7 +653,7 @@ void NetworkWidget::applyApplicationRule(quint32 pid, const QString &executableP
         if (QMessageBox::question(this, QStringLiteral("Restore internet access"), prompt,
                                   QMessageBox::Yes | QMessageBox::No,
                                   QMessageBox::No) != QMessageBox::Yes) {
-            return;
+            return false;
         }
         m_firewall->removeAppRules(path);
     }
@@ -715,6 +715,7 @@ void NetworkWidget::applyApplicationRule(quint32 pid, const QString &executableP
         ui->lblStatus->setText(QStringLiteral("Rule set to %1 for %2")
                                    .arg(wanted, name.isEmpty() ? absolute : name));
     refreshDashboard();
+    return true;
 }
 
 void NetworkWidget::showPolicyEditorFor(quint32 pid, const QString &executablePath,

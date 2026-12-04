@@ -253,7 +253,9 @@ public:
                                 const QString &processName = QString());
     // Screen 03 rule control: Allow and Block drive the firewall directly;
     // Ask stores an advisory per-path policy so the choice survives a restart.
-    void applyApplicationRule(quint32 pid, const QString &executablePath,
+    // Returns true when the rule was applied (or already in the requested state);
+    // false when it was cancelled, refused, or could not be applied.
+    bool applyApplicationRule(quint32 pid, const QString &executablePath,
                               const QString &processName, const QString &rule);
     // Activity actions route through the existing policy editor and list, so the
     // feed never becomes a second enforcement path.

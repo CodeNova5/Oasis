@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { html } from 'htm/preact';
 import { TrafficChart } from './TrafficChart.js';
 import { PREVIEW_APPLICATIONS } from '../data/applicationsPreview.js';
-import { getApplicationDetail, getApplicationsStatus, isAvailable, request } from '../bridge/client.js';
+import { applyApplicationRule, getApplicationDetail, getApplicationsStatus, isAvailable, request } from '../bridge/client.js';
 import { formatBytes, formatBytesString, formatRate } from '../utils/formatters.js';
 
 /**
@@ -284,7 +284,7 @@ function withNativeDetail(application, detail) {
  * the list row on screen, so identity and rates still render; only the fields
  * the detail request supplies are missing.
  */
-function useApplicationDetail(application) {
+function useApplicationDetail(application, refreshKey = 0) {
   const nativeAvailable = isAvailable();
   const preview = application?.preview === true;
   const [detail, setDetail] = useState(null);
@@ -322,7 +322,7 @@ function useApplicationDetail(application) {
     return () => {
       cancelled = true;
     };
-  }, [nativeAvailable, preview, applicationId, executable, pid]);
+  }, [nativeAvailable, preview, applicationId, executable, pid, refreshKey]);
 
   return { detail, status, error };
 }
@@ -1068,10 +1068,37 @@ function ApplicationDetailPage({ application: row, onBack }) {
   const [tab, setTab] = useState('overview');
   const [icons, setIcons] = useState({});
   const requestedIcons = useRef(new Set());
-  const { detail, status: detailStatus, error: detailError } = useApplicationDetail(row);
+  const [detailRefresh, setDetailRefresh] = useState(0);
+  const [ruleStatus, setRuleStatus] = useState('idle');
+  const [ruleError, setRuleError] = useState('');
+  const { detail, status: detailStatus, error: detailError } = useApplicationDetail(row, detailRefresh);
   const live = useApplicationLiveRates(row);
 
   const nativeAvailable = isAvailable();
+  const preview = row?.preview === true;
+
+  const applyRule = async (rule) => {
+    if (!nativeAvailable || preview) return;
+    setRuleStatus('applying');
+    setRuleError('');
+    try {
+      const result = await applyApplicationRule({
+        executable: row?.executable,
+        pid: row?.pid,
+        name: row?.name,
+        rule,
+      });
+      if (result && result.applied === false) {
+        setRuleError('The rule change was not applied.');
+      }
+    } catch (reason) {
+      setRuleError(reason?.message || 'The rule could not be changed.');
+    } finally {
+      setRuleStatus('idle');
+      setDetailRefresh((value) => value + 1);
+    }
+  };
+
   useEffect(() => {
     if (!nativeAvailable || !row || row.preview) return;
     const key = row.iconKey || row.executable;
@@ -1120,8 +1147,10 @@ function ApplicationDetailPage({ application: row, onBack }) {
       : detailStatus === 'failed'
         ? `Native details could not be loaded. ${detailError}`
         : detailStatus === 'unavailable' || application.preview
-          ? 'Sample data. Rule editing and native enforcement are not connected yet, so this subpage is read-only.'
-          : 'Read-only. Rule editing and native enforcement are not connected yet.';
+          ? 'Sample data. Rule editing stays read-only in this mode.'
+          : nativeAvailable
+            ? 'Rule changes use the native confirmation dialog; the firewall and policy store are the only enforcement path.'
+            : 'Read-only. Rule editing and native enforcement are not connected yet.';
 
   const total = formatBytes(application.totalBytes);
   const downNow = formatBytes(application.current.downBps);
@@ -1166,25 +1195,28 @@ function ApplicationDetailPage({ application: row, onBack }) {
         </div>
         <div class="apps-detail-actions">
           <span class="apps-actions-label">Rule</span>
-          <div class="apps-rule-switch" role="group" aria-label="Application rule, read-only">
+          <div class="apps-rule-switch" role="group" aria-label="Application rule">
             ${['allow', 'ask', 'block'].map((rule) => html`
               <button
                 key=${rule}
                 type="button"
                 class=${`apps-rule-option${application.rule === rule ? ' is-selected' : ''}`}
                 aria-pressed=${application.rule === rule}
-                disabled
+                disabled=${!nativeAvailable || preview || ruleStatus === 'applying'}
+                onClick=${() => applyRule(rule)}
               >${RULE_LABELS[rule]}</button>
             `)}
           </div>
-          <span class="apps-actions-note">Read-only</span>
+          <span class="apps-actions-note">
+            ${nativeAvailable && !preview ? (ruleStatus === 'applying' ? 'Applying…' : 'Confirmed natively') : 'Read-only'}
+          </span>
         </div>
       </header>
 
       <p
         class="apps-readonly-note"
         role=${detailStatus === 'failed' ? 'alert' : 'note'}
-      >${detailNote}</p>
+      >${ruleError ? `${detailNote} ${ruleError}` : detailNote}</p>
 
       <section class="apps-kpis" aria-label="Application usage">
         <${StatCard}
