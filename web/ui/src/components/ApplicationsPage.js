@@ -11,7 +11,8 @@ import { formatBytes, formatBytesString, formatRate } from '../utils/formatters.
  * The list polls the native `applications.status` feed: observed applications
  * plus the names the activity store recorded for today, with live rates and a
  * rolling per-application window. Opening a row reads `applications.detail` for
- * its identity and observed sockets and keeps following the rates. When the
+ * its identity, observed sockets, and the audit records that name the
+ * application, and keeps following the rates. When the
  * bridge is unavailable (a plain browser, or a failed request) both surfaces
  * fall back to clearly labelled sample data. Rule controls stay disabled until
  * they are connected to the native confirmation flow.
@@ -152,6 +153,39 @@ function fromNativeApplication(row, index) {
   };
 }
 
+function formatEventWhen(value) {
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) return '';
+
+  const seconds = Math.max(0, Math.round((Date.now() - at.getTime()) / 1000));
+  if (seconds < 60) return `${seconds}s ago`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return at.toLocaleDateString();
+}
+
+/**
+ * Maps the audit records attached to a native detail onto the timeline shape.
+ * The native side supplies a truthful badge label and a tone token, so a policy
+ * change is not shown as an allow or a block; `when` is derived from the
+ * record's timestamp when the subpage renders.
+ */
+function parseNativeActivityEvents(events) {
+  if (!Array.isArray(events)) return [];
+
+  return events.map((event) => ({
+    when: formatEventWhen(event.at),
+    action: ['allow', 'ask', 'block', 'observe'].includes(event.action)
+      ? event.action
+      : 'observe',
+    label: typeof event.label === 'string' ? event.label : '',
+    title: String(event.title || ''),
+    detail: String(event.detail || ''),
+  }));
+}
+
 function parseNativeEndpoints(endpoints) {
   if (!Array.isArray(endpoints)) return [];
 
@@ -193,6 +227,7 @@ function withNativeDetail(application, detail) {
       ? detail.remoteAddressCount
       : 0,
     endpoints: parseNativeEndpoints(detail.endpoints),
+    events: parseNativeActivityEvents(detail.events),
   };
 }
 
@@ -894,7 +929,7 @@ function ActivityTab({ application }) {
       <div class="apps-panel-head">
         <div>
           <h2>Recent activity</h2>
-          <p class="apps-panel-caption">Rule matches and traffic milestones recorded this session.</p>
+          <p class="apps-panel-caption">Policy changes, decisions, and enforcement results recorded for this application.</p>
         </div>
         <span class="apps-count">${application.events.length} events</span>
       </div>
@@ -906,7 +941,7 @@ function ActivityTab({ application }) {
                 <li key=${`${application.id}-event-${index}`} class="apps-event">
                   <span class="apps-event-time">${event.when}</span>
                   <span class=${`apps-badge is-${event.action === 'observe' ? 'none' : event.action}`}>
-                    ${EVENT_LABELS[event.action] || event.action}
+                    ${event.label || EVENT_LABELS[event.action] || event.action}
                   </span>
                   <span class="apps-event-copy">
                     <strong>${event.title}</strong>
@@ -918,8 +953,7 @@ function ActivityTab({ application }) {
           `
         : html`
             <p class="apps-empty-text">
-              No rule matches or traffic milestones have been recorded for this
-              application yet.
+              No policy or enforcement records reference this application yet.
             </p>
           `}
     </section>

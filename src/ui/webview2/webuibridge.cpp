@@ -21,6 +21,7 @@
 #include <QTime>
 #include <QTimeZone>
 
+#include <algorithm>
 #include <string>
 
 #include "activity/activityservice.h"
@@ -741,6 +742,134 @@ QJsonObject applicationDetailJson(const Applications::Details &details)
     return result;
 }
 
+// Screen 03's Recent activity tab shows the audit records that name this
+// application. The retained trail is the source, so the tab never invents
+// milestones and never grows a second log; this is only a bounded, newest-first
+// sample read with the detail.
+constexpr int kMaxApplicationEvents = 20;
+
+struct ApplicationEventBadge
+{
+    QString label;
+    QString tone;
+};
+
+ApplicationEventBadge applicationEventBadge(const AuditEvent &event)
+{
+    const QString result = event.result.trimmed().toLower();
+    switch (event.type) {
+    case AuditEvent::EventType::Detection:
+        return { QStringLiteral("Detection"), QStringLiteral("observe") };
+    case AuditEvent::EventType::Classification:
+        return { QStringLiteral("Classified"), QStringLiteral("observe") };
+    case AuditEvent::EventType::Recommendation:
+        return { QStringLiteral("Recommendation"), QStringLiteral("observe") };
+    case AuditEvent::EventType::UserDecision:
+        return { QStringLiteral("Your decision"), QStringLiteral("observe") };
+    case AuditEvent::EventType::AutomaticDecision:
+        return { QStringLiteral("Auto decision"), QStringLiteral("ask") };
+    case AuditEvent::EventType::EnforcementRequest:
+        return { QStringLiteral("Enforcement"), QStringLiteral("observe") };
+    case AuditEvent::EventType::EnforcementResult:
+        if (result.contains(QLatin1String("fail")))
+            return { QStringLiteral("Enforcement failed"), QStringLiteral("ask") };
+        if (result.contains(QLatin1String("partial")))
+            return { QStringLiteral("Enforcement partial"), QStringLiteral("ask") };
+        return { QStringLiteral("Enforcement applied"), QStringLiteral("allow") };
+    case AuditEvent::EventType::PolicyChange:
+        return { QStringLiteral("Policy changed"), QStringLiteral("observe") };
+    case AuditEvent::EventType::ProcessGroupMembershipChange:
+        return { QStringLiteral("Respawn handled"), QStringLiteral("observe") };
+    }
+    return { QStringLiteral("Recorded"), QStringLiteral("observe") };
+}
+
+// One sentence-like line per record: the reason when the writer supplied one,
+// else the outcome, else the type. The tab shows it as the event title.
+QString applicationEventTitle(const AuditEvent &event)
+{
+    if (!event.reason.trimmed().isEmpty()) return event.reason.trimmed();
+    if (!event.result.trimmed().isEmpty()) return event.result.trimmed();
+    return auditEventTypeName(event.type);
+}
+
+// Result and free text below the title. Decision records keep a versioned JSON
+// payload in `details`; that is evidence, not a sentence, so the tab does not
+// print it.
+QString applicationEventDetail(const AuditEvent &event)
+{
+    QStringList parts;
+    if (!event.result.trimmed().isEmpty())
+        parts << event.result.trimmed();
+    const QString details = event.details.trimmed();
+    if (!details.isEmpty() && !details.startsWith(QLatin1Char('{'))
+        && details.compare(event.reason.trimmed(), Qt::CaseInsensitive) != 0)
+        parts << details;
+    if (!event.errorInfo.trimmed().isEmpty())
+        parts << event.errorInfo.trimmed();
+    return parts.join(QStringLiteral(" · "));
+}
+
+QJsonArray applicationActivityEvents(ServiceHost *services,
+                                     const Applications::Details &details)
+{
+    QJsonArray rows;
+    AuditEventStore *store = services ? services->auditStore() : nullptr;
+    if (!store) return rows;
+
+    // The same two searches the native detail view uses: the full path is the
+    // durable link, and the executable name covers records stored without one
+    // (a basename-only scope, for example). Both are substring searches, so an
+    // event can match both; identical records are folded before rendering.
+    QStringList searches;
+    const QString path = details.path.trimmed();
+    const QString name = details.name.trimmed();
+    if (!path.isEmpty()) searches << path;
+    if (!name.isEmpty() && name.compare(path, Qt::CaseInsensitive) != 0) searches << name;
+
+    QList<AuditEvent> events;
+    for (const QString &text : searches) {
+        AuditQuery query;
+        query.text = text;
+        for (const AuditEvent &candidate : store->query(query)) {
+            bool listed = false;
+            for (const AuditEvent &event : events) {
+                if (event.timestamp == candidate.timestamp
+                    && event.type == candidate.type
+                    && event.scope == candidate.scope
+                    && event.reason == candidate.reason
+                    && event.result == candidate.result) {
+                    listed = true;
+                    break;
+                }
+            }
+            if (!listed) events.append(candidate);
+        }
+    }
+
+    std::sort(events.begin(), events.end(), [](const AuditEvent &a, const AuditEvent &b) {
+        if (a.timestamp != b.timestamp) return a.timestamp > b.timestamp;
+        return a.reason < b.reason;
+    });
+    if (events.size() > kMaxApplicationEvents)
+        events = events.mid(0, kMaxApplicationEvents);
+
+    for (const AuditEvent &event : events) {
+        if (!event.timestamp.isValid()) continue;
+        const ApplicationEventBadge badge = applicationEventBadge(event);
+        QJsonObject row;
+        row.insert(QStringLiteral("at"),
+                   event.timestamp.toUTC().toString(Qt::ISODate));
+        row.insert(QStringLiteral("type"), auditEventTypeName(event.type));
+        row.insert(QStringLiteral("action"), badge.tone);
+        row.insert(QStringLiteral("label"), badge.label);
+        row.insert(QStringLiteral("title"), applicationEventTitle(event));
+        row.insert(QStringLiteral("detail"), applicationEventDetail(event));
+        rows.append(row);
+    }
+    return rows;
+}
+
 // Screen 03 details: the Applications page opens one row and reads its static
 // identity and the sockets the last beat observed. The pid is resolved by the native
 // side, so the page cannot name an arbitrary file; a row that is not running
@@ -770,7 +899,9 @@ QJsonObject applicationDetailReply(const QJsonValue &id, const QJsonObject &para
 
     const Applications::Details details =
         network->applicationDetails(static_cast<quint32>(pid), QString(), executable);
-    return okReply(id, applicationDetailJson(details));
+    QJsonObject result = applicationDetailJson(details);
+    result.insert(QStringLiteral("events"), applicationActivityEvents(services, details));
+    return okReply(id, result);
 }
 
 } // namespace
