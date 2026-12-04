@@ -196,7 +196,7 @@ export function App() {
       <${Sidebar}
         paused=${paused}
         onTogglePause=${() => setPaused((value) => !value)}
-        activePage=${page}
+        activePage=${page === 'application-detail' ? 'applications' : page}
         onNavigate=${navigateTo}
       />
 
@@ -221,11 +221,9 @@ export function App() {
               </ol>
             </nav>
             <h1 class="workspace-title">
-              ${applicationView
+              ${applicationView || route.section === 'application-detail'
                 ? 'Application details'
-                : route.section === 'application-detail'
-                  ? selectedApplication?.name || route.title
-                  : route.title}
+                : route.title}
             </h1>
           </div>
           <span
@@ -266,11 +264,11 @@ export function App() {
                   : route.section === 'applications'
                     ? html`<${ApplicationsPage} onOpenApplication=${openApplication} />`
                     : route.section === 'application-detail'
-                      ? html`<section class="application-route-placeholder">
-                          <button class="detail-back" type="button" onClick=${() => navigateTo('applications')}>
-                            <span aria-hidden="true">←</span> Back to Applications
-                          </button>
-                        </section>`
+                      ? html`<${ApplicationsPage}
+                          view="detail"
+                          application=${selectedApplication}
+                          onBack=${() => navigateTo('applications')}
+                        />`
                       : html`
                       <section class="summary-grid" aria-label="Session totals">
                         <${SummaryCard}

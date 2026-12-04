@@ -46,7 +46,12 @@ function niceCeil(value) {
   return step * base * MB;
 }
 
-export function TrafficChart({ history }) {
+export function TrafficChart({
+  history,
+  title = 'Real-Time Traffic',
+  subtitle = '(Past 1 Minute)',
+  ariaLabel = 'Download and upload throughput over the past minute',
+}) {
   const wrapperRef = useRef(null);
   const [width, setWidth] = useState(560);
   const [hoverIndex, setHoverIndex] = useState(null);
@@ -110,7 +115,7 @@ export function TrafficChart({ history }) {
   return html`
     <section class="card chart-card">
       <header class="chart-header">
-        <h2 class="chart-title">Real-Time Traffic <span class="chart-subtitle">(Past 1 Minute)</span></h2>
+        <h2 class="chart-title">${title} <span class="chart-subtitle">${subtitle}</span></h2>
         <div class="chart-legend">
           <span class="legend-item"><span class="legend-dot legend-dot-down"></span>Download</span>
           <span class="legend-item"><span class="legend-dot legend-dot-up"></span>Upload</span>
@@ -129,7 +134,7 @@ export function TrafficChart({ history }) {
           height=${HEIGHT}
           viewBox=${`0 0 ${width} ${HEIGHT}`}
           role="img"
-          aria-label="Download and upload throughput over the past minute"
+          aria-label=${ariaLabel}
         >
           <defs>
             <linearGradient id="download-fill" x1="0" y1="0" x2="0" y2="1">
