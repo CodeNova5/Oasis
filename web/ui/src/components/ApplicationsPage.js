@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { html } from 'htm/preact';
 import { TrafficChart } from './TrafficChart.js';
 import { PREVIEW_APPLICATIONS } from '../data/applicationsPreview.js';
@@ -8,13 +8,19 @@ import { formatBytes, formatBytesString, formatRate } from '../utils/formatters.
 /**
  * Read-only Applications page.
  *
- * The list reads the native `applications.status` feed on mount: observed
- * applications plus the names the activity store recorded for today. Opening a
- * row reads `applications.detail` for its identity and observed sockets. When
- * the bridge is unavailable (a plain browser, or a failed request) both surfaces
+ * The list polls the native `applications.status` feed: observed applications
+ * plus the names the activity store recorded for today, with live rates and a
+ * rolling per-application window. Opening a row reads `applications.detail` for
+ * its identity and observed sockets and keeps following the rates. When the
+ * bridge is unavailable (a plain browser, or a failed request) both surfaces
  * fall back to clearly labelled sample data. Rule controls stay disabled until
  * they are connected to the native confirmation flow.
  */
+
+// The list and detail subpage poll the status feed every two seconds, so a
+// 30-point window covers the minute the detail chart labels.
+const FEED_POLL_MS = 2000;
+const HISTORY_LENGTH = 30;
 
 const PALETTE = [
   '#1b6dc1', '#2a7f62', '#7a5af8', '#0b6fa4', '#0f7b0f',
@@ -233,6 +239,70 @@ function useApplicationDetail(application) {
   return { detail, status, error };
 }
 
+/**
+ * Follows one application's rates while its subpage is open. The detail payload
+ * carries no rates, so the subpage reads the same status feed the list uses and
+ * keeps its own rolling window, seeded with whatever the list recorded before
+ * the row was opened. An application that stopped is simply absent from the
+ * feed, which reads as zero; a preview row keeps its sample series.
+ */
+function useApplicationLiveRates(application) {
+  const nativeAvailable = isAvailable();
+  const [current, setCurrent] = useState(
+    application?.current || { downBps: 0, upBps: 0 },
+  );
+  const [history, setHistory] = useState(application?.history || []);
+
+  const applicationId = application?.id;
+  const executable = String(application?.executable || '').toLocaleLowerCase();
+
+  useEffect(() => {
+    if (!nativeAvailable || !applicationId) return undefined;
+    let cancelled = false;
+    let inFlight = false;
+    let warned = false;
+
+    const poll = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const result = await getApplicationsStatus();
+        if (cancelled) return;
+        const applications = Array.isArray(result?.applications) ? result.applications : [];
+        const row = applications.find((entry) => String(
+          entry?.executable || entry?.name || '',
+        ).trim().toLocaleLowerCase() === executable);
+        const point = {
+          time: Date.now(),
+          downBps: Number.isFinite(row?.downBps) ? row.downBps : 0,
+          upBps: Number.isFinite(row?.upBps) ? row.upBps : 0,
+        };
+
+        setCurrent({ downBps: point.downBps, upBps: point.upBps });
+        setHistory((previous) => [...previous, point].slice(-HISTORY_LENGTH));
+      } catch (reason) {
+        // A failed refresh leaves the last window in place; the static detail
+        // from `applications.detail` still renders.
+        if (!warned) {
+          warned = true;
+          console.warn('Application rates refresh failed; keeping the last window.', reason);
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    poll();
+    const timer = setInterval(poll, FEED_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [nativeAvailable, applicationId, executable]);
+
+  return { current, history };
+}
+
 function rowsWithSessionTotal(rows) {
   const sessionTotalBytes = rows.reduce(
     (total, application) => total + application.totalBytes,
@@ -242,36 +312,80 @@ function rowsWithSessionTotal(rows) {
 }
 
 /**
- * Loads the native feed once on mount. The sample rows are only used when the
- * bridge is absent or the request fails, and the caller labels which source is
- * on screen, so illustrative figures are never presented as measured traffic.
+ * Appends this poll's rates to each row's rolling window. The windows live in a
+ * ref so a poll does not need a second state copy, and so the detail subpage can
+ * start its chart with the samples the list already collected.
+ */
+function withRateHistory(applications, historyRef, now) {
+  const windows = new Map();
+  const rows = applications.map((application) => {
+    const previous = historyRef.current.get(application.id) || [];
+    const window = [
+      ...previous,
+      { time: now, downBps: application.current.downBps, upBps: application.current.upBps },
+    ].slice(-HISTORY_LENGTH);
+    windows.set(application.id, window);
+    return { ...application, history: window };
+  });
+  historyRef.current = windows;
+  return rows;
+}
+
+/**
+ * Loads the native feed on mount and refreshes it on a timer, because the
+ * native snapshot rates are a live figure rather than a stored total. The
+ * sample rows are only used when the bridge is absent or the first request
+ * fails; a later failed refresh keeps the last snapshot on screen. The caller
+ * labels which source is shown, so illustrative figures are never presented as
+ * measured traffic.
  */
 function useApplicationFeed() {
   const nativeAvailable = isAvailable();
   const [rows, setRows] = useState(nativeAvailable ? [] : PREVIEW_APPLICATIONS);
   const [source, setSource] = useState(nativeAvailable ? 'loading' : 'preview');
   const [error, setError] = useState('');
+  const historyRef = useRef(new Map());
 
   useEffect(() => {
     if (!nativeAvailable) return undefined;
     let cancelled = false;
+    let inFlight = false;
+    let hasSnapshot = false;
 
-    getApplicationsStatus()
-      .then((result) => {
+    const poll = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const result = await getApplicationsStatus();
         if (cancelled) return;
         const applications = Array.isArray(result?.applications) ? result.applications : [];
-        setRows(rowsWithSessionTotal(applications.map(fromNativeApplication)));
+        const mapped = withRateHistory(
+          applications.map(fromNativeApplication),
+          historyRef,
+          Date.now(),
+        );
+        setRows(rowsWithSessionTotal(mapped));
         setSource('native');
-      })
-      .catch((reason) => {
+        hasSnapshot = true;
+      } catch (reason) {
         if (cancelled) return;
-        setRows(PREVIEW_APPLICATIONS);
-        setSource('preview');
-        setError(reason?.message || 'The native application feed could not be loaded.');
-      });
+        if (!hasSnapshot) {
+          setRows(PREVIEW_APPLICATIONS);
+          setSource('preview');
+          setError(reason?.message || 'The native application feed could not be loaded.');
+        } else {
+          console.warn('applications.status refresh failed; keeping the last snapshot.', reason);
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
 
+    poll();
+    const timer = setInterval(poll, FEED_POLL_MS);
     return () => {
       cancelled = true;
+      clearInterval(timer);
     };
   }, [nativeAvailable]);
 
@@ -815,6 +929,7 @@ function ActivityTab({ application }) {
 function ApplicationDetailPage({ application: row, onBack }) {
   const [tab, setTab] = useState('overview');
   const { detail, status: detailStatus, error: detailError } = useApplicationDetail(row);
+  const live = useApplicationLiveRates(row);
 
   if (!row) {
     return html`
@@ -830,7 +945,11 @@ function ApplicationDetailPage({ application: row, onBack }) {
     `;
   }
 
-  const application = withNativeDetail(row, detail);
+  const application = {
+    ...withNativeDetail(row, detail),
+    current: live.current,
+    history: live.history,
+  };
 
   const detailNote =
     detailStatus === 'loading'
