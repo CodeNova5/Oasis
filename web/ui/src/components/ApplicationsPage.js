@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { html } from 'htm/preact';
 import { TrafficChart } from './TrafficChart.js';
+import { PREVIEW_APPLICATIONS } from '../data/applicationsPreview.js';
 import { getApplicationDetail, getApplicationsStatus, isAvailable } from '../bridge/client.js';
 import { formatBytes, formatBytesString, formatRate } from '../utils/formatters.js';
 
@@ -11,10 +12,11 @@ import { formatBytes, formatBytesString, formatRate } from '../utils/formatters.
  * plus the names the activity store recorded for today, with live rates and a
  * rolling per-application window. Opening a row reads `applications.detail` for
  * its identity, observed sockets, and the audit records that name the
- * application, and keeps following the rates. Both surfaces render the native
- * snapshot only: when the bridge is unavailable there is no sample fallback,
- * just an explicit empty state. Rule controls stay disabled until they are
- * connected to the native confirmation flow.
+ * application, and keeps following the rates. Sample rows are a labelled
+ * preview: they fill the page while the first native answer is pending, and
+ * stay as the fallback when the bridge is absent or the first request fails.
+ * Rule controls stay disabled until they are connected to the native
+ * confirmation flow.
  */
 
 // The list and detail subpage poll the status feed every two seconds, so a
@@ -26,6 +28,13 @@ const PALETTE = [
   '#1b6dc1', '#2a7f62', '#7a5af8', '#0b6fa4', '#0f7b0f',
   '#5b5fc7', '#c42b1c', '#9d5d00', '#611f69',
 ];
+
+// Preview rows carry session-shaped values, so the labels that name the period
+// can tell them apart from the native today-based totals.
+const PREVIEW_ROWS = PREVIEW_APPLICATIONS.map((application) => ({
+  ...application,
+  preview: true,
+}));
 
 // The native feed reports a display status, which is coarser than the states
 // this page renders; blocked and not-running are never inferred from it.
@@ -142,6 +151,7 @@ function fromNativeApplication(row, index) {
     downloadedBytes,
     uploadedBytes,
     totalBytes: downloadedBytes + uploadedBytes,
+    preview: false,
     connectionCount: 0,
     remoteAddressCount: 0,
     history: [],
@@ -208,13 +218,17 @@ function parseNativeConnections(connections) {
 function parseNativePolicies(policies) {
   if (!Array.isArray(policies)) return [];
 
-  return policies.map((policy, index) => ({
-    id: policy.id || `policy-${index}`,
-    label: String(policy.summary || policy.id || 'Stored policy'),
-    scope: String(policy.scope || ''),
-    detail: [policy.action, policy.direction].filter(Boolean).join(' · '),
-    matched: policy.inForce ? 'In force' : String(policy.state || 'Not in force'),
-  }));
+  return policies.map((policy, index) => {
+    const expires = policy.expiration ? String(policy.expiration).slice(0, 10) : '';
+    const state = policy.inForce ? 'In force' : String(policy.state || 'Not in force');
+    return {
+      id: policy.id || `policy-${index}`,
+      label: String(policy.summary || policy.id || 'Stored policy'),
+      scope: String(policy.scope || ''),
+      detail: [policy.action, policy.direction].filter(Boolean).join(' · '),
+      matched: expires ? `${state} · Expires ${expires}` : state,
+    };
+  });
 }
 
 function parseNativeEndpoints(endpoints) {
@@ -271,8 +285,11 @@ function withNativeDetail(application, detail) {
  */
 function useApplicationDetail(application) {
   const nativeAvailable = isAvailable();
+  const preview = application?.preview === true;
   const [detail, setDetail] = useState(null);
-  const [status, setStatus] = useState(nativeAvailable ? 'loading' : 'unavailable');
+  const [status, setStatus] = useState(
+    nativeAvailable && !preview ? 'loading' : 'preview',
+  );
   const [error, setError] = useState('');
 
   const applicationId = application?.id;
@@ -280,7 +297,9 @@ function useApplicationDetail(application) {
   const pid = application?.pid;
 
   useEffect(() => {
-    if (!nativeAvailable || !applicationId) return undefined;
+    // A preview row already carries a complete illustrative detail; asking the
+    // native side for it would only mix measured fields into sample values.
+    if (!nativeAvailable || preview || !applicationId) return undefined;
     let cancelled = false;
 
     setStatus('loading');
@@ -302,7 +321,7 @@ function useApplicationDetail(application) {
     return () => {
       cancelled = true;
     };
-  }, [nativeAvailable, applicationId, executable, pid]);
+  }, [nativeAvailable, preview, applicationId, executable, pid]);
 
   return { detail, status, error };
 }
@@ -316,6 +335,7 @@ function useApplicationDetail(application) {
  */
 function useApplicationLiveRates(application) {
   const nativeAvailable = isAvailable();
+  const preview = application?.preview === true;
   const [current, setCurrent] = useState(
     application?.current || { downBps: 0, upBps: 0 },
   );
@@ -325,7 +345,7 @@ function useApplicationLiveRates(application) {
   const executable = String(application?.executable || '').toLocaleLowerCase();
 
   useEffect(() => {
-    if (!nativeAvailable || !applicationId) return undefined;
+    if (!nativeAvailable || preview || !applicationId) return undefined;
     let cancelled = false;
     let inFlight = false;
     let warned = false;
@@ -366,7 +386,7 @@ function useApplicationLiveRates(application) {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [nativeAvailable, applicationId, executable]);
+  }, [nativeAvailable, preview, applicationId, executable]);
 
   return { current, history };
 }
@@ -401,14 +421,15 @@ function withRateHistory(applications, historyRef, now) {
 
 /**
  * Loads the native feed on mount and refreshes it on a timer, because the
- * native snapshot rates are a live figure rather than a stored total. There is
- * no sample fallback: a page without the bridge shows an unavailable state, and
- * a later failed refresh keeps the last real snapshot on screen.
+ * native snapshot rates are a live figure rather than a stored total. Preview
+ * rows fill the page until the first answer; a successful request replaces
+ * them with native rows, and a first failure keeps the labelled preview. A
+ * later failed refresh keeps the last real snapshot on screen.
  */
 function useApplicationFeed() {
   const nativeAvailable = isAvailable();
-  const [rows, setRows] = useState([]);
-  const [source, setSource] = useState(nativeAvailable ? 'loading' : 'unavailable');
+  const [rows, setRows] = useState(PREVIEW_ROWS);
+  const [source, setSource] = useState(nativeAvailable ? 'loading' : 'preview');
   const [error, setError] = useState('');
   const historyRef = useRef(new Map());
 
@@ -436,8 +457,8 @@ function useApplicationFeed() {
       } catch (reason) {
         if (cancelled) return;
         if (!hasSnapshot) {
-          setRows([]);
-          setSource('failed');
+          setRows(PREVIEW_ROWS);
+          setSource('preview');
           setError(reason?.message || 'The native application feed could not be loaded.');
         } else {
           console.warn('applications.status refresh failed; keeping the last snapshot.', reason);
@@ -507,7 +528,7 @@ function UsageCell({ application }) {
       <span class="apps-usage-value tabular-nums">${formatBytesString(application.totalBytes)}</span>
       <span
         class="apps-usage-track"
-        title=${`${share.toFixed(1)}% of application data today`}
+        title=${`${share.toFixed(1)}% of application data ${application.preview ? 'this session' : 'today'}`}
       >
         <span
           class="apps-usage-fill"
@@ -561,6 +582,7 @@ function ApplicationsList({ onOpen }) {
   const down = formatBytes(downTotal);
   const up = formatBytes(upTotal);
   const activeCount = rows.filter((application) => application.state === 'active').length;
+  const policyCount = rows.filter(isPolicyCovered).length;
   const native = source === 'native';
 
   const changeSort = (key) => {
@@ -581,7 +603,7 @@ function ApplicationsList({ onOpen }) {
     <div class="apps-view">
       <div class="apps-preview-note" role="note">
         <span class=${`apps-preview-badge${native ? ' is-live' : ''}`}>
-          ${source === 'loading' ? 'Loading' : native ? 'Live' : 'Unavailable'}
+          ${source === 'loading' ? 'Loading' : native ? 'Live' : 'Preview'}
         </span>
         <p>
           ${native
@@ -591,18 +613,25 @@ function ApplicationsList({ onOpen }) {
               `
             : source === 'loading'
               ? html`
-                  <strong>Connecting.</strong> Reading the native application feed…
+                  <strong>Connecting.</strong> Showing preview data while the native
+                  application feed loads.
                 `
-              : html`
-                  <strong>Native data unavailable.</strong> ${error
-                    || 'Open this page in the desktop app to read live application traffic.'}
-                `}
+              : error
+                ? html`
+                    <strong>Sample data.</strong> ${error} Showing illustrative figures
+                    instead, not measured traffic.
+                  `
+                : html`
+                    <strong>Sample data.</strong> This page is read-only while the native
+                    application feed and rule controls are being connected. Figures below
+                    are illustrative, not measured traffic.
+                  `}
         </p>
       </div>
 
       <section class="apps-summary" aria-label="Application traffic summary">
         <${StatCard}
-          label="Data today"
+          label=${native ? 'Data today' : 'Session data'}
           value=${total.value}
           unit=${total.unit}
           detail="All tracked applications"
@@ -624,7 +653,7 @@ function ApplicationsList({ onOpen }) {
         <${StatCard}
           label="Applications tracked"
           value=${rows.length}
-          detail=${native ? 'From the native feed' : 'Not available'}
+          detail=${native ? 'From the native feed' : `${policyCount} policy-covered`}
         />
       </section>
 
@@ -635,7 +664,7 @@ function ApplicationsList({ onOpen }) {
             <p class="apps-table-caption">
               ${native
                 ? 'Live processes, plus applications with activity today.'
-                : 'No native application feed is connected.'}
+                : 'Observed this session, plus applications covered by a rule.'}
             </p>
           </div>
           <span class="apps-count">${visible.length} of ${rows.length}</span>
@@ -671,7 +700,7 @@ function ApplicationsList({ onOpen }) {
           </div>
         </div>
 
-        ${source === 'loading'
+        ${source === 'loading' && rows.length === 0
           ? html`<p class="apps-loading" role="status">Loading applications…</p>`
           : visible.length > 0
           ? html`
@@ -797,7 +826,7 @@ function OverviewTab({ application }) {
         <section class="card apps-panel">
           <div class="apps-panel-head">
             <h2>Data consumed</h2>
-            <span class="apps-panel-caption">Today</span>
+            <span class="apps-panel-caption">${application.preview ? 'This session' : 'Today'}</span>
           </div>
           <div
             class="apps-split-bar"
@@ -812,7 +841,7 @@ function OverviewTab({ application }) {
             <span><i class="apps-legend-dot is-up"></i>Uploaded <strong>${formatBytesString(application.uploadedBytes)}</strong></span>
           </div>
           <dl class="apps-fields">
-            <${Field} label="Total today" value=${formatBytesString(application.totalBytes)} />
+            <${Field} label=${application.preview ? 'Session total' : 'Total today'} value=${formatBytesString(application.totalBytes)} />
             <${Field} label="Share of application data" value=${`${shareOfAll.toFixed(1)}%`} />
           </dl>
         </section>
@@ -854,7 +883,7 @@ function OverviewTab({ application }) {
                   </table>
                 </div>
               `
-            : html`<p class="apps-empty-text">No destinations were observed for this application today.</p>`}
+            : html`<p class="apps-empty-text">No destinations were observed for this application ${application.preview ? 'this session' : 'today'}.</p>`}
         </section>
       </div>
 
@@ -1022,8 +1051,8 @@ function ApplicationDetailPage({ application: row, onBack }) {
       ? 'Loading native details…'
       : detailStatus === 'failed'
         ? `Native details could not be loaded. ${detailError}`
-        : detailStatus === 'unavailable'
-          ? 'Native details are unavailable in this environment. Rule editing and native enforcement are not connected yet, so this subpage is read-only.'
+        : detailStatus === 'unavailable' || application.preview
+          ? 'Sample data. Rule editing and native enforcement are not connected yet, so this subpage is read-only.'
           : 'Read-only. Rule editing and native enforcement are not connected yet.';
 
   const total = formatBytes(application.totalBytes);
@@ -1091,7 +1120,7 @@ function ApplicationDetailPage({ application: row, onBack }) {
 
       <section class="apps-kpis" aria-label="Application usage">
         <${StatCard}
-          label="Data today"
+          label=${application.preview ? 'Session data' : 'Data today'}
           value=${total.value}
           unit=${total.unit}
           detail=${`${formatBytesString(application.downloadedBytes)} down · ${formatBytesString(application.uploadedBytes)} up`}

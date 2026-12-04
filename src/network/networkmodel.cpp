@@ -642,7 +642,8 @@ ActivityClassification NetworkTreeModel::activityForRow(int pRow) const
 }
 
 // NG-052: a copy of the row, taken while the caller still owns a valid index.
-ProcessRowSnapshot NetworkTreeModel::snapshotForRow(int pRow) const
+ProcessRowSnapshot NetworkTreeModel::snapshotForRow(int pRow,
+                                                   bool includeConnections) const
 {
     ProcessRowSnapshot snapshot;
     if (pRow < 0 || pRow >= m_procs.size()) return snapshot;
@@ -671,7 +672,8 @@ ProcessRowSnapshot NetworkTreeModel::snapshotForRow(int pRow) const
     snapshot.rxBytesPerSecond = p.totalRxSpeed;
     snapshot.txBytesPerSecond = p.totalTxSpeed;
     snapshot.packets = p.totalPackets;
-    snapshot.connections = p.conns;
+    if (includeConnections)
+        snapshot.connections = p.conns;
     return snapshot;
 }
 

@@ -128,13 +128,15 @@ export function getApplicationDetail({ executable, pid } = {}) {
 
 export function getApplicationsStatus(from, to) {
   // The native side reads a missing range as today; sending explicit
-  // "undefined" keys instead would fail its string validation.
+  // "undefined" keys instead would fail its string validation. The status
+  // payload reads the process model and the activity store, so it gets a wider
+  // window than a command; the page shows labelled preview rows while it waits.
   const params = {};
   if (from && to) {
     params.from = from;
     params.to = to;
   }
-  return request('applications.status', params);
+  return request('applications.status', params, { timeoutMs: 30000 });
 }
 
 /**

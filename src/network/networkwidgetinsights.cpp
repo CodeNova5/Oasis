@@ -139,8 +139,11 @@ QList<Applications::Snapshot> NetworkWidget::applicationSnapshots() const
         row.totalBytes = consumer.totalBytes();
 
         const int modelRow = consumer.pid != 0 ? m_model->rowForPid(consumer.pid) : -1;
-        const ProcessRowSnapshot snap =
-            modelRow >= 0 ? m_model->snapshotForRow(modelRow) : ProcessRowSnapshot();
+        // The Applications row never renders sockets, so this path skips the
+        // per-process connection copy; applicationDetails() asks for them.
+        const ProcessRowSnapshot snap = modelRow >= 0
+            ? m_model->snapshotForRow(modelRow, false)
+            : ProcessRowSnapshot();
 
         AttributionConfidenceModel::Confidence confidence =
             AttributionConfidenceModel::Confidence::Unknown;

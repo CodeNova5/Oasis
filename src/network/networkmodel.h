@@ -158,7 +158,9 @@ public:
     ActivityQuery activityQueryForRow(int pRow) const;
     ActivityClassification activityForRow(int pRow) const;
     // NG-052: identity, usage, destinations, and lineage of one process row.
-    ProcessRowSnapshot snapshotForRow(int pRow) const;
+    // Callers that only need identity and rates can skip the socket copy, which
+    // is the expensive part of the snapshot on a process with many connections.
+    ProcessRowSnapshot snapshotForRow(int pRow, bool includeConnections = true) const;
     // Source-model row of a live PID, or -1 when the process is not shown.
     int rowForPid(quint32 pid) const;
     // Number of process rows currently held, for screens that read every

@@ -8,6 +8,8 @@
 #include <QBuffer>
 #include <QByteArray>
 #include <QDate>
+#include <QDebug>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QIcon>
 #include <QJsonArray>
@@ -339,6 +341,9 @@ QJsonObject overviewStatus(ServiceHost *services)
 QJsonObject applicationsStatus(const QJsonValue &id, const QJsonObject &params,
                                ServiceHost *services)
 {
+    QElapsedTimer timer;
+    timer.start();
+
     const bool hasFrom = params.contains(QStringLiteral("from"));
     const bool hasTo = params.contains(QStringLiteral("to"));
     if (hasFrom != hasTo
@@ -495,6 +500,12 @@ QJsonObject applicationsStatus(const QJsonValue &id, const QJsonObject &params,
     result.insert(QStringLiteral("summary"), summaryObject);
     result.insert(QStringLiteral("history"), history);
     result.insert(QStringLiteral("applications"), applications);
+    if (timer.elapsed() > 1000) {
+        // A status read that crosses a second is on its way to the page's old
+        // timeout, so leave a breadcrumb naming the size of the work.
+        qWarning() << "applications.status took" << timer.elapsed() << "ms for"
+                   << applications.size() << "applications";
+    }
     return result;
 }
 
@@ -775,9 +786,11 @@ QJsonObject applicationDetailJson(const Applications::Details &details)
         row.insert(QStringLiteral("direction"), policy.direction);
         row.insert(QStringLiteral("state"), policy.state);
         row.insert(QStringLiteral("inForce"), policy.inForce);
+        // Local time, like the native policy list: converting to UTC could
+        // shift a midnight expiry onto the previous day for the reader.
         if (policy.expiration.isValid())
             row.insert(QStringLiteral("expiration"),
-                       policy.expiration.toUTC().toString(Qt::ISODate));
+                       policy.expiration.toString(Qt::ISODate));
         policies.append(row);
     }
     result.insert(QStringLiteral("policies"), policies);
