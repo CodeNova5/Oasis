@@ -21,6 +21,7 @@
 #include <QSet>
 #include <QStringList>
 #include <QTime>
+#include <QTimer>
 #include <QTimeZone>
 
 #include <algorithm>
@@ -506,7 +507,10 @@ QJsonObject applicationsStatus(const QJsonValue &id, const QJsonObject &params,
         qWarning() << "applications.status took" << timer.elapsed() << "ms for"
                    << applications.size() << "applications";
     }
-    return result;
+    // Every reply needs its request id and `ok` flag; the page correlates on
+    // the id and ignores an object that has neither. The error paths above
+    // already return a complete envelope.
+    return okReply(id, result);
 }
 
 // DS-015: the flow/decision list reads the committed records instead of keeping
@@ -1044,7 +1048,31 @@ void WebUiBridge::handleMessageJson(const QString &json)
         return;
     }
 
-    postToPage(dispatch(document.object(), m_services));
+    const QJsonObject request = document.object();
+    // The status read walks the process model and the activity store. Answer it
+    // on the next event-loop turn, so this WebView2 callback returns at once and
+    // a slow read cannot hold up the page's other requests. The page correlates
+    // replies by id, so a later answer is still accepted in order.
+    if (request.value(QStringLiteral("method")).toString()
+        == QLatin1String("applications.status")) {
+        const QJsonValue id = request.value(QStringLiteral("id"));
+        const QJsonValue paramsValue = request.value(QStringLiteral("params"));
+        if (!paramsValue.isUndefined() && !paramsValue.isNull()
+            && !paramsValue.isObject()) {
+            postToPage(errorReply(id, QStringLiteral("invalid_request"),
+                                  QStringLiteral("\"params\" must be an object when present.")));
+            return;
+        }
+        const QJsonObject params = paramsValue.toObject();
+        QPointer<WebUiBridge> self(this);
+        QTimer::singleShot(0, this, [self, id, params]() {
+            if (self)
+                self->postToPage(applicationsStatus(id, params, self->m_services));
+        });
+        return;
+    }
+
+    postToPage(dispatch(request, m_services));
 }
 
 QString WebUiBridge::noticeEventName()
