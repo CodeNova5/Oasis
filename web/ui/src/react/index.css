@@ -1,16 +1,9 @@
 @import "tailwindcss";
 
-:root {
-  color-scheme: dark;
-  font-family: "JetBrains Mono", "Segoe UI", sans-serif;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-body {
-  min-width: 320px;
-  min-height: 100vh;
-  margin: 0;
-}
+/* The established Fluent surface styles are reused as-is while screens are
+   ported, so the React entry renders the shipped design rather than a second
+   one. Tailwind stays available for the shadcn/ui components added later. */
+@import "../styles.css";
+@import "../data-saver.css";
+@import "../applications.css";
+@import "../traffic-history.css";

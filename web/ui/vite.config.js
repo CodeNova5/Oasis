@@ -5,7 +5,9 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const uiRoot = dirname(fileURLToPath(import.meta.url));
-const root = resolve(uiRoot, "react");
+// The Vite root is the React source folder: dev serves src/react/index.html
+// directly, and the build takes the same page as its single input.
+const root = resolve(uiRoot, "src/react");
 
 export default defineConfig({
   root,
