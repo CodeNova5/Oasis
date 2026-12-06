@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Sidebar } from "./components/Sidebar.jsx";
+import { ApplicationDetail } from "./components/ApplicationDetail.jsx";
+import { DataSaverPage } from "./components/DataSaverPage.jsx";
+import { NoticeStack } from "./components/NoticeCard.jsx";
 import { ProcessTable } from "./components/ProcessTable.jsx";
 import { StagePlaceholder } from "./components/StagePlaceholder.jsx";
 import { SummaryCard } from "./components/SummaryCard.jsx";
@@ -12,8 +15,8 @@ import {
   createEmptyTelemetry,
   createInitialTelemetry,
 } from "../state/overviewStore.js";
-import { isAvailable, request } from "../bridge/client.js";
-import { formatBytes } from "../utils/formatters.js";
+import { isAvailable, onEvent, performNoticeAction, request } from "../bridge/client.js";
+import { allowOnceMinutes, formatBytes } from "../utils/formatters.js";
 
 /**
  * Same telemetry contract as the Preact shell: poll `overview.status` once a
@@ -149,16 +152,90 @@ function OverviewPage({ telemetry, icons }) {
 }
 
 export default function App() {
+  const nativeAvailable = isAvailable();
   const { bridgeOk, telemetry, paused, togglePaused, icons } = useOverviewTelemetry();
   const [page, setPage] = useState("overview");
+  // Notices pushed by the native coordinator. Only the three most recent are
+  // kept: the coordinator already folds repeats, so this is a small stack of
+  // distinct decisions rather than a feed.
+  const [notices, setNotices] = useState([]);
+  const [noticeStatus, setNoticeStatus] = useState("");
+  const [noticeError, setNoticeError] = useState("");
+  // The application evidence the Inspect action opens. Null means the shell
+  // shows the selected section; the window itself keeps hosting the same page.
+  const [applicationView, setApplicationView] = useState(null);
   const route = APP_ROUTES[page] || APP_ROUTES.overview;
 
   useEffect(() => {
-    document.title = `${route.title} | Oasis`;
-  }, [route.title]);
+    document.title = applicationView ? "Application | Oasis" : `${route.title} | Oasis`;
+  }, [applicationView, route.title]);
+
+  const dismissNotice = (key) => {
+    setNotices((previous) => previous.filter((notice) => notice.key !== key));
+  };
+
+  const resolveNotice = (key, action, result) => {
+    // Read the window off the notice before retiring it, so this fallback copy
+    // cannot drift from the native label if the constant changes.
+    const notice = notices.find((entry) => entry.key === key);
+    dismissNotice(key);
+    const fallback =
+      action === "allow_once"
+        ? `Allowed for ${allowOnceMinutes(notice?.allowOnceTtlMinutes)} minutes. This flow is paused; other transfers are still checked.`
+        : "Always allowed. A pinned rule now covers this application.";
+    setNoticeStatus(result?.message || fallback);
+  };
+
+  // Inspect is a read: the native side returns the retained decision and the
+  // application metadata the evidence view renders. It applies nothing.
+  const openNoticeApplication = useCallback(async (key) => {
+    if (!key) return;
+    setNoticeError("");
+    try {
+      const result = await performNoticeAction(key, "inspect");
+      setApplicationView({
+        key,
+        notice: result?.notice ?? null,
+        application: result?.application ?? null,
+      });
+    } catch (error) {
+      setNoticeError(error.message || "The application detail could not be loaded.");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!nativeAvailable) return undefined;
+
+    return onEvent((event, payload) => {
+      if (!payload || !payload.key) return;
+
+      // The tray applied an action for this notice; retire the card here too,
+      // because the notice is resolved on both surfaces.
+      if (event === "datasaver.notice.resolved") {
+        setNotices((previous) => previous.filter((notice) => notice.key !== payload.key));
+        return;
+      }
+
+      // The tray's Inspect action asks the page to open the same evidence view.
+      if (event === "datasaver.notice.inspect") {
+        openNoticeApplication(payload.key);
+        return;
+      }
+
+      if (event !== "datasaver.notice") return;
+      setNoticeStatus("");
+      setNotices((previous) => {
+        // The same key replaces its older card and moves to the top.
+        const next = previous.filter((notice) => notice.key !== payload.key);
+        next.unshift(payload);
+        return next.slice(0, 3);
+      });
+    });
+  }, [nativeAvailable, openNoticeApplication]);
 
   const navigateTo = (nextPage) => {
     if (!APP_ROUTES[nextPage]) return;
+    setApplicationView(null);
     setPage(nextPage);
   };
 
@@ -176,17 +253,21 @@ export default function App() {
           <div className="page-heading">
             <nav className="breadcrumbs" aria-label="Breadcrumb">
               <ol>
-                {route.breadcrumbs.map((label, index, crumbs) => (
-                  <li key={`${label}-${index}`}>
-                    {index > 0 ? <span aria-hidden="true">&gt;</span> : null}
-                    <span aria-current={index === crumbs.length - 1 ? "page" : undefined}>
-                      {label}
-                    </span>
-                  </li>
-                ))}
+                {[...route.breadcrumbs, ...(applicationView ? ["Application"] : [])].map(
+                  (label, index, crumbs) => (
+                    <li key={`${label}-${index}`}>
+                      {index > 0 ? <span aria-hidden="true">&gt;</span> : null}
+                      <span aria-current={index === crumbs.length - 1 ? "page" : undefined}>
+                        {label}
+                      </span>
+                    </li>
+                  ),
+                )}
               </ol>
             </nav>
-            <h1 className="workspace-title">{route.title}</h1>
+            <h1 className="workspace-title">
+              {applicationView ? "Application details" : route.title}
+            </h1>
           </div>
           <span
             className={`status-pill${paused ? " is-paused" : ""}${!bridgeOk ? " is-preview" : ""}`}
@@ -203,10 +284,39 @@ export default function App() {
         </header>
 
         <div className="workspace-content">
-          {route.section === "overview" ? (
-            <OverviewPage telemetry={telemetry} icons={icons} />
+          {applicationView ? (
+            <ApplicationDetail
+              view={applicationView}
+              backLabel={`Back to ${route.title}`}
+              onBack={() => setApplicationView(null)}
+            />
           ) : (
-            <StagePlaceholder title={route.title} />
+            <>
+              <NoticeStack
+                notices={notices}
+                onDismiss={dismissNotice}
+                onResolved={resolveNotice}
+                onInspect={openNoticeApplication}
+              />
+              {noticeStatus ? (
+                <p className="notice-status" role="status">
+                  {noticeStatus}
+                </p>
+              ) : null}
+              {noticeError ? (
+                <p className="notice-error" role="alert">
+                  {noticeError}
+                </p>
+              ) : null}
+
+              {route.section === "overview" ? (
+                <OverviewPage telemetry={telemetry} icons={icons} />
+              ) : route.section === "datasaver" ? (
+                <DataSaverPage view={route.view} onNavigate={navigateTo} />
+              ) : (
+                <StagePlaceholder title={route.title} />
+              )}
+            </>
           )}
         </div>
       </main>
