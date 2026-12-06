@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Sidebar } from "./components/Sidebar.jsx";
 import { ApplicationDetail } from "./components/ApplicationDetail.jsx";
+import { ApplicationsPage } from "./components/ApplicationsPage.jsx";
 import { DataSaverPage } from "./components/DataSaverPage.jsx";
 import { NoticeStack } from "./components/NoticeCard.jsx";
 import { ProcessTable } from "./components/ProcessTable.jsx";
@@ -163,12 +164,18 @@ export default function App() {
   const [noticeError, setNoticeError] = useState("");
   // The application evidence the Inspect action opens. Null means the shell
   // shows the selected section; the window itself keeps hosting the same page.
+  const [selectedApplication, setSelectedApplication] = useState(null);
   const [applicationView, setApplicationView] = useState(null);
   const route = APP_ROUTES[page] || APP_ROUTES.overview;
 
   useEffect(() => {
-    document.title = applicationView ? "Application | Oasis" : `${route.title} | Oasis`;
-  }, [applicationView, route.title]);
+    const title = applicationView
+      ? "Application"
+      : route.section === "application-detail"
+        ? selectedApplication?.name || route.title
+        : route.title;
+    document.title = `${title} | Oasis`;
+  }, [applicationView, route.section, route.title, selectedApplication]);
 
   const dismissNotice = (key) => {
     setNotices((previous) => previous.filter((notice) => notice.key !== key));
@@ -236,7 +243,16 @@ export default function App() {
   const navigateTo = (nextPage) => {
     if (!APP_ROUTES[nextPage]) return;
     setApplicationView(null);
+    setSelectedApplication(null);
     setPage(nextPage);
+  };
+
+  // The Applications list opens one row in the same window; the shell keeps
+  // hosting the page and simply renders the detail subpage in its place.
+  const openApplication = (application) => {
+    setApplicationView(null);
+    setSelectedApplication(application);
+    setPage("application-detail");
   };
 
   return (
@@ -244,7 +260,7 @@ export default function App() {
       <Sidebar
         paused={paused}
         onTogglePause={togglePaused}
-        activePage={page}
+        activePage={page === "application-detail" ? "applications" : page}
         onNavigate={navigateTo}
       />
 
@@ -253,7 +269,14 @@ export default function App() {
           <div className="page-heading">
             <nav className="breadcrumbs" aria-label="Breadcrumb">
               <ol>
-                {[...route.breadcrumbs, ...(applicationView ? ["Application"] : [])].map(
+                {[
+                  ...route.breadcrumbs,
+                  ...(applicationView
+                    ? ["Application"]
+                    : route.section === "application-detail"
+                      ? [selectedApplication?.name || "Application"]
+                      : []),
+                ].map(
                   (label, index, crumbs) => (
                     <li key={`${label}-${index}`}>
                       {index > 0 ? <span aria-hidden="true">&gt;</span> : null}
@@ -266,7 +289,9 @@ export default function App() {
               </ol>
             </nav>
             <h1 className="workspace-title">
-              {applicationView ? "Application details" : route.title}
+              {applicationView || route.section === "application-detail"
+                ? "Application details"
+                : route.title}
             </h1>
           </div>
           <span
@@ -313,6 +338,14 @@ export default function App() {
                 <OverviewPage telemetry={telemetry} icons={icons} />
               ) : route.section === "datasaver" ? (
                 <DataSaverPage view={route.view} onNavigate={navigateTo} />
+              ) : route.section === "applications" ? (
+                <ApplicationsPage onOpenApplication={openApplication} />
+              ) : route.section === "application-detail" ? (
+                <ApplicationsPage
+                  view="detail"
+                  application={selectedApplication}
+                  onBack={() => navigateTo("applications")}
+                />
               ) : (
                 <StagePlaceholder title={route.title} />
               )}
