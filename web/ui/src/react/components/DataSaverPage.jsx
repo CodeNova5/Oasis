@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Activity, Gauge, ScrollText, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Button } from "./ui/button.jsx";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "./ui/dialog.jsx";
+import { Switch } from "./ui/switch.jsx";
 import {
   getDataSaverAiStatus,
   getDataSaverStatus,
@@ -457,21 +466,21 @@ function Icon({ name, size = 16 }) {
   return <Glyph size={size} strokeWidth={1.8} aria-hidden="true" />;
 }
 
-function ModeSwitch({ mode, busy, disabled, onChange }) {
+function ModeSwitch({ enforcing, busy, disabled, onChange }) {
   return (
-    <div className="saver-mode-switch" role="group" aria-label="Data Saver mode">
-      {["off", "enforce"].map((token) => (
-        <button
-          type="button"
-          key={token}
-          className={`saver-mode-option${mode === token ? " is-selected" : ""}`}
-          aria-pressed={mode === token}
-          disabled={disabled || busy}
-          onClick={() => onChange(token)}
-        >
-          {token === "off" ? "Off" : "Enforce"}
-        </button>
-      ))}
+    <div className="flex items-center gap-2.5">
+      <Switch
+        id="saver-enforce"
+        checked={enforcing}
+        disabled={disabled || busy}
+        onCheckedChange={(checked) => onChange(checked ? "enforce" : "off")}
+      />
+      <label
+        htmlFor="saver-enforce"
+        className={`text-sm font-medium${disabled || busy ? " opacity-60" : ""}`}
+      >
+        Enforce
+      </label>
     </div>
   );
 }
@@ -515,7 +524,7 @@ function ModeHero({ status, preview, busy, onChange }) {
         </div>
         <div className="saver-mode-state">
           <ModeSwitch
-            mode={enforcing ? "enforce" : "off"}
+            enforcing={enforcing}
             busy={busy}
             disabled={preview}
             onChange={onChange}
@@ -569,9 +578,16 @@ function ControlsPanel({ status, ai, onOpenAi }) {
         </div>
         <div className="saver-panel-actions">
           {canConfigureAi ? (
-            <button type="button" className="saver-ai-open" onClick={onOpenAi}>
-              AI settings <span className={ai.optIn ? "is-on" : ""}>{ai.optIn ? "On" : "Off"}</span>
-            </button>
+            <Button type="button" variant="outline" size="sm" onClick={onOpenAi}>
+              AI settings
+              <span
+                className={`text-xs font-medium ${
+                  ai.optIn ? "text-[var(--status-active)]" : "text-muted-foreground"
+                }`}
+              >
+                {ai.optIn ? "On" : "Off"}
+              </span>
+            </Button>
           ) : null}
           <span className="saver-count">{controls.length} active</span>
         </div>
@@ -708,41 +724,44 @@ function DecisionActions({ decision, noticeState, onApply, allowOnceTtlMinutes }
           aria-label={`Confirm ${labels[confirming].toLowerCase()}`}
         >
           <p>{questions[confirming]}</p>
-          <div className="saver-action-row">
-            <button
-              type="button"
-              className="saver-action-button is-primary"
-              disabled={busy}
-              onClick={() => apply(confirming)}
-            >
-              {busy ? "Applying…" : `Confirm ${labels[confirming].toLowerCase()}`}
-            </button>
-            <button
-              type="button"
-              className="saver-action-button"
-              disabled={busy}
-              onClick={() => setConfirming("")}
-            >
-              Cancel
-            </button>
-          </div>
+                        <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => apply(confirming)}
+                >
+                  {busy ? "Applying…" : `Confirm ${labels[confirming].toLowerCase()}`}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => setConfirming("")}
+                >
+                  Cancel
+                </Button>
+              </div>
         </div>
       ) : (
-        <div className="saver-action-row">
-          <button
+        <div className="flex flex-wrap gap-2">
+          <Button
             type="button"
-            className="saver-action-button"
+            variant="outline"
+            size="sm"
             onClick={() => setConfirming("allow_once")}
           >
             {labels.allow_once}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="saver-action-button"
+            variant="outline"
+            size="sm"
             onClick={() => setConfirming("always_allow")}
           >
             Always allow
-          </button>
+          </Button>
         </div>
       )}
       {error ? (
@@ -1076,9 +1095,9 @@ function RecentDecisionsPanel({ decisions, onViewAll }) {
             Latest committed outcomes and enforcement results.
           </p>
         </div>
-        <button type="button" className="saver-view-all" onClick={onViewAll}>
+        <Button type="button" variant="outline" size="sm" onClick={onViewAll}>
           View all decisions
-        </button>
+        </Button>
       </div>
 
       {recent.length > 0 ? (
@@ -1264,47 +1283,33 @@ function AiPanel({ ai, preview, busy, error, onChange }) {
 }
 
 function AiSettingsDialog({ open, ai, preview, busy, error, onChange, onClose }) {
-  const dialogRef = useRef(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
-
+  // Radix owns the modal behavior: focus trap, Escape, backdrop and the
+  // scroll lock all come from the dialog primitive now.
   if (!ai || (!ai.available && !ai.optIn)) return null;
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="saver-ai-dialog"
-      aria-labelledby="saver-ai-dialog-label"
-      onCancel={onClose}
-      onClose={onClose}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          onClose();
-        }
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
       }}
     >
-      <header className="saver-dialog-head">
-        <span id="saver-ai-dialog-label" className="saver-eyebrow">
-          AI settings
-        </span>
-        <button type="button" className="saver-dialog-close" onClick={onClose}>
-          Close
-        </button>
-      </header>
-      <AiPanel
-        ai={ai}
-        preview={preview}
-        busy={busy}
-        error={error}
-        onChange={onChange}
-      />
-    </dialog>
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>AI settings</DialogTitle>
+          <DialogDescription className="sr-only">
+            Optional AI classification settings
+          </DialogDescription>
+        </DialogHeader>
+        <AiPanel
+          ai={ai}
+          preview={preview}
+          busy={busy}
+          error={error}
+          onChange={onChange}
+        />
+      </DialogContent>
+    </Dialog>
   );
 }
 

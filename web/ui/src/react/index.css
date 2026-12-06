@@ -1,9 +1,60 @@
 @import "tailwindcss";
+/* Provides the animate-in / fade-in-0 / zoom-in-95 utilities the generated
+   dialog and overlay use for their open and close transitions. */
+@import "tw-animate-css";
 
 /* The established Fluent surface styles are reused as-is while screens are
    ported, so the React entry renders the shipped design rather than a second
-   one. Tailwind stays available for the shadcn/ui components added later. */
+   one. */
 @import "../styles.css";
 @import "../data-saver.css";
 @import "../applications.css";
 @import "../traffic-history.css";
+
+/* shadcn/ui theme.
+   The generated components use semantic utilities (bg-primary, border-border,
+   text-muted-foreground, ...). Those are mapped onto the Fluent tokens above
+   instead of shipping a second palette, so a shadcn primitive and a
+   hand-written surface share one look. Tailwind v4's built-in dark variant
+   already follows prefers-color-scheme, which is how this app switches. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+:root {
+  --background: var(--bg-canvas);
+  --foreground: var(--text-primary);
+  --card: var(--bg-surface);
+  --card-foreground: var(--text-primary);
+  --popover: var(--bg-tooltip);
+  --popover-foreground: var(--text-primary);
+  --primary: var(--accent-primary);
+  --primary-foreground: var(--text-on-accent);
+  --secondary: var(--bg-surface-hover);
+  --secondary-foreground: var(--text-primary);
+  --muted: var(--bg-surface-subtle);
+  --muted-foreground: var(--text-secondary);
+  --accent: var(--bg-surface-hover);
+  --accent-foreground: var(--text-primary);
+  --destructive: var(--status-danger);
+  --border: var(--border-strong);
+  --input: var(--border-strong);
+  --ring: var(--accent-primary);
+}
