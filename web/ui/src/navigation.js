@@ -16,6 +16,11 @@ export const APP_ROUTES = {
     view: 'decisions',
     breadcrumbs: ['Protection', 'Data Saver', 'Decisions'],
   },
+  traffic: {
+    title: 'Traffic history',
+    section: 'traffic',
+    breadcrumbs: ['Network', 'Traffic history'],
+  },
   applications: {
     title: 'Applications',
     section: 'applications',
@@ -36,7 +41,7 @@ export const NAV_GROUPS = [
   {
     label: 'Network',
     items: [
-      { id: 'traffic', label: 'Traffic history', icon: 'history' },
+      { id: 'traffic', label: 'Traffic history', icon: 'history', route: 'traffic' },
       { id: 'applications', label: 'Applications', icon: 'applications', route: 'applications' },
       { id: 'connections', label: 'Connections', icon: 'connections' },
     ],

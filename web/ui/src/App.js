@@ -7,6 +7,7 @@ import { DataSaverPage } from './components/DataSaverPage.js';
 import { NoticeStack } from './components/NoticeCard.js';
 import { SummaryCard } from './components/SummaryCard.js';
 import { TrafficChart } from './components/TrafficChart.js';
+import { TrafficHistoryPage } from './components/TrafficHistoryPage.js';
 import { ProcessTable } from './components/ProcessTable.js';
 import { APP_ROUTES } from './navigation.js';
 import {
@@ -261,8 +262,10 @@ export function App() {
 
                 ${route.section === 'datasaver'
                   ? html`<${DataSaverPage} view=${route.view} onNavigate=${navigateTo} />`
-                  : route.section === 'applications'
-                    ? html`<${ApplicationsPage} onOpenApplication=${openApplication} />`
+                  : route.section === 'traffic'
+                    ? html`<${TrafficHistoryPage} />`
+                    : route.section === 'applications'
+                      ? html`<${ApplicationsPage} onOpenApplication=${openApplication} />`
                     : route.section === 'application-detail'
                       ? html`<${ApplicationsPage}
                           view="detail"
