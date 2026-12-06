@@ -107,12 +107,11 @@ fi
 cd "$SCRIPT_DIR"
 
 # ─── Web UI assets ─────────────────────────────────────────────────────────
-# The frontend is one Preact app (web/ui) bundled by esbuild into web/ui/dist,
-# which qmake's post-link rule copies to bin/web/ui/dist. Neither folder is
-# committed, so the bundle has to be rebuilt here whenever its sources change;
-# otherwise the app runs the old UI. build.mjs also writes bin/web/ui/dist
-# directly, so a run that does not relink (web-only change) still picks up the
-# new assets.
+# The frontend is one React app (web/ui) built by Vite into web/ui/dist, which
+# qmake's post-link rule copies to bin/web/ui/dist. Neither folder is committed,
+# so the bundle has to be rebuilt here whenever its sources change; otherwise
+# the app runs the old UI. The build also writes bin/web/ui/dist directly, so a
+# web-only change is picked up even when an incremental make does not relink.
 rebuild_web_page() {
     local page="$1"
     local web_dir="$SCRIPT_DIR/web/$page"
@@ -120,7 +119,7 @@ rebuild_web_page() {
 
     [[ -f "$web_dir/package.json" ]] || return 0
 
-    local sources=("$web_dir/package.json" "$web_dir/build.mjs" "$web_dir/index.html")
+    local sources=("$web_dir/package.json" "$web_dir/vite.config.js")
     local source stale=0 found
 
     if [[ ! -f "$bundle" ]]; then

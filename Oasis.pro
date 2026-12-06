@@ -280,7 +280,7 @@ RCC_DIR     = $$OUT_PWD/.rcc
 UI_DIR      = $$OUT_PWD/.ui
 
 # ─── Runtime bundling (WebView2 assets + WinDivert) ──────────────────────────
-# Copies each Preact bundle (one web/ project per page) and the WinDivert
+# Copies each frontend bundle (one web/ project per page) and the WinDivert
 # runtime next to the executable
 # after linking. The leading "-" on the WinDivert copies makes make ignore a
 # copy that has become stale (files removed after qmake ran) instead of failing

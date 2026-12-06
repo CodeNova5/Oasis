@@ -2,7 +2,9 @@
 
 ## Current Runtime Layout
 
-The active app opens the Preact/HTM frontend from `web/ui/dist/index.html` beside the executable (`bin/web/ui/dist/index.html` in the qmake output). Build the frontend from `web/ui` with `npm run build` before qmake packages the application; the build script also refreshes the checked-out tree's `bin/web/ui/dist` copy.
+The active app opens the React frontend from `web/ui/dist/index.html` beside the executable (`bin/web/ui/dist/index.html` in the qmake output). Build it from `web/ui` with `npm run build` (Vite) before qmake packages the application; the build writes the flat asset set (`index.html`, `app.js`, `app.css`) that `resources.qrc` and the post-link copy expect, and refreshes the checked-out tree's `bin/web/ui/dist` copy.
+
+The packaged shell loads `app.js` as a classic script, not an ES module: the host navigates with `QUrl::fromLocalFile`, and Chromium refuses to load a module from an opaque `file://` origin. The Vite config therefore builds one IIFE bundle for production and emits a shell with a plain `<script src="./app.js">` tag.
 
 `Oasis.pro` copies the contents of `web/ui/dist` to `$$DESTDIR/web/ui/dist` after linking. The packaged UI has one shell (`index.html`); Data Saver views are client-side routes inside that app. The Qt resource file embeds the primary page's assets as resources, while the WebView2 host loads the packaged files beside the executable.
 

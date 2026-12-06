@@ -111,5 +111,4 @@ pnpm-debug.log*
 # Built by `npm run build` in web/ui (or the equivalent release job); the
 # qmake post-link rule copies them into bin/web/ui/dist.
 web/ui/dist/
-web/ui/dist-react/
 bin/web/ui/dist/
