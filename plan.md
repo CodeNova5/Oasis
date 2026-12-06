@@ -12,7 +12,7 @@ Read-only findings for the Traffic History page. No repository files changed.
 - `Activity::SeriesStore` in `src/activity/activityseries.h/.cpp` retains/persists total and per-application RX/TX buckets: 5-minute live, 1-hour, 24-hour, and 35 daily buckets (7-day range presentation). `ActivityService` exposes series/totals/calendar queries and stores the series JSON.
 - `Activity::Event` in `src/activity/activityevent.h/.cpp` models notable metadata, not packets: timestamp/category/severity/badge/title/description, app name/path/PID, destination/attribution, volume/peak rate, extra evidence and simulated flag. It supports filtering, category counts, and redacted JSON/CSV export. `ActivityService` holds at most 800 in-memory events and composes detector events with selected audit records.
 - `web/ui/src/components/ApplicationsPage.js` plus native `applications.status` support current rates, historical byte totals and date windows (up to 35 days); application detail exposes current connections (host/address/port/protocol/rates/bytes), policies, and up to 20 recent audit events. This is adjacent reusable UI, not a general traffic-history screen.
-- `src/ui/webview2/webuibridge.cpp` currently dispatches overview and application queries but no Activity series/events query. `docs/WEBVIEW2_PREACT_LAYOUT_HANDOFF.md` states active Preact pages do not yet consume Activity data.
+- `src/ui/webview2/webuibridge.cpp` currently dispatches overview and application queries but no Activity series/events query. `docs/WEBVIEW2_REACT_LAYOUT_HANDOFF.md` notes the frontend does not yet consume Activity data.
 
 ### Likely page questions
 1. How much data was uploaded/downloaded in the selected window, and when did it peak?
@@ -58,7 +58,7 @@ Make Traffic History the place to answer “where did my data go, and when?” U
 1. Confirm this page contract: analytics-first, with event context, aimed at finding data-usage causes. This matches the user’s selected preferences.
 2. Define the query contract for selected interval, totals, time buckets, app/service breakdown, and filtered events; resolve whether the existing activity series can supply all required breakdowns or whether applications history is the canonical source.
 3. Add the native bridge query surface for historical series/events, reusing `ActivityService` and existing application-history semantics rather than deriving history from the Overview’s rolling samples.
-4. Implement the page using the existing navigation entry and established Preact component patterns; connect chart selection, app drill-down, and event context.
+4. Implement the page using the existing navigation entry and established React component patterns; connect chart selection, app drill-down, and event context.
 5. Validate interval boundaries, totals and direction labels, unknown attribution, empty/unavailable states, and preview/simulated labeling against native data and focused tests.
 
 **Relevant files**
