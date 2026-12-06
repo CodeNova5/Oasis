@@ -204,7 +204,7 @@ const PREVIEW_AI = {
   },
 };
 
-// The same icon roles as the Preact page, drawn with the lucide set that
+// The same icon roles as the original page, drawn with the lucide set that
 // shadcn/ui components use.
 const ICONS = {
   mode: Gauge,

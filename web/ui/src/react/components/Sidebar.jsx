@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { NAV_GROUPS } from "../../navigation.js";
 
-// Same icon roles as the Preact sidebar, drawn with the lucide set that
+// Same icon roles as the original sidebar, drawn with the lucide set that
 // shadcn/ui components use. Sizes match the 20px rail icons.
 const ICONS = {
   overview: Activity,

@@ -156,7 +156,7 @@ int main(int argc, char *argv[])
     services.start();
 
     // -- Show the web UI ------------------------------------------------------
-    // The window hosts the single Preact + HTM bundle edge to edge; all visible
+    // The window hosts the single React bundle edge to edge; all visible
     // application UI comes from web/ui.
     WebUiWindow w(QStringLiteral("web/ui/dist"), QStringLiteral("index.html"),
                   QStringLiteral("Oasis"), &services);

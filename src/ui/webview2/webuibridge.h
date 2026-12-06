@@ -1,7 +1,7 @@
 /**
  * @file    webuibridge.h
  * @author  Oasis
- * @brief   JSON message bridge between the Preact UI and the Qt services.
+ * @brief   JSON message bridge between the React UI and the Qt services.
  *
  * WebView2 gives the page `window.chrome.webview.postMessage()`, which is a
  * complete transport without the Qt WebChannel module (not part of this Qt

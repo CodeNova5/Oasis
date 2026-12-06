@@ -8,7 +8,7 @@ class ServiceHost;
  * The application window for the web UI.
  *
  * It hosts one WebUiPage edge to edge and draws no Qt chrome: no sidebar, no
- * header, no status bar. Everything the user sees is the Preact + HTM bundle.
+ * header, no status bar. Everything the user sees is the React bundle.
  */
 class WebUiWindow final : public QMainWindow
 {

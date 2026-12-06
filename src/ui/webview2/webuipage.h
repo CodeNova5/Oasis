@@ -15,7 +15,7 @@ class ServiceHost;
 class WebUiBridge;
 
 /**
- * Hosts one bundled Preact + HTM page inside the Qt shell through WebView2.
+ * Hosts one bundled React page inside the Qt shell through WebView2.
  *
  * The page is built by the frontend project under web/ui and copied next to
  * the executable, so the frontend stays fully isolated from the native

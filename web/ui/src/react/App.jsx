@@ -20,7 +20,7 @@ import { isAvailable, onEvent, performNoticeAction, request } from "../bridge/cl
 import { allowOnceMinutes, formatBytes } from "../utils/formatters.js";
 
 /**
- * Same telemetry contract as the Preact shell: poll `overview.status` once a
+ * Same telemetry contract as the original shell: poll `overview.status` once a
  * second while the native bridge answers, fall back to the local generator
  * when it does not, and stop while monitoring is paused.
  */
