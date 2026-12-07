@@ -8,6 +8,7 @@ import { ProcessTable } from "./components/ProcessTable.jsx";
 import { StagePlaceholder } from "./components/StagePlaceholder.jsx";
 import { SummaryCard } from "./components/SummaryCard.jsx";
 import { TrafficChart } from "./components/TrafficChart.jsx";
+import { TrafficHistoryPage } from "./components/TrafficHistoryPage.jsx";
 import { APP_ROUTES } from "../navigation.js";
 import {
   advanceTelemetry,
@@ -338,6 +339,8 @@ export default function App() {
                 <OverviewPage telemetry={telemetry} icons={icons} />
               ) : route.section === "datasaver" ? (
                 <DataSaverPage view={route.view} onNavigate={navigateTo} />
+              ) : route.section === "traffic" ? (
+                <TrafficHistoryPage />
               ) : route.section === "applications" ? (
                 <ApplicationsPage onOpenApplication={openApplication} />
               ) : route.section === "application-detail" ? (

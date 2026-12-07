@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  TIER_LABELS,
+  TIER_LIMITATIONS,
   TRAFFIC_PERIODS,
   focusBreakdown,
   getTrafficHistory,
@@ -43,6 +45,21 @@ for (const definition of TRAFFIC_PERIODS) {
         event.volumeBytes <= app.totalBytes,
         `${event.id} reports ${event.volumeBytes} B but its row totals ${app.totalBytes} B`,
       );
+    }
+  });
+
+  test(`${definition.id} explanations carry a tier, limitation, and evidence context`, () => {
+    for (const event of period.events) {
+      assert.ok(TIER_LABELS[event.tier], `missing tier for ${event.id}`);
+      assert.equal(event.tierLabel, TIER_LABELS[event.tier]);
+      assert.equal(event.limitation, TIER_LIMITATIONS[event.tier]);
+      assert.ok(event.destination, `missing destination for ${event.id}`);
+      assert.ok(event.state, `missing recorded state for ${event.id}`);
+    }
+
+    for (const app of period.apps) {
+      assert.ok(TIER_LABELS[app.tier], `missing tier for ${app.id}`);
+      assert.equal(app.tierLabel, TIER_LABELS[app.tier]);
     }
   });
 

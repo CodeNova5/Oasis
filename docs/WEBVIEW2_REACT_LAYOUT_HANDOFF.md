@@ -13,9 +13,12 @@
   `data/`).
 - Screens served by the React entry today: Overview (KPI cards, traffic chart,
   process table), Data Saver (`datasaver` and `datasaver-decisions`, including
-  the AI settings dialog and notice actions), and Applications (list and
-  application detail). Traffic history still renders `StagePlaceholder`; the
-  remaining sidebar entries are disabled.
+  the AI settings dialog and notice actions), Applications (list and
+  application detail), and Traffic history (period totals, interactive
+  timeline, application breakdown with an unattributed row, notable activity,
+  and a docked evidence inspector). Traffic history runs on the labelled
+  preview model until the Activity queries reach the bridge; the remaining
+  sidebar entries are disabled.
 - `cd web/ui && npm run build` writes the flat asset set
   `dist/index.html`, `dist/app.js`, `dist/app.css` and mirrors it to
   `bin/web/ui/dist`. qmake also copies `web/ui/dist` to
@@ -139,9 +142,11 @@ and troubleshooting are documented in `docs/WEBVIEW2_RUNTIME_SETUP.md`.
 
 ## Remaining work
 
-1. Port Traffic history to React and replace its `StagePlaceholder` route.
-2. Add Activity series/events query methods to `webuibridge.cpp` so the page can
-   read real history instead of preview data.
+1. Add Activity series/events query methods to `webuibridge.cpp` so Traffic
+   history can read real history instead of the preview model.
+2. Add the deferred Traffic history P1 features: period-over-period comparison,
+   filter toolbar with search and sort, drag-selection and zoom on the timeline,
+   and background/foreground classification.
 3. Verify the shipped assets inside a freshly built `Oasis.exe` with the live
    WebView2 bridge, then run a full `bash run.sh` relink.
 4. Continue adopting shadcn/ui primitives as remaining screens are ported.

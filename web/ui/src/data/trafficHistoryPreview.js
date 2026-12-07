@@ -17,10 +17,66 @@
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
 
-export const CONFIDENCE_LABELS = {
-  high: 'High confidence',
-  estimated: 'Estimated',
-  unknown: 'Unattributed',
+/**
+ * Strict explanation tiers. A guess never becomes a confirmed explanation:
+ *   confirmed  - supported by reliable recorded evidence;
+ *   likely     - evidence supports the reading, attribution is not conclusive;
+ *   unresolved - bytes were recorded without a confident cause.
+ */
+export const ATTRIBUTION_TIER = {
+  exact: 'confirmed',
+  estimated: 'likely',
+  unknown: 'unresolved',
+};
+
+export const CONFIDENCE_TIER = {
+  high: 'confirmed',
+  estimated: 'likely',
+  unknown: 'unresolved',
+};
+
+export const TIER_LABELS = {
+  confirmed: 'Confirmed',
+  likely: 'Likely',
+  unresolved: 'Unresolved',
+};
+
+/**
+ * Shown in the evidence inspector so an explanation cannot outgrow its
+ * evidence. A native query would generate these from what it actually
+ * recorded; the preview carries them alongside the sample events.
+ */
+export const TIER_LIMITATIONS = {
+  confirmed:
+    'The transfer, application, and destination are supported by recorded evidence. Oasis cannot determine what the data contained or why the application requested it.',
+  likely:
+    'Oasis correlated process activity with this transfer. The exact process or connection is not confirmed, so another application could be responsible.',
+  unresolved:
+    'No owning process was recorded for this transfer. Oasis cannot identify the application, the destination owner, or the purpose of the transfer.',
+};
+
+/// Destination family of the sample apps. Unattributed events carry an
+/// explicit address instead.
+const APP_DESTINATIONS = {
+  steam: 'cdn.steamcontent.com',
+  chrome: 'googlevideo.com',
+  'windows-update': 'download.windowsupdate.com',
+  onedrive: 'graph.microsoft.com',
+  spotify: 'audio-fa.scdn.co',
+  teams: 'teams.microsoft.com',
+  dropbox: 'dl.dropboxusercontent.com',
+};
+
+/// Foreground/background is a property of the app, not of one event; the
+/// attribution tier still decides how far that reading can be trusted.
+const APP_STATES = {
+  steam: 'Background',
+  chrome: 'Foreground',
+  'windows-update': 'Background',
+  onedrive: 'Background',
+  spotify: 'Foreground',
+  teams: 'Foreground',
+  dropbox: 'Background',
 };
 
 const APP_CATALOG = [
@@ -202,6 +258,7 @@ const PERIOD_DEFINITIONS = [
         ratio: 0.94,
         appId: 'unknown',
         title: 'HTTPS transfer without process attribution',
+        destination: '203.0.113.87:443',
         evidence: 'Destination 203.0.113.87:443 had no owning process at capture time.',
         category: 'Unattributed',
         severity: 'warning',
@@ -284,6 +341,7 @@ const PERIOD_DEFINITIONS = [
         ratio: 0.96,
         appId: 'unknown',
         title: 'Unattributed HTTPS burst',
+        destination: '203.0.113.87:443 · 198.51.100.24:443 · 192.0.2.61:443',
         evidence: 'Three destinations carried 210 MB without a resolvable owning process.',
         category: 'Unattributed',
         severity: 'warning',
@@ -344,6 +402,7 @@ const PERIOD_DEFINITIONS = [
         ratio: 0.48,
         appId: 'unknown',
         title: 'Unrecognised background upload',
+        destination: 'Not recorded',
         evidence: 'An unidentified background service uploaded 1.2 GB outside the configured window.',
         category: 'Upload',
         severity: 'warning',
@@ -470,6 +529,7 @@ const PERIOD_DEFINITIONS = [
         ratio: 0.81,
         appId: 'unknown',
         title: 'Unattributed HTTPS transfer',
+        destination: 'Multiple unresolved destinations',
         evidence: '8.4 GB had no process match; the largest unexplained total this month.',
         category: 'Unattributed',
         severity: 'warning',
@@ -604,8 +664,11 @@ function buildApps(definition) {
   return APP_CATALOG
     .map((app, index) => {
       const { mix, ...identity } = app;
+      const tier = ATTRIBUTION_TIER[app.attribution] || 'unresolved';
       return {
         ...identity,
+        tier,
+        tierLabel: TIER_LABELS[tier],
         downBytes: downValues[index],
         upBytes: upValues[index],
         totalBytes: downValues[index] + upValues[index],
@@ -626,6 +689,7 @@ function buildEvents(definition, buckets) {
     const within = 0.28 + 0.45 * noise(index, definition.seed + 3);
     const at = Math.round(bucket.start + within * (bucket.end - bucket.start));
     const app = APP_BY_ID.get(specification.appId) || APP_BY_ID.get('unknown');
+    const tier = CONFIDENCE_TIER[specification.confidence] || 'unresolved';
 
     return {
       id: `${definition.id}-event-${index}`,
@@ -637,11 +701,16 @@ function buildEvents(definition, buckets) {
       severity: specification.severity,
       volumeBytes: specification.volumeBytes,
       confidence: specification.confidence,
-      confidenceLabel: CONFIDENCE_LABELS[specification.confidence] || 'Unattributed',
+      tier,
+      tierLabel: TIER_LABELS[tier],
+      limitation: TIER_LIMITATIONS[tier],
+      destination: specification.destination || APP_DESTINATIONS[app.id] || 'Not recorded',
+      state: APP_STATES[app.id] || 'Not recorded',
       control: specification.control,
       app: {
         id: app.id,
         name: app.name,
+        kind: app.kind,
         initials: app.initials,
         tint: app.tint,
       },
