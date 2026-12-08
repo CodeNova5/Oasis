@@ -34,7 +34,7 @@ bool isAutomaticOrigin(DecisionOrigin origin)
     // DS-013 AI decisions are automatic too: they may apply their own tier-4
     // control and are withdrawn with every other Data Saver-owned policy.
     return origin == DecisionOrigin::Profile || origin == DecisionOrigin::Cache
-           || origin == DecisionOrigin::Fallback || origin == DecisionOrigin::Ai;
+           || origin == DecisionOrigin::Fallback;
 }
 
 bool isActiveStatus(Status status)

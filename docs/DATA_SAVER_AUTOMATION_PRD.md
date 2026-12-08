@@ -56,7 +56,7 @@ The new policy engine may reuse `NetworkPolicy.action`, but it must not assume `
 - Inferring a process owner from a shared socket alone.
 - Terminating processes.
 - Changing VS Code, browser, package-manager, or operating-system settings automatically.
-- Blocking package installs solely because they crossed a byte milestone.
+- Blocking package installs solely because Activity raised a card for them.
 - Sending raw packets, file payloads, complete process histories, or packet bodies to cloud AI.
 - Using AI output to bypass policy validation or scope checks.
 
@@ -77,7 +77,7 @@ The global mode never overrides a user-pinned policy.
 
 ## 6. Canonical Flow Observation
 
-Every packet milestone produces or updates a `FlowObservation`. It is not an enforcement request.
+A newly accepted notable Activity event produces one app-level `FlowObservation`. It is not an enforcement request.
 
 ```json
 {
@@ -109,8 +109,11 @@ Every packet milestone produces or updates a `FlowObservation`. It is not an enf
     "bytes_rx": 10485760,
     "bytes_tx": 18432,
     "duration_ms": 4200,
-    "rate_rx_kbps": 19972,
-    "milestone_mb": 10
+    "rate_rx_kbps": 19972
+  },
+  "trigger": {
+    "activity_category": "background",
+    "activity_event_id": "evt_2f19c7a4"
   },
   "ux_signals": {
     "blocking_to_user": false,
@@ -127,7 +130,7 @@ Every packet milestone produces or updates a `FlowObservation`. It is not an enf
 - Stable observation ID and timestamp.
 - PID, parent PID, executable name, canonical path, version, role, and foreground state.
 - Protocol, local and remote endpoint, domain attribution fields, confidence, and multiplexed status.
-- Cumulative bytes, duration, rate, and milestone bucket.
+- Cumulative bytes, duration, rate, and the Activity trigger that scheduled evaluation.
 - UX signals and detector tags.
 
 ### Attribution rules
@@ -139,21 +142,16 @@ Every packet milestone produces or updates a `FlowObservation`. It is not an enf
 - A CDN-multiplexed connection or weak SNI result prevents an automatic hard `block`.
 - Shared connections require a process or dedicated executable to justify socket-level termination.
 
-## 7. Volume Milestones
+## 7. Activity Events Are the Evaluation Trigger
 
-The established per-process detector remains at $10$ MiB, but Data Saver uses cumulative domain and process evidence rather than DNS volume.
+Data Saver does not run a volume ladder. `Activity::DetectorSettings` is the single source of truth for what is notable (spike, high bandwidth, 16 MiB background volume, the 25 / 50 MiB consumption ladder, unresolved traffic), and a newly accepted Activity event schedules exactly one evaluation.
 
-Milestones:
+- The trigger is app-level: the event names the application, and the decision scope is `executable`.
+- Policy/Respawn cards are audit echoes and an Unresolved event has no application, so neither schedules an evaluation.
+- Activity already deduplicates an episode and applies its own cooldowns, so Data Saver does not add a second volume gate.
+- The live flow behind the event still supplies local classification evidence (domain and signature), but no per-flow or per-domain decision is produced.
 
-- $10$ MB
-- $25$ MB
-- $50$ MB
-- $100$ MB
-- Each later doubling of the previous enforced or evaluated amount
-
-The milestone gate is per `flow_id + process + domain + milestone bucket`. A milestone crossing must be deduplicated for at least one Data Saver evaluation window.
-
-Milestones are evaluation triggers. The policy engine may apply the resolved action immediately; notification-only decisions are exceptions selected by profile, confidence, or UX risk, not by a global observation-only mode.
+The policy engine may apply the resolved action immediately; notification-only decisions are exceptions selected by profile, confidence, or UX risk, not by a global observation-only mode.
 
 ## 8. Policy Precedence
 
@@ -180,7 +178,7 @@ The cache key is a hash of:
 - Foreground state.
 - Receive-byte bucket: `10_25MB`, `25_50MB`, `50_100MB`, or `100MB_plus`.
 - Duration bucket: `burst_<10s`, `sustained_10_60s`, or `long_>60s`.
-- Data Saver source: metered hotspot, manual toggle, or battery saver.
+- Data Saver source: manual toggle or battery saver.
 
 Cache entries must also contain the original observation ID, schema version, fingerprint, result, timestamp, expiration, and audit information.
 
@@ -223,14 +221,15 @@ AI, local rules, profile rules, and fallback all produce the same `PolicyDecisio
   "evidence_summary": {
     "exe": "Code.exe",
     "sni": "update.code.visualstudio.com",
-    "milestone_mb": 10,
+    "activity_category": "background",
+    "activity_event_id": "evt_2f19c7a4",
     "foreground_state": "foreground_active",
     "ux_profile": "deferrable_non_blocking"
   },
   "reason_short": "VS Code core update download detected.",
   "next_steps": [
     "Set Update: Mode to manual or none in VS Code settings",
-    "Run the update while connected to an unmetered network"
+    "Run the update manually when it suits you"
   ]
 }
 ```
@@ -240,14 +239,14 @@ Allowed enums:
 - Classification: `app_update`, `extension_update`, `package_install`, `ai_inference`, `media_stream`, `telemetry`, `policy_action`, `unknown`.
 - Action: `allow`, `notify`, `notify_then_continue`, `throttle`, `block`.
 - Scope: `flow`, `domain`, `executable`, `group`.
-- Throttle `until`: `foreground_change`, `milestone_next`, `session_end`, `manual_override`.
+- Throttle `until`: `foreground_change`, `next_notable_event`, `session_end`, `manual_override`.
 
 Unknown AI values reject the decision. Missing required fields reject it. A low-confidence decision is capped at `notify` or `notify_then_continue`.
 
 ## 12. Async Evaluation Pipeline
 
 1. Packet/flow hooks update counters and perform precedence lookup from memory.
-2. A milestone crossing is deduplicated by `flow_id + milestone + byte bucket`.
+2. A notable Activity event is deduplicated by the Activity episode before it reaches Data Saver.
 3. Tier 5 fallback is applied or shown immediately.
 4. A `ClassifyFlowJob` is queued for local signatures and optional AI.
 5. Local rules run synchronously without network access.
@@ -273,7 +272,7 @@ Before throttle, the engine checks:
 
 ### Foreground active app
 
-Do not throttle on first contact. Evaluation starts at $10$ MB or a later configured milestone.
+Do not throttle on first contact. Evaluation starts only when Activity reports a notable event for the application.
 
 Initial safe defaults:
 
@@ -293,14 +292,14 @@ An app with the foreground window but no current interaction may use background-
 Any transition to throttle or block creates one deduplicated notification containing:
 
 - What changed.
-- Executable, domain, milestone, and reason.
+- Executable, domain, Activity trigger, and reason.
 - Whether download, upload, or both are affected.
 - Allow Once.
 - Always Allow.
 - Inspect Application or Activity details.
 - For known app updates, the app-specific next step supplied by local rules or AI suggestions.
 
-Allow Once creates a Tier 2 session override for the flow or executable/domain pair. It is a 60-minute wall-clock pause (`kAllowOnceTtlSeconds`), not an allowance that lasts until the next milestone: it expires on its own, a second unrelated flow keeps being evaluated, and the next eligible milestone after expiry may notify again. The action and its confirmation are labelled **Allow for 60 minutes** and state that the pause covers only this flow.
+Allow Once creates a Tier 2 session override for the flow or executable/domain pair. It is a 60-minute wall-clock pause (`kAllowOnceTtlSeconds`), not an allowance that lasts until the next notable event: it expires on its own, a second unrelated flow keeps being evaluated, and the next notable event after expiry may notify again. The action and its confirmation are labelled **Allow for 60 minutes** and state that the pause covers only this flow.
 
 Always Allow creates a Tier 1 persistent pinned allow rule. It requires explicit user confirmation because it overrides lower-tier AI decisions.
 
@@ -312,7 +311,7 @@ Every policy commit writes an immutable audit record containing:
 
 - Timestamp.
 - Observation and flow IDs.
-- Trigger milestone.
+- Activity trigger (category and event id).
 - Applied action and scope.
 - Precedence tier and matched rule/cache key.
 - Evidence summary.
@@ -357,9 +356,8 @@ The goal is rapid data prevention, not global blind blocking:
 
 - Background qualifying traffic uses profile enforcement immediately.
 - Foreground local signatures apply immediately.
-- Foreground unknown traffic uses the safe fallback immediately and starts optional AI classification asynchronously.
-- Cloud AI classification cannot delay the fallback decision.
-- AI may recommend a future throttle or block, but it must pass local validation and precedence before enforcement.
+- Foreground unknown traffic uses the safe fallback immediately.
+- AI is explanation only: it may describe a notable Activity event in prose, but it never produces a decision, a tier, a cache entry, or an enforcement request.
 - A hard block is reserved for confirmed/dedicated traffic or a pinned/profile rule.
 
 ## 18. State Machine
@@ -367,21 +365,14 @@ The goal is rapid data prevention, not global blind blocking:
 ```mermaid
 stateDiagram-v2
     [*] --> Observing
-    Observing --> MilestoneReached: threshold crossed
-    MilestoneReached --> Resolving: dedupe accepted
+    Observing --> NotableEvent: Activity detector accepts an event
+    NotableEvent --> Resolving: app-level evaluation
     Resolving --> Tier1Pinned: pinned match
     Resolving --> Tier2Session: session override match
     Resolving --> Tier3Profile: profile match
     Resolving --> Tier4Cache: cache match
-    Resolving --> Classifying: no existing match
+    Resolving --> Fallback: no existing match
 
-    Classifying --> LocalRule: signature match
-    Classifying --> AiQueued: unknown and opted in
-    Classifying --> Fallback: unknown and AI off
-
-    LocalRule --> Commit
-    AiQueued --> Commit: valid JSON
-    AiQueued --> Fallback: timeout or failure
     Fallback --> Commit
 
     Tier1Pinned --> Commit
@@ -443,12 +434,12 @@ Tests must cover:
 - Cache key bucket boundaries and invalidation.
 - Flow, executable, domain, and group scope matching.
 - Multiplexed CDN and ECH fallback behavior.
-- Milestone dedupe and re-evaluation.
+- Activity episode dedupe and re-evaluation.
 - Local signature matches and unknown signatures.
-- Groq adapter success, timeout, malformed JSON, HTTP failure, and missing key.
-- Policy engine isolation from provider output.
+- Groq adapter explanation success, timeout, HTTP failure, and missing key.
+- Policy engine isolation from provider output (AI cannot produce a decision).
 - Audit immutability and payload-free exports.
-- Notification dedupe and Allow Once/Always Allow behavior, including the 60-minute window, flow isolation, expiry, and re-notification at the next eligible milestone.
+- Notification dedupe and Allow Once/Always Allow behavior, including the 60-minute window, flow isolation, expiry, and re-notification at the next notable event.
 - Automatic policy withdrawal on disable and restore.
 - Live WinDivert/firewall behavior where elevated Windows testing is available.
 
@@ -458,13 +449,13 @@ Tests must cover:
 
 Deterministic rules, safe fallback, audit, cache, and policy resolution without AI enforcement.
 
-### Phase 2: Foreground milestones and notifications
+### Phase 2: Activity events and notifications
 
-Flow volume tracking, app/domain attribution, notification actions, and session overrides.
+App-level notable events, notification actions, and session overrides.
 
-### Phase 3: Groq AI opt-in
+### Phase 3: Groq AI explanations
 
-Structured classifier adapter, exact payload preview, local validation, and cache commit.
+Prose explanations of a notable event; no decision path and no cache commit.
 
 ### Phase 4: Live validation
 

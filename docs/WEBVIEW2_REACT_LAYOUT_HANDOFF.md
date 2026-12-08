@@ -32,8 +32,7 @@
 - The JSON bridge in `src/ui/webview2/webuibridge.cpp` exposes `app.status`,
   `overview.status`, `overview.icon`, `applications.status`,
   `applications.detail`, `applications.rule`, `traffic.history`,
-  `datasaver.status`, `datasaver.mode.set`, `datasaver.ai.status`,
-  `datasaver.ai.set`, and `datasaver.notice.action`, and emits
+  `datasaver.status`, `datasaver.mode.set`, and `datasaver.notice.action`, and emits
   `datasaver.notice`, `datasaver.notice.resolved`, and
   `datasaver.notice.inspect` events. `traffic.history` accepts a period token
   (`hour`, `day`, `week`, `month`) and returns buckets, app/service totals, and

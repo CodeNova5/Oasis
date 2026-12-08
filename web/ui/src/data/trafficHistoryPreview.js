@@ -385,7 +385,7 @@ const PERIOD_DEFINITIONS = [
         ratio: 0.08,
         appId: 'windows-update',
         title: 'Windows Update downloaded a feature update',
-        evidence: '4.8 GB of servicing traffic over six hours on the metered connection.',
+        evidence: '4.8 GB of servicing traffic over six hours on the cellular connection.',
         category: 'Background',
         severity: 'warning',
         volumeBytes: Math.round(4.8 * GB),

@@ -10,7 +10,7 @@
  *
  * The notice is metadata only. It names the application by base name, includes
  * the attributed domain only when the evidence confidence allows naming it,
- * and carries the milestone, reason, direction/rate, and the real enforcement
+ * and carries the Activity trigger, reason, direction/rate, and the real enforcement
  * status. Copy is status-aware: a `requested` throttle is never described as
  * applied, and a failure says the control could not be applied.
  *
@@ -101,7 +101,7 @@ private:
 bool shouldNotify(const PolicyDecision &decision);
 
 /// Contract §6 mapping:
-/// `datasaver:<action>:<executableKey>:<domainKey or flowId>:<milestoneIndex>`.
+/// `datasaver:<action>:<executableKey>:<domainKey or flowId>:<activityEventId>`.
 QString notificationKey(const FlowObservation &observation,
                         const PolicyDecision &decision);
 
@@ -119,7 +119,7 @@ AppNotification forDecision(const DecisionNotice &notice);
 QJsonObject eventPayload(const AppNotification &notification, int suppressedCount);
 
 /// Evidence behind a notice, for the Inspect action: the application, the
-/// attributed domain only when it may be named, the milestone, the decision's
+/// attributed domain only when it may be named, the Activity trigger, the decision's
 /// action/direction/rate/reason, the real enforcement status, and the ids a
 /// reader can correlate with the audit log. Never a path or an endpoint.
 QJsonObject evidenceSummary(const DecisionNotice &notice);

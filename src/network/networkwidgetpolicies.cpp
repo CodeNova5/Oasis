@@ -68,16 +68,6 @@ static QList<AuditEvent> mergeAuditEvents(const QList<AuditEvent> &first,
 
 } // namespace
 
-// NG-042/NG-046: the evidence snapshot shared by the recommendation and
-// approval views. Callers add the classification they captured with the row.
-void NetworkWidget::reloadAiProviderSettings()
-{
-    m_aiAssistant.setSettings(AiProviderSettingsStore().load());
-    // DS-013: the classifier follows the freshly loaded opt-in, and disabling it
-    // drops work that was queued under the previous settings.
-    m_aiClassifier.setOptIn(m_aiAssistant.settings().enabled);
-}
-
 RecommendationContext NetworkWidget::recommendationContextFor(const ActivityQuery &query,
                                                              quint32 pid,
                                                              const QString &processName) const
@@ -885,14 +875,8 @@ void NetworkWidget::setDataSaverMode(DataSaverMode::Mode mode)
     QSettings settings;
     const bool persisted = DataSaverMode::save(settings, mode);
 
-    if (leavingEnforceMode) {
-        // DS-013: nothing should come back from a provider once Data Saver is
-        // off, and the evidence it was queued for is no longer being evaluated.
-        m_aiClassifier.cancelAll();
-        m_aiPendingObservations.clear();
-        m_aiAttemptedObservations.clear();
+    if (leavingEnforceMode)
         restoreAllDataSaverPolicies();
-    }
 
     ui->lblStatus->setText(mode == DataSaverMode::Mode::Off
                                ? QStringLiteral("Data Saver is off.")

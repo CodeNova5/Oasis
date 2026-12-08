@@ -57,11 +57,7 @@ enum class DecisionOrigin {
     Session,
     Profile,
     Cache,
-    Fallback,
-    /// Optional AI classification (DS-013). Tier 4, like the cache: it may
-    /// recommend a throttle but can never block, and it is committed only after
-    /// the same §4.4 guards the resolver applies to every automatic origin.
-    Ai
+    Fallback
 };
 
 QString decisionOriginToken(DecisionOrigin origin);
@@ -80,7 +76,9 @@ bool decisionScopeFromToken(const QString &text, DecisionScope *scope);
 
 enum class ThrottleUntil {
     ForegroundChange,
-    MilestoneNext,
+    /// A committed control stays until the next notable Activity event for the
+    /// same executable is evaluated.
+    NextNotableEvent,
     SessionEnd,
     ManualOverride
 };
@@ -116,8 +114,12 @@ struct DecisionEvidence
 {
     QString executable;
     QString domain;
-    quint64 milestoneBytes = 0;
-    int milestoneIndex = 0;
+    /// The Activity event that triggered this evaluation, and the evidence it
+    /// carried. Empty when the caller supplied no notable event.
+    QString activityCategory;
+    QString activityEventId;
+    quint64 activityVolumeBytes = 0;
+    quint64 activityPeakBytesPerSecond = 0;
     QString foregroundState;       // foreground_active / foreground_idle / background / unknown
     QString uxProfile;
     QString domainConfidence;      // confirmed / strong_inference / weak_inference / unknown
@@ -144,7 +146,7 @@ struct PolicyDecision
     DecisionTarget target;
     NetworkDirection direction = NetworkDirection::Download;
     quint64 rateBitsPerSecond = 0; // throttle only
-    ThrottleUntil until = ThrottleUntil::MilestoneNext;
+    ThrottleUntil until = ThrottleUntil::NextNotableEvent;
     double confidence = 0.0;
     SignatureClassification classification = SignatureClassification::Unknown;
     DecisionConflict conflict;
@@ -164,7 +166,7 @@ struct PolicyDecision
     bool isAutomatic() const
     {
         return origin == DecisionOrigin::Profile || origin == DecisionOrigin::Cache
-               || origin == DecisionOrigin::Fallback || origin == DecisionOrigin::Ai;
+               || origin == DecisionOrigin::Fallback;
     }
 };
 

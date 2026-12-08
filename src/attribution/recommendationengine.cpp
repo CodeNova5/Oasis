@@ -294,13 +294,6 @@ Recommendation RecommendationEngine::recommend(const RecommendationContext &cont
          action == RecommendationAction::Pause)) {
         action = RecommendationAction::ReviewSettings;
     }
-    // A metered connection makes an otherwise harmless foreground transfer worth
-    // a look, but still without changing anything.
-    if (context.meteredConnection &&
-        action == RecommendationAction::NoAction &&
-        context.activity.category == CatalogCategory::ForegroundDownload) {
-        action = RecommendationAction::ReviewSettings;
-    }
 
     // "Unwanted" hides the suggestion entirely; "Incorrect" keeps it visible
     // but downgrades an actionable suggestion to a review, because the user has
@@ -344,8 +337,6 @@ Recommendation RecommendationEngine::recommend(const RecommendationContext &cont
                                           "the evidence stays visible instead of guessing.");
     }
 
-    if (context.meteredConnection)
-        result.whyLikely += QStringLiteral(" The connection is metered, so its cost matters.");
 
     if (feedback == RecommendationFeedback::Incorrect) {
         const QString note = QStringLiteral("You marked an earlier suggestion for this "

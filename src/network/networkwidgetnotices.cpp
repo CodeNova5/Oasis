@@ -8,7 +8,7 @@
  * observation behind the notice are therefore kept, keyed by the coordinator
  * key the notice carried, until the bounded retention window drops the oldest
  * entry or the action is applied. Acting on a notice only writes a rule; the
- * next milestone crossing resolves it through the normal precedence path, so
+ * next notable Activity event resolves it through the normal precedence path, so
  * no action here bypasses DS-008 or DS-009.
  *
  * The bounded map and both actions live in DataSaverNotifications so the

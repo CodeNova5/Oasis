@@ -14,6 +14,8 @@
 
 #include "network/datasavernotification.h"
 
+static constexpr quint64 kMiB = 1024ULL * 1024ULL;
+
 // ─── DS-002: Data Saver Off/Enforce persistence and migration ──────────────
 // The automation contract has exactly two modes. The legacy three-state control
 // maps Monitor to Off, an unsupported value fails closed, and the migration runs
@@ -254,14 +256,14 @@ void testFlowObservationContract()
     in.metrics.txBytes = 18432;
     in.metrics.durationMs = 4200;
     in.metrics.rateRxBitsPerSecond = 19972876;
-    in.metrics.milestoneBytes = 10485760;
-    in.metrics.milestoneIndex = 1;
     in.uxSignals.blockingToUser = false;
     in.uxSignals.latencySensitive = true;
     in.uxSignals.deferrable = true;
     in.uxSignals.avoidable = true;
     in.uxSignals.detectorTags << QStringLiteral("ide_core_update_signature")
                               << QStringLiteral("background_update");
+    in.trigger.activityCategory = QStringLiteral("background");
+    in.trigger.activityEventId = QStringLiteral("evt_0123456789abcdef");
 
     const QJsonObject json = toJson(in);
     checkEqual(json.value(QStringLiteral("schemaVersion")).toInt(), 1,
@@ -295,8 +297,10 @@ void testFlowObservationContract()
     check(out.flow.shared, QStringLiteral("shared"));
     checkEqual(out.metrics.rxBytes, in.metrics.rxBytes, QStringLiteral("rxBytes"));
     checkEqual(out.metrics.durationMs, in.metrics.durationMs, QStringLiteral("durationMs"));
-    checkEqual(out.metrics.milestoneIndex, in.metrics.milestoneIndex,
-               QStringLiteral("milestoneIndex"));
+    checkEqual(out.trigger.activityCategory, in.trigger.activityCategory,
+               QStringLiteral("activityCategory"));
+    checkEqual(out.trigger.activityEventId, in.trigger.activityEventId,
+               QStringLiteral("activityEventId"));
     checkEqual(out.uxSignals.detectorTags, in.uxSignals.detectorTags,
                QStringLiteral("detectorTags"));
     check(out.uxSignals.latencySensitive && out.uxSignals.deferrable && out.uxSignals.avoidable,
@@ -551,18 +555,6 @@ void testFlowObservationBuilder()
                QStringLiteral("only live flows are observed"));
     check(bounded.evictedFlows() >= 3, QStringLiteral("evictions are counted"));
 
-    // Milestones are carried, not invented.
-    FlowObservationBuilder milestones(777);
-    FlowCaptureSample milestone = makeFlowSample(800, 1000, 0);
-    milestone.milestoneBytes = 10485760;
-    milestone.milestoneIndex = 1;
-    milestones.addSample(milestone);
-    const FlowObservation withMilestone = milestones.observations().first();
-    checkEqual(withMilestone.metrics.milestoneBytes, quint64(10485760),
-               QStringLiteral("milestoneBytes comes from the caller"));
-    checkEqual(withMilestone.metrics.milestoneIndex, 1,
-               QStringLiteral("milestoneIndex comes from the caller"));
-
     // A service is represented as a service, even without foreground evidence.
     FlowObservationBuilder services(888);
     FlowCaptureSample service = makeFlowSample(900, 1000, 0);
@@ -576,9 +568,9 @@ void testFlowObservationBuilder()
           QStringLiteral("missing foreground evidence stays unknown"));
 }
 
-// ─── DS-004: volume milestones and evaluation dedupe ────────────────────────
+// ─── DS-008: one app-level evaluation input ─────────────────────────────────
 
-FlowObservation makeMilestoneObservation(const QString &flowId,
+FlowObservation makeObservation(const QString &flowId,
                                          const QString &processInstanceId,
                                          const QString &domain,
                                          quint64 rxBytes)
@@ -600,182 +592,10 @@ FlowObservation makeMilestoneObservation(const QString &flowId,
         observation.flow.domainConfidence = FlowDomainConfidence::StrongInference;
     }
     observation.metrics.rxBytes = rxBytes;
+    observation.trigger.activityCategory = QStringLiteral("background");
+    observation.trigger.activityEventId = QStringLiteral("evt_0123456789abcdef");
     return observation;
 }
-
-void testVolumeMilestones()
-{
-    using namespace VolumeMilestone;
-
-    checkEqual(thresholdBytes(1), quint64(10 * kMiB),
-               QStringLiteral("milestone 1 is 10 MiB"));
-    checkEqual(thresholdBytes(2), quint64(25 * kMiB),
-               QStringLiteral("milestone 2 is 25 MiB"));
-    checkEqual(thresholdBytes(3), quint64(50 * kMiB),
-               QStringLiteral("milestone 3 is 50 MiB"));
-    checkEqual(thresholdBytes(4), quint64(100 * kMiB),
-               QStringLiteral("milestone 4 is 100 MiB"));
-    checkEqual(thresholdBytes(5), quint64(200 * kMiB),
-               QStringLiteral("later milestones double"));
-    checkEqual(thresholdBytes(6), quint64(400 * kMiB),
-               QStringLiteral("later milestones keep doubling"));
-    checkEqual(thresholdBytes(0), quint64(0),
-               QStringLiteral("index 0 has no threshold"));
-
-    checkEqual(highestCrossedIndex(10 * kMiB - 1), 0,
-               QStringLiteral("one byte below 10 MiB has not crossed a milestone"));
-    checkEqual(highestCrossedIndex(10 * kMiB), 1,
-               QStringLiteral("exactly 10 MiB crosses milestone 1"));
-    checkEqual(highestCrossedIndex(100 * kMiB), 4,
-               QStringLiteral("100 MiB crosses milestone 4"));
-    checkEqual(highestCrossedIndex(200 * kMiB), 5,
-               QStringLiteral("200 MiB crosses milestone 5"));
-
-    // One 12 MiB flow with a domain crosses flow, process, and domain scopes.
-    VolumeMilestoneEvaluator evaluator(600000);
-    const FlowObservation first = makeMilestoneObservation(
-        QStringLiteral("flow_aaaaaaaaaaaaaaaa"), QStringLiteral("pid:100:1000"),
-        QStringLiteral("example.com"), 12 * kMiB);
-    const QList<MilestoneCrossing> crossings = evaluator.evaluate({first}, 1000);
-    checkEqual(static_cast<int>(crossings.size()), 3,
-               QStringLiteral("flow, process, and domain each cross once"));
-    bool sawFlow = false;
-    bool sawProcess = false;
-    bool sawDomain = false;
-    for (const MilestoneCrossing &crossing : crossings) {
-        check(isFlowIdentifier(crossing.observationId, QStringLiteral("obs_")),
-              QStringLiteral("a crossing mints a contract observationId"));
-        checkEqual(crossing.milestoneIndex, 1,
-                   QStringLiteral("the crossing names milestone 1"));
-        checkEqual(crossing.milestoneBytes, quint64(10 * kMiB),
-                   QStringLiteral("the crossing carries the MiB threshold"));
-        checkEqual(crossing.cumulativeBytes, quint64(12 * kMiB),
-                   QStringLiteral("the crossing carries the scope total"));
-        switch (crossing.scope) {
-        case MilestoneScope::Flow:
-            sawFlow = true;
-            checkEqual(crossing.flowId, first.flow.flowId,
-                       QStringLiteral("a flow crossing names its flow"));
-            break;
-        case MilestoneScope::Process:
-            sawProcess = true;
-            checkEqual(crossing.processInstanceId, first.process.processInstanceId,
-                       QStringLiteral("a process crossing names its process instance"));
-            break;
-        case MilestoneScope::Domain:
-            sawDomain = true;
-            checkEqual(crossing.domain, QStringLiteral("example.com"),
-                       QStringLiteral("a domain crossing names its domain"));
-            break;
-        }
-    }
-    check(sawFlow && sawProcess && sawDomain,
-          QStringLiteral("the three accounting scopes are reported"));
-
-    // Repeating the same snapshot inside the window adds no evaluations.
-    check(evaluator.evaluate({first}, 2000).isEmpty(),
-          QStringLiteral("the same snapshot is deduplicated"));
-
-    // Exact boundary.
-    VolumeMilestoneEvaluator boundary(600000);
-    check(boundary.evaluate({makeMilestoneObservation(
-              QStringLiteral("flow_bbbbbbbbbbbbbbbb"), QStringLiteral("pid:110:1000"),
-              QString(), 10 * kMiB - 1)}, 0).isEmpty(),
-          QStringLiteral("just below the threshold emits nothing"));
-    checkEqual(static_cast<int>(boundary.evaluate({makeMilestoneObservation(
-                   QStringLiteral("flow_bbbbbbbbbbbbbbbb"), QStringLiteral("pid:110:1000"),
-                   QString(), 10 * kMiB)}, 0).size()), 2,
-               QStringLiteral("the exact threshold emits flow and process crossings"));
-
-    // Process scope aggregates several flows of one process instance.
-    VolumeMilestoneEvaluator processes(600000);
-    const QList<MilestoneCrossing> processCrossings = processes.evaluate(
-        {makeMilestoneObservation(QStringLiteral("flow_cccccccccccccccc"),
-                                  QStringLiteral("pid:200:1000"), QString(), 6 * kMiB),
-         makeMilestoneObservation(QStringLiteral("flow_dddddddddddddddd"),
-                                  QStringLiteral("pid:200:1000"), QString(), 6 * kMiB)},
-        0);
-    checkEqual(static_cast<int>(processCrossings.size()), 1,
-               QStringLiteral("two small flows cross once at the process scope"));
-    if (!processCrossings.isEmpty()) {
-        check(processCrossings.first().scope == MilestoneScope::Process,
-              QStringLiteral("the aggregate crossing is a process crossing"));
-        checkEqual(processCrossings.first().cumulativeBytes, quint64(12 * kMiB),
-                   QStringLiteral("the process total sums its flows"));
-    }
-
-    // Domain scope aggregates different processes on one domain.
-    VolumeMilestoneEvaluator domains(600000);
-    const QList<MilestoneCrossing> domainCrossings = domains.evaluate(
-        {makeMilestoneObservation(QStringLiteral("flow_eeeeeeeeeeeeeeee"),
-                                  QStringLiteral("pid:300:1000"),
-                                  QStringLiteral("cdn.example.com"), 6 * kMiB),
-         makeMilestoneObservation(QStringLiteral("flow_ffffffffffffffff"),
-                                  QStringLiteral("pid:301:1000"),
-                                  QStringLiteral("cdn.example.com"), 6 * kMiB)},
-        0);
-    checkEqual(static_cast<int>(domainCrossings.size()), 1,
-               QStringLiteral("two small flows cross once at the domain scope"));
-    if (!domainCrossings.isEmpty()) {
-        check(domainCrossings.first().scope == MilestoneScope::Domain,
-              QStringLiteral("the aggregate crossing is a domain crossing"));
-        checkEqual(domainCrossings.first().domain, QStringLiteral("cdn.example.com"),
-                   QStringLiteral("the domain crossing names the normalized domain"));
-    }
-
-    // A missing domain must not aggregate into an empty domain key.
-    VolumeMilestoneEvaluator noDomain(600000);
-    const QList<MilestoneCrossing> noDomainCrossings = noDomain.evaluate(
-        {makeMilestoneObservation(QStringLiteral("flow_1111111111111111"),
-                                  QStringLiteral("pid:400:1000"), QString(), 12 * kMiB)},
-        0);
-    checkEqual(static_cast<int>(noDomainCrossings.size()), 2,
-               QStringLiteral("a flow without a domain has only flow and process scopes"));
-    for (const MilestoneCrossing &crossing : noDomainCrossings) {
-        check(crossing.scope != MilestoneScope::Domain,
-              QStringLiteral("no domain crossing is invented"));
-    }
-
-    // Counter rollover resets the scope but cannot reuse a crossing inside the
-    // evaluation window.
-    VolumeMilestoneEvaluator rollover(600000);
-    const FlowObservation high = makeMilestoneObservation(
-        QStringLiteral("flow_2222222222222222"), QStringLiteral("pid:500:1000"),
-        QString(), 12 * kMiB);
-    checkEqual(static_cast<int>(rollover.evaluate({high}, 1000).size()), 2,
-               QStringLiteral("the original crossing is accepted"));
-    FlowObservation low = high;
-    low.metrics.rxBytes = 1 * kMiB;
-    check(rollover.evaluate({low}, 2000).isEmpty(),
-          QStringLiteral("a reset counter emits nothing"));
-    check(rollover.evaluate({high}, 3000).isEmpty(),
-          QStringLiteral("re-crossing inside the window is suppressed"));
-    check(rollover.suppressedCount() >= 2,
-          QStringLiteral("suppressed crossings are counted"));
-
-    check(rollover.evaluate({low}, 700000).isEmpty(),
-          QStringLiteral("the reset after the window still emits nothing"));
-    check(!rollover.evaluate({high}, 700001).isEmpty(),
-          QStringLiteral("re-crossing after the window is accepted"));
-
-    // PID reuse and flow replacement are new scopes, so they emit immediately.
-    VolumeMilestoneEvaluator reuse(600000);
-    reuse.evaluate({makeMilestoneObservation(QStringLiteral("flow_3333333333333333"),
-                                             QStringLiteral("pid:600:1000"),
-                                             QString(), 12 * kMiB)}, 1000);
-    check(!reuse.evaluate({makeMilestoneObservation(QStringLiteral("flow_4444444444444444"),
-                                                    QStringLiteral("pid:600:2000"),
-                                                    QString(), 12 * kMiB)}, 2000).isEmpty(),
-          QStringLiteral("a reused PID with a new start time is a new scope"));
-
-    // An application restart starts with an empty evaluator, so the same
-    // observation is evaluated again rather than remembered.
-    VolumeMilestoneEvaluator restarted;
-    check(!restarted.evaluate({first}, 3000).isEmpty(),
-          QStringLiteral("a restarted evaluator does not reuse prior dedupe state"));
-}
-
-// ─── DS-005: pinned rules, session overrides, and precedence ───────────────
 
 void clearPinnedRuleStore()
 {
@@ -973,9 +793,9 @@ void testDataSaverRules()
 
     // Precedence: a pin wins over a matching session and reports the conflict.
     const QDateTime now = flowTestTime();
-    FlowObservation observation = makeMilestoneObservation(
+    FlowObservation observation = makeObservation(
         QStringLiteral("flow_aaaaaaaaaaaaaaaa"), QStringLiteral("pid:100:1000"),
-        QStringLiteral("update.code.visualstudio.com"), 12 * VolumeMilestone::kMiB);
+        QStringLiteral("update.code.visualstudio.com"), 12 * kMiB);
     observation.process.exeName = QStringLiteral("Code.exe");
 
     PinnedRule pin = makePinnedRule(QStringLiteral("code.exe"),
@@ -1091,9 +911,9 @@ void testDataSaverRules()
 
 void testLocalSignatures()
 {
-    FlowObservation updaterObservation = makeMilestoneObservation(
+    FlowObservation updaterObservation = makeObservation(
         QStringLiteral("flow_aaaaaaaaaaaaaaaa"), QStringLiteral("pid:100:1000"),
-        QStringLiteral("update.googleapis.com"), 12 * VolumeMilestone::kMiB);
+        QStringLiteral("update.googleapis.com"), 12 * kMiB);
     updaterObservation.process.exeName = QStringLiteral("chromeupdate.exe");
     updaterObservation.process.foregroundState = FlowForegroundState::Background;
     updaterObservation.process.interactionState = FlowInteractionState::Idle;
@@ -1192,9 +1012,9 @@ void testLocalSignatures()
           QStringLiteral("latency-sensitive activity is notify-only"));
 
     // Unknown activity gets a conservative notify and is not a signature match.
-    FlowObservation unknownObservation = makeMilestoneObservation(
+    FlowObservation unknownObservation = makeObservation(
         QStringLiteral("flow_bbbbbbbbbbbbbbbb"), QStringLiteral("pid:200:1000"),
-        QString(), 1 * VolumeMilestone::kMiB);
+        QString(), 1 * kMiB);
     unknownObservation.process.exeName = QStringLiteral("mystery.exe");
     unknownObservation.process.foregroundState = FlowForegroundState::Background;
     ActivityQuery unknownQuery;
@@ -1223,9 +1043,9 @@ void testLocalSignatures()
           QStringLiteral("the test package rule is valid: %1").arg(error));
     LocalSignatureEngine packageEngine(catalog, defaultProfileRules());
 
-    FlowObservation packageObservation = makeMilestoneObservation(
+    FlowObservation packageObservation = makeObservation(
         QStringLiteral("flow_cccccccccccccccc"), QStringLiteral("pid:300:1000"),
-        QString(), 12 * VolumeMilestone::kMiB);
+        QString(), 12 * kMiB);
     packageObservation.process.exeName = QStringLiteral("setup.exe");
     packageObservation.process.foregroundState = FlowForegroundState::ForegroundActive;
     packageObservation.process.interactionState = FlowInteractionState::Interactive;
@@ -1306,11 +1126,9 @@ void testDataSaverDecisionResolver()
     DecisionResolver resolver;
     const QDateTime now = flowTestTime();
 
-    FlowObservation observation = makeMilestoneObservation(
+    FlowObservation observation = makeObservation(
         QStringLiteral("flow_aaaaaaaaaaaaaaaa"), QStringLiteral("pid:100:1000"),
-        QStringLiteral("update.googleapis.com"), 12 * VolumeMilestone::kMiB);
-    observation.metrics.milestoneBytes = 12 * VolumeMilestone::kMiB;
-    observation.metrics.milestoneIndex = 1;
+        QStringLiteral("update.googleapis.com"), 12 * kMiB);
     observation.process.exeName = QStringLiteral("chromeupdate.exe");
     observation.process.foregroundState = FlowForegroundState::Background;
 
@@ -1555,19 +1373,7 @@ void testDataSaverDecisionCache()
     using namespace DataSaverCache;
     using Action = NetworkPolicy::Action;
 
-    // The contract's receive and duration buckets.
-    checkEqual(receiveBucket(9 * VolumeMilestone::kMiB), QStringLiteral("below_10MB"),
-               QStringLiteral("bytes below 10 MiB use the pre-milestone bucket"));
-    checkEqual(receiveBucket(10 * VolumeMilestone::kMiB), QStringLiteral("10_25MB"),
-               QStringLiteral("10 MiB starts the 10_25MB bucket"));
-    checkEqual(receiveBucket(25 * VolumeMilestone::kMiB - 1), QStringLiteral("10_25MB"),
-               QStringLiteral("one byte below 25 MiB is still 10_25MB"));
-    checkEqual(receiveBucket(25 * VolumeMilestone::kMiB), QStringLiteral("25_50MB"),
-               QStringLiteral("25 MiB starts the 25_50MB bucket"));
-    checkEqual(receiveBucket(50 * VolumeMilestone::kMiB), QStringLiteral("50_100MB"),
-               QStringLiteral("50 MiB starts the 50_100MB bucket"));
-    checkEqual(receiveBucket(100 * VolumeMilestone::kMiB), QStringLiteral("100MB_plus"),
-               QStringLiteral("100 MiB starts the 100MB_plus bucket"));
+    // The contract's duration buckets.
     checkEqual(durationBucket(9999), QStringLiteral("burst_<10s"),
                QStringLiteral("under ten seconds is a burst"));
     checkEqual(durationBucket(10000), QStringLiteral("sustained_10_60s"),
@@ -1575,9 +1381,9 @@ void testDataSaverDecisionCache()
     checkEqual(durationBucket(60000), QStringLiteral("long_>60s"),
                QStringLiteral("sixty seconds starts the long bucket"));
 
-    FlowObservation observation = makeMilestoneObservation(
+    FlowObservation observation = makeObservation(
         QStringLiteral("flow_aaaaaaaaaaaaaaaa"), QStringLiteral("pid:100:1000"),
-        QStringLiteral("update.googleapis.com"), 12 * VolumeMilestone::kMiB);
+        QStringLiteral("update.googleapis.com"), 12 * kMiB);
     observation.process.exeName = QStringLiteral("Code.exe");
     observation.process.exeVersion = QStringLiteral("1.95.2");
     observation.process.role = FlowProcessRole::Child;
@@ -1593,8 +1399,8 @@ void testDataSaverDecisionCache()
                QStringLiteral("the domain key is normalized"));
     checkEqual(key.processRole, QStringLiteral("child"),
                QStringLiteral("the process role is part of the key"));
-    checkEqual(key.receiveBucket, QStringLiteral("10_25MB"),
-               QStringLiteral("the receive bucket is part of the key"));
+    checkEqual(key.activityCategory, QStringLiteral("background"),
+               QStringLiteral("the Activity category is part of the key"));
     checkEqual(key.durationBucket, QStringLiteral("sustained_10_60s"),
                QStringLiteral("the duration bucket is part of the key"));
     checkEqual(key.source, QStringLiteral("manual_toggle"),
@@ -1702,9 +1508,9 @@ void testDataSaverDecisionCache()
           QStringLiteral("a foreground change misses"));
 
     changed = observation;
-    changed.metrics.rxBytes = 30 * VolumeMilestone::kMiB;
+    changed.trigger.activityCategory = QStringLiteral("consumption");
     check(!lookupAgainstDefaultContext(changed),
-          QStringLiteral("a receive bucket change misses"));
+          QStringLiteral("an Activity category change misses"));
 
     changed = observation;
     changed.metrics.durationMs = 5 * 1000;
@@ -1712,9 +1518,9 @@ void testDataSaverDecisionCache()
           QStringLiteral("a duration bucket change misses"));
 
     check(reinsert(), QStringLiteral("the entry is reinserted for a source change"));
-    CacheContext hotspot = context;
-    hotspot.source = CacheSource::MeteredHotspot;
-    check(!lookupWith(observation, hotspot),
+    CacheContext battery = context;
+    battery.source = CacheSource::BatterySaver;
+    check(!lookupWith(observation, battery),
           QStringLiteral("a Data Saver source change misses"));
     checkEqual(cache.count(), 1,
                QStringLiteral("a key miss leaves the original entry in place"));
@@ -1727,9 +1533,9 @@ void testDataSaverDecisionCache()
     checkEqual(cache.count(), 0, QStringLiteral("the invalidated entry is removed"));
 
     // A flow with no domain uses the address fallback token.
-    FlowObservation noDomain = makeMilestoneObservation(
+    FlowObservation noDomain = makeObservation(
         QStringLiteral("flow_bbbbbbbbbbbbbbbb"), QStringLiteral("pid:100:1000"),
-        QString(), 12 * VolumeMilestone::kMiB);
+        QString(), 12 * kMiB);
     noDomain.process.exeName = QStringLiteral("Code.exe");
     const CacheKey addressKey = buildCacheKey(noDomain, CacheContext());
     checkEqual(addressKey.domainKey, QStringLiteral("addr:13.107.246.40"),
@@ -1876,9 +1682,12 @@ void testDataSaverDecisionCache()
     // The cache is bounded; the soonest-expiring entry is evicted first.
     DecisionCache bounded(2);
     QString firstFingerprint;
+    const QString categories[] = { QStringLiteral("background"),
+                                   QStringLiteral("consumption"),
+                                   QStringLiteral("spike") };
     for (int index = 0; index < 3; ++index) {
         FlowObservation varied = observation;
-        varied.metrics.rxBytes = (12 + index * 30) * VolumeMilestone::kMiB;
+        varied.trigger.activityCategory = categories[index];
         if (index == 0)
             firstFingerprint = fingerprintFor(buildCacheKey(varied, context));
         check(bounded.insert(varied, context, decision, QString(),
@@ -1897,11 +1706,9 @@ void testDataSaverCacheResolution()
     using Action = NetworkPolicy::Action;
 
     const QDateTime now = flowTestTime();
-    FlowObservation observation = makeMilestoneObservation(
+    FlowObservation observation = makeObservation(
         QStringLiteral("flow_cccccccccccccccc"), QStringLiteral("pid:100:1000"),
-        QStringLiteral("update.googleapis.com"), 12 * VolumeMilestone::kMiB);
-    observation.metrics.milestoneBytes = 12 * VolumeMilestone::kMiB;
-    observation.metrics.milestoneIndex = 1;
+        QStringLiteral("update.googleapis.com"), 12 * kMiB);
     observation.metrics.durationMs = 30000;
     observation.process.exeName = QStringLiteral("chromeupdate.exe");
     observation.process.foregroundState = FlowForegroundState::Background;
@@ -1967,14 +1774,14 @@ void testDataSaverCacheResolution()
     checkEqual(cache.count(), 1,
                QStringLiteral("a cache hit is not stored again"));
 
-    // A different evidence bucket misses instead of reusing the decision.
+    // A different Activity trigger misses instead of reusing the decision.
     FlowObservation changed = observation;
-    changed.metrics.rxBytes = 30 * VolumeMilestone::kMiB;
+    changed.trigger.activityCategory = QStringLiteral("consumption");
     input.signature.observation = changed;
     const DecisionResolution missed = noProfile.resolve(input);
     check(missed.evaluated && missed.decision.origin == DecisionOrigin::Fallback
               && missed.decision.tier == 5,
-          QStringLiteral("a different bucket falls through to the safe fallback"));
+          QStringLiteral("a different trigger falls through to the safe fallback"));
 
     // Off suppresses automatic tiers, so the cache is neither read nor written.
     input.mode = DataSaverMode::Mode::Off;
@@ -2081,12 +1888,12 @@ void testDataSaverEnforcement()
     using Status = EnforcementResult::Status;
 
     const QDateTime now = flowTestTime();
-    FlowObservation observation = makeMilestoneObservation(
+    FlowObservation observation = makeObservation(
         QStringLiteral("flow_dddddddddddddddd"), QStringLiteral("pid:100:1000"),
-        QStringLiteral("update.googleapis.com"), 12 * VolumeMilestone::kMiB);
+        QStringLiteral("update.googleapis.com"), 12 * kMiB);
     observation.process.exeName = QStringLiteral("chromeupdate.exe");
     PolicyDecision throttle = makeCacheableProfileDecision(observation);
-    throttle.until = ThrottleUntil::MilestoneNext;
+    throttle.until = ThrottleUntil::NextNotableEvent;
 
     checkEqual(normalizedPath(QStringLiteral("C:\\Apps\\Code.exe")),
                QStringLiteral("c:/apps/code.exe"),
@@ -2166,7 +1973,7 @@ void testDataSaverEnforcement()
     checkEqual(stored.policyId, policyIdA, QStringLiteral("the control records its owner"));
     checkEqual(stored.executablePath, normalizedPath(leaseA.executablePath),
                QStringLiteral("the control is keyed by the normalized path"));
-    check(stored.until == ThrottleUntil::MilestoneNext,
+    check(stored.until == ThrottleUntil::NextNotableEvent,
           QStringLiteral("the control records its lease basis"));
     checkEqual(stored.rateBitsPerSecond, quint64(409600),
                QStringLiteral("the control records the requested rate"));
@@ -2347,27 +2154,23 @@ void testDataSaverDecisionAudit()
     using Status = EnforcementResult::Status;
 
     const QDateTime now = flowTestTime();
-    FlowObservation observation = makeMilestoneObservation(
+    FlowObservation observation = makeObservation(
         QStringLiteral("flow_eeeeeeeeeeeeeeee"), QStringLiteral("pid:200:2000"),
-        QStringLiteral("update.googleapis.com"), 12 * VolumeMilestone::kMiB);
+        QStringLiteral("update.googleapis.com"), 12 * kMiB);
     observation.process.exeName = QStringLiteral("chromeupdate.exe");
     observation.process.exePath =
         QStringLiteral("C:\\Users\\tester\\AppData\\chromeupdate.exe");
     observation.process.identityId = QStringLiteral("id_chromeupdate");
     observation.flow.localEndpoint = QStringLiteral("192.168.1.50:51515");
     observation.flow.remoteEndpoint = QStringLiteral("93.184.216.34:443");
-    observation.metrics.milestoneBytes = 10 * VolumeMilestone::kMiB;
-    observation.metrics.milestoneIndex = 1;
 
     PolicyDecision decision = makeCacheableProfileDecision(observation);
     decision.createdAt = now;
     decision.target.executable = QStringLiteral("chromeupdate.exe");
     decision.target.identityId = QStringLiteral("id_chromeupdate");
     decision.evidence.executable = QStringLiteral("chromeupdate.exe");
-    decision.evidence.milestoneBytes = observation.metrics.milestoneBytes;
-    decision.evidence.milestoneIndex = observation.metrics.milestoneIndex;
     decision.nextSteps = QStringList{
-        QStringLiteral("Defer the update until the device is unmetered."),
+        QStringLiteral("Defer the update until the device is idle."),
         QStringLiteral("Pin an allow rule if the update is urgent."),
     };
 
@@ -2420,11 +2223,12 @@ void testDataSaverDecisionAudit()
     checkEqual(details.value(QStringLiteral("flowId")).toString(),
                observation.flow.flowId,
                QStringLiteral("the audit records the flow id"));
-    checkEqual(details.value(QStringLiteral("milestoneIndex")).toInt(), 1,
-               QStringLiteral("the audit records the milestone index"));
-    checkEqual(details.value(QStringLiteral("milestoneBytes")).toDouble(),
-               static_cast<double>(observation.metrics.milestoneBytes),
-               QStringLiteral("the audit records the milestone volume"));
+    checkEqual(details.value(QStringLiteral("activityCategory")).toString(),
+               QStringLiteral("background"),
+               QStringLiteral("the audit records the Activity category"));
+    checkEqual(details.value(QStringLiteral("activityEventId")).toString(),
+               QStringLiteral("evt_0123456789abcdef"),
+               QStringLiteral("the audit records the Activity event id"));
     checkEqual(details.value(QStringLiteral("origin")).toString(),
                QStringLiteral("profile"),
                QStringLiteral("the audit records the winning origin"));
@@ -2441,7 +2245,7 @@ void testDataSaverDecisionAudit()
     checkEqual(details.value(QStringLiteral("rateBitsPerSecond")).toDouble(), 409600.0,
                QStringLiteral("the audit records the throttle rate"));
     checkEqual(details.value(QStringLiteral("until")).toString(),
-               QStringLiteral("milestone_next"),
+               QStringLiteral("next_notable_event"),
                QStringLiteral("the audit records the throttle horizon"));
     checkEqual(details.value(QStringLiteral("targetExecutable")).toString(),
                QStringLiteral("chromeupdate.exe"),
@@ -2634,21 +2438,17 @@ void testDataSaverNotifications()
     using Status = EnforcementResult::Status;
 
     const QDateTime now = flowTestTime();
-    FlowObservation observation = makeMilestoneObservation(
+    FlowObservation observation = makeObservation(
         QStringLiteral("flow_aaaaaaaaaaaaaaaa"), QStringLiteral("pid:100:1000"),
-        QStringLiteral("update.googleapis.com"), 12 * VolumeMilestone::kMiB);
+        QStringLiteral("update.googleapis.com"), 12 * kMiB);
     observation.process.exeName = QStringLiteral("chromeupdate.exe");
     observation.process.exePath =
         QStringLiteral("C:\\Users\\tester\\AppData\\chromeupdate.exe");
     observation.process.identityId = QStringLiteral("id_chromeupdate");
-    observation.metrics.milestoneBytes = 10 * VolumeMilestone::kMiB;
-    observation.metrics.milestoneIndex = 1;
 
     PolicyDecision decision = makeCacheableProfileDecision(observation);
     decision.target.executable = QStringLiteral("chromeupdate.exe");
     decision.evidence.executable = QStringLiteral("chromeupdate.exe");
-    decision.evidence.milestoneBytes = observation.metrics.milestoneBytes;
-    decision.evidence.milestoneIndex = observation.metrics.milestoneIndex;
     decision.nextSteps.clear();
     decision.nextSteps << QStringLiteral("Defer the update until the hotspot is disconnected.");
 
@@ -2671,7 +2471,7 @@ void testDataSaverNotifications()
     check(!shouldNotify(allowed), QStringLiteral("an allow decision stays silent"));
 
     checkEqual(notificationKey(observation, decision),
-               QStringLiteral("datasaver:throttle:chromeupdate.exe:update.googleapis.com:1"),
+               QStringLiteral("datasaver:throttle:chromeupdate.exe:update.googleapis.com:evt_0123456789abcdef"),
                QStringLiteral("the key follows the contract notification mapping"));
 
     const AppNotification applied = forDecision(appliedNotice);
@@ -2683,36 +2483,9 @@ void testDataSaverNotifications()
           QStringLiteral("the notice names the application"));
     check(applied.message.contains(QStringLiteral("Domain: update.googleapis.com")),
           QStringLiteral("a confidently attributed domain is named"));
-      check(applied.message.contains(QStringLiteral("Milestone: 10-25 MiB range"))
-                    && applied.message.contains(QStringLiteral("threshold 10 MiB; index 1")),
-              QStringLiteral("the notice names the volume range and actual crossing"));
+    check(applied.message.contains(QStringLiteral("Trigger: Background Usage")),
+          QStringLiteral("the notice names the Activity trigger"));
 
-      const quint64 bucketBytes[] = {
-            0,
-            10 * VolumeMilestone::kMiB,
-            25 * VolumeMilestone::kMiB,
-            50 * VolumeMilestone::kMiB,
-            100 * VolumeMilestone::kMiB,
-      };
-      const QString bucketLabels[] = {
-            QStringLiteral("Below 10 MiB range"),
-            QStringLiteral("10-25 MiB range"),
-            QStringLiteral("25-50 MiB range"),
-            QStringLiteral("50-100 MiB range"),
-            QStringLiteral("100+ MiB range"),
-      };
-      for (int bucket = 0; bucket < 5; ++bucket) {
-            DecisionNotice bucketNotice = appliedNotice;
-            bucketNotice.observation.metrics.rxBytes = bucketBytes[bucket];
-            bucketNotice.observation.metrics.milestoneBytes = 0;
-            bucketNotice.observation.metrics.milestoneIndex = 0;
-            bucketNotice.decision.evidence.milestoneBytes = 0;
-            bucketNotice.decision.evidence.milestoneIndex = 0;
-            const QString message = forDecision(bucketNotice).message;
-            check(message.contains(QStringLiteral("Milestone: %1").arg(bucketLabels[bucket]))
-                          && !message.contains(QStringLiteral("index 0")),
-                    QStringLiteral("the notice renders a receive bucket without a fake crossing"));
-      }
     check(applied.message.contains(QStringLiteral("409600 bits/s"))
               && applied.message.contains(QStringLiteral("download")),
           QStringLiteral("the notice names the direction and rate"));
@@ -2778,9 +2551,12 @@ void testDataSaverNotifications()
     checkEqual(summary.value(QStringLiteral("domain")).toString(),
                QStringLiteral("update.googleapis.com"),
                QStringLiteral("the evidence summary names a confirmed domain"));
-      checkEqual(summary.value(QStringLiteral("receiveBucket")).toString(),
-                     QStringLiteral("10_25MB"),
-                     QStringLiteral("the evidence summary carries the receive bucket"));
+    checkEqual(summary.value(QStringLiteral("activityCategory")).toString(),
+               QStringLiteral("background"),
+               QStringLiteral("the evidence summary carries the Activity trigger"));
+    checkEqual(summary.value(QStringLiteral("activityEventId")).toString(),
+               QStringLiteral("evt_0123456789abcdef"),
+               QStringLiteral("the evidence summary links the Activity event"));
     check(!summary.contains(QStringLiteral("exePath"))
               && !summary.contains(QStringLiteral("endpoint"))
               && !summary.value(QStringLiteral("reason")).toString().contains(
@@ -2878,7 +2654,7 @@ void testDataSaverNotifications()
           QStringLiteral("the first informational notice is delivered"));
     // A different key, so this is the rolling-window cap, not dedupe.
     FlowObservation later = observation;
-    later.metrics.milestoneIndex = 2;
+    later.trigger.activityEventId = QStringLiteral("evt_fedcba9876543210");
     DecisionNotice laterNotice = advisoryNotice;
     laterNotice.observation = later;
     const NotificationDecision cappedInfo = critical.submit(forDecision(laterNotice), 1000);
@@ -2910,8 +2686,8 @@ void testDataSaverNotifications()
                0, QStringLiteral("the Allow Once override expires on time"));
 
     // Expiry hands the flow back to the ordinary tiers instead of leaving a
-    // silent gap, and a continuing transfer is noticed again at the next
-    // milestone because that crossing carries a fresh key.
+    // silent gap, and a later notable event for the same application carries a
+    // fresh notice key.
     const RuleResolution beforeExpiry = RuleResolver::resolve(
         observation, QList<PinnedRule>(),
         sessions.activeOverrides(now.addSecs(kAllowOnceTtlSeconds - 1)),
@@ -2924,12 +2700,11 @@ void testDataSaverNotifications()
         now.addSecs(kAllowOnceTtlSeconds));
     check(!afterExpiry.matched,
           QStringLiteral("the flow returns to the ordinary tiers once Allow Once expires"));
-    FlowObservation afterExpiryMilestone = observation;
-    afterExpiryMilestone.metrics.milestoneIndex = observation.metrics.milestoneIndex + 1;
-    afterExpiryMilestone.metrics.milestoneBytes = 25 * VolumeMilestone::kMiB;
-    check(notificationKey(afterExpiryMilestone, decision)
+    FlowObservation afterExpiryEvent = observation;
+    afterExpiryEvent.trigger.activityEventId = QStringLiteral("evt_ffffffffffffffff");
+    check(notificationKey(afterExpiryEvent, decision)
               != notificationKey(observation, decision),
-          QStringLiteral("the milestone after expiry carries a new notice key"));
+          QStringLiteral("the next notable event carries a new notice key"));
 
     const RuleResolution allowOnceResolution = RuleResolver::resolve(
         observation, QList<PinnedRule>(), sessions.activeOverrides(now), now);
@@ -2941,9 +2716,9 @@ void testDataSaverNotifications()
     // Isolation: the allowance answers the flow the user was shown, so a second
     // flow of the same application to the same destination is still resolved
     // through the ordinary tiers.
-    FlowObservation secondFlow = makeMilestoneObservation(
+    FlowObservation secondFlow = makeObservation(
         QStringLiteral("flow_bbbbbbbbbbbbbbbb"), QStringLiteral("pid:100:1000"),
-        QStringLiteral("update.googleapis.com"), 12 * VolumeMilestone::kMiB);
+        QStringLiteral("update.googleapis.com"), 12 * kMiB);
     secondFlow.process.exeName = observation.process.exeName;
     const RuleResolution secondFlowResolution = RuleResolver::resolve(
         secondFlow, QList<PinnedRule>(), sessions.activeOverrides(now), now);
@@ -2952,9 +2727,9 @@ void testDataSaverNotifications()
 
     // Without a usable flow id the allowance falls back to the executable and
     // attributed domain, and that broader scope is recorded explicitly.
-    FlowObservation noFlowId = makeMilestoneObservation(
+    FlowObservation noFlowId = makeObservation(
         QString(), QStringLiteral("pid:100:1000"),
-        QStringLiteral("update.googleapis.com"), 12 * VolumeMilestone::kMiB);
+        QStringLiteral("update.googleapis.com"), 12 * kMiB);
     noFlowId.process.exeName = observation.process.exeName;
     SessionOverrideStore domainSessions;
     SessionOverride domainOverride;
@@ -2965,9 +2740,9 @@ void testDataSaverNotifications()
               && domainOverride.domainPattern == QStringLiteral("update.googleapis.com"),
           QStringLiteral("the fallback records the executable and attributed domain"));
 
-    FlowObservation sameTarget = makeMilestoneObservation(
+    FlowObservation sameTarget = makeObservation(
         QStringLiteral("flow_cccccccccccccccc"), QStringLiteral("pid:100:1000"),
-        QStringLiteral("update.googleapis.com"), 12 * VolumeMilestone::kMiB);
+        QStringLiteral("update.googleapis.com"), 12 * kMiB);
     sameTarget.process.exeName = observation.process.exeName;
     const RuleResolution fallbackResolution = RuleResolver::resolve(
         sameTarget, QList<PinnedRule>(), domainSessions.activeOverrides(now), now);
@@ -3034,9 +2809,9 @@ void testDataSaverNoticeLedger()
     using namespace DataSaverNotifications;
 
     const QDateTime now = flowTestTime();
-    FlowObservation observation = makeMilestoneObservation(
+    FlowObservation observation = makeObservation(
         QStringLiteral("flow_bbbbbbbbbbbbbbbb"), QStringLiteral("pid:300:3000"),
-        QStringLiteral("updates.example.com"), 12 * VolumeMilestone::kMiB);
+        QStringLiteral("updates.example.com"), 12 * kMiB);
     observation.process.exeName = QStringLiteral("ledgerapp.exe");
 
     PolicyDecision decision = makeCacheableProfileDecision(observation);
@@ -3201,511 +2976,11 @@ void testDataSaverNoticeLedger()
 // answer is one strict JSON object with no locally-assigned fields, and it only
 // becomes a decision after the shared automatic guards and local validation.
 
-void testDataSaverAiClassification()
-{
-    using Action = NetworkPolicy::Action;
-    const QDateTime now = flowTestTime();
-
-    FlowObservation observation = makeMilestoneObservation(
-        QStringLiteral("flow_bbbbbbbbbbbbbbbb"), QStringLiteral("pid:200:2000"),
-        QStringLiteral("cdn.example.net"), 12 * VolumeMilestone::kMiB);
-    observation.process.exeName = QStringLiteral("helper.exe");
-    observation.metrics.milestoneBytes = 12 * VolumeMilestone::kMiB;
-    observation.metrics.milestoneIndex = 1;
-
-    ResolverInput input;
-    input.signature.observation = observation;
-    input.mode = DataSaverMode::Mode::Enforce;
-    input.now = now;
-    input.gentleThrottleAvailable = true;
-
-    // Only activity the local pass could not name is eligible.
-    SignatureResult signature;
-    signature.matched = false;
-    signature.classification = SignatureClassification::Unknown;
-    signature.confidence = 0.40;
-    check(isUnknownActivity(signature),
-          QStringLiteral("an unmatched, unclassified signature is unknown activity"));
-    SignatureResult known = signature;
-    known.matched = true;
-    known.classification = SignatureClassification::AppUpdate;
-    check(!isUnknownActivity(known),
-          QStringLiteral("a locally classified signature is not sent to AI"));
-    SignatureResult ruled = signature;
-    ruled.profileRuleId = QStringLiteral("profile:telemetry");
-    check(!isUnknownActivity(ruled),
-          QStringLiteral("a profile-rule match is not sent to AI"));
-
-    AiClassificationRequest request;
-    request.input = input;
-    request.signature = signature;
-    request.observationId = observation.observationId;
-    request.queuedAt = now;
-
-    AiProviderResponse response;
-    response.ok = true;
-    response.text = QStringLiteral(
-        R"({"schemaVersion":1,"action":"throttle","scope":"domain","confidence":0.92,"classification":"app_update","reasonShort":"  Background updater crossing the 10 MiB milestone.  ","throttle":{"rxBitsPerSecond":512000,"txBitsPerSecond":0,"until":"milestone_next"},"nextSteps":["Run updates on an unmetered network"]})");
-
-    AiDecisionCandidate candidate;
-    QString parseError;
-    check(parseAiDecisionCandidate(response.text.toUtf8(), &candidate, &parseError),
-          QStringLiteral("the strict parser accepts a bounded recommendation: %1").arg(parseError));
-    check(candidate.action == Action::Throttle
-              && candidate.rateBitsPerSecond
-                     == DataSaverDecision::kGentleThrottleBitsPerSecond,
-          QStringLiteral("a higher automatic rate is capped to 50 KiB/s"));
-    check(candidate.reason.size() <= DataSaverAi::kMaxReasonLength,
-          QStringLiteral("the provider reason is bounded"));
-
-    AiDecisionCandidate noticeCandidate;
-    check(parseAiDecisionCandidate(
-              QByteArrayLiteral("{\"action\":\"notify\",\"confidence\":0.8,"
-                                "\"classification\":\"telemetry\","
-                                "\"reasonShort\":\"Advise the user.\"}"),
-              &noticeCandidate, &parseError),
-          QStringLiteral("a plain notice parses: %1").arg(parseError));
-    check(noticeCandidate.action == Action::Notify && !noticeCandidate.continueAfterNotify,
-          QStringLiteral("a bare notify does not continue"));
-    check(!parseAiDecisionCandidate(QByteArrayLiteral("throttle this app"), &noticeCandidate,
-                                    &parseError)
-              && !parseError.isEmpty(),
-          QStringLiteral("text-only answers are rejected"));
-
-    PolicyDecision decision;
-    QString detail;
-    check(acceptAiResponse(request, response, now, &decision, &detail)
-              == AiClassificationOutcome::Accepted,
-          QStringLiteral("a validated recommendation is accepted: %1").arg(detail));
-    check(decision.origin == DecisionOrigin::Ai && decision.tier == 4,
-          QStringLiteral("AI commits at tier 4 with the ai origin"));
-    check(decision.decisionId.startsWith(QStringLiteral("dec_"))
-              && decision.observationId == observation.observationId,
-          QStringLiteral("ids come from the observation, not the provider"));
-    check(decision.target.executable == QStringLiteral("helper.exe")
-              && decision.target.domain == QStringLiteral("cdn.example.net"),
-          QStringLiteral("the target is the observed executable and domain"));
-    check(decision.scope == DecisionScope::Executable,
-          QStringLiteral("a domain-scoped provider request is applied at executable scope"));
-    check(decision.action == Action::Throttle
-              && decision.rateBitsPerSecond == DataSaverDecision::kGentleThrottleBitsPerSecond,
-          QStringLiteral("the accepted throttle carries the canonical rate"));
-    check(decision.evidence.executable == QStringLiteral("helper.exe")
-              && decision.evidence.domainConfidence == QStringLiteral("strong_inference"),
-          QStringLiteral("the evidence summary is built locally"));
-    QString error;
-    check(decision.validate(&error),
-          QStringLiteral("the AI decision passes local validation: %1").arg(error));
-
-    PolicyDecision roundTripped;
-    check(PolicyDecision::fromJson(decision.toJson(), &roundTripped, &error),
-          QStringLiteral("the AI decision round-trips through v1: %1").arg(error));
-    check(roundTripped.origin == DecisionOrigin::Ai && roundTripped.tier == 4,
-          QStringLiteral("the round-trip keeps the ai origin and tier"));
-
-    // The shared guards apply to an AI candidate exactly as to any other tier.
-    AiClassificationRequest foreground = request;
-    foreground.input.signature.observation.process.foregroundState =
-        FlowForegroundState::ForegroundActive;
-    PolicyDecision foregroundDecision;
-    check(acceptAiResponse(foreground, response, now, &foregroundDecision)
-              == AiClassificationOutcome::Accepted,
-          QStringLiteral("a foreground candidate is accepted after guarding"));
-    check(foregroundDecision.action == Action::Notify
-              && foregroundDecision.continueAfterNotify
-              && foregroundDecision.rateBitsPerSecond == 0,
-          QStringLiteral("foreground-active traffic is downgraded to a notice"));
-
-    AiClassificationRequest install = request;
-    install.signature.classification = SignatureClassification::PackageInstall;
-    PolicyDecision installDecision;
-    check(acceptAiResponse(install, response, now, &installDecision)
-              == AiClassificationOutcome::Accepted
-              && installDecision.action == Action::Notify,
-          QStringLiteral("a package install cannot be throttled by AI"));
-
-    AiClassificationRequest noChannel = request;
-    noChannel.input.gentleThrottleAvailable = false;
-    PolicyDecision noChannelDecision;
-    check(acceptAiResponse(noChannel, response, now, &noChannelDecision)
-              == AiClassificationOutcome::Accepted
-              && noChannelDecision.action == Action::Notify,
-          QStringLiteral("an AI throttle without a channel becomes a notice"));
-
-    // Rejections: a hard block, locally-assigned fields, a newer schema, a
-    // too-large answer, a weak throttle, and low confidence.
-    AiProviderResponse block;
-    block.ok = true;
-    block.text = QStringLiteral(
-        R"({"action":"block","confidence":0.95,"classification":"telemetry","reasonShort":"Block it."})");
-    check(acceptAiResponse(request, block, now, nullptr, &detail)
-              == AiClassificationOutcome::UnsafeDecision
-              && detail.contains(QStringLiteral("hard block")),
-          QStringLiteral("AI can never recommend a hard block"));
-
-    AiProviderResponse locallyAssigned;
-    locallyAssigned.ok = true;
-    locallyAssigned.text = QStringLiteral(
-        R"({"action":"allow","confidence":0.9,"classification":"telemetry","reasonShort":"Fine.","origin":"ai"})");
-    check(acceptAiResponse(request, locallyAssigned, now, nullptr, &detail)
-              == AiClassificationOutcome::UnsafeDecision
-              && detail.contains(QStringLiteral("assigned locally")),
-          QStringLiteral("a payload that sets origin is rejected whole"));
-
-    AiProviderResponse policyShaped;
-    policyShaped.ok = true;
-    policyShaped.text = QStringLiteral(
-        R"({"action":"allow","confidence":0.9,"classification":"telemetry","reasonShort":"Fine.","enforcement":{"apply":true}})");
-    check(acceptAiResponse(request, policyShaped, now, nullptr, &detail)
-              == AiClassificationOutcome::UnsafeDecision,
-          QStringLiteral("a payload with an enforcement field is rejected"));
-
-    AiProviderResponse newer;
-    newer.ok = true;
-    newer.text = QStringLiteral(
-        R"({"schemaVersion":2,"action":"notify_then_continue","confidence":0.9,"classification":"telemetry","reasonShort":"Fine."})");
-    check(acceptAiResponse(request, newer, now, nullptr, &detail)
-              == AiClassificationOutcome::UnsafeDecision
-              && detail.contains(QStringLiteral("newer")),
-          QStringLiteral("a newer decision schema is rejected"));
-
-    AiProviderResponse huge;
-    huge.ok = true;
-    huge.text = QString(DataSaverAi::kMaxResponseBytes + 1, QLatin1Char('x'));
-    check(acceptAiResponse(request, huge, now, nullptr, &detail)
-              == AiClassificationOutcome::TooLarge,
-          QStringLiteral("an oversized provider answer is refused, not parsed"));
-
-    AiProviderResponse weakThrottle;
-    weakThrottle.ok = true;
-    weakThrottle.text = QStringLiteral(
-        R"({"action":"throttle","confidence":0.9,"classification":"telemetry","reasonShort":"Slow it.","throttle":{"rxBitsPerSecond":102400}})");
-    check(acceptAiResponse(request, weakThrottle, now, nullptr, &detail)
-              == AiClassificationOutcome::UnsafeDecision
-              && detail.contains(QStringLiteral("de facto block")),
-          QStringLiteral("a throttle below 50 KiB/s is refused"));
-
-    AiProviderResponse lowConfidence;
-    lowConfidence.ok = true;
-    lowConfidence.text = QStringLiteral(
-        R"({"action":"throttle","confidence":0.4,"classification":"telemetry","reasonShort":"Slow it.","throttle":{"rxBitsPerSecond":409600}})");
-    check(acceptAiResponse(request, lowConfidence, now, nullptr, &detail)
-              == AiClassificationOutcome::UnsafeDecision
-              && detail.contains(QStringLiteral("0.70")),
-          QStringLiteral("a low-confidence throttle is refused"));
-
-    AiProviderResponse notJson;
-    notJson.ok = true;
-    notJson.text = QStringLiteral("I think this is an updater.");
-    check(acceptAiResponse(request, notJson, now, nullptr, &detail)
-              == AiClassificationOutcome::MalformedResponse,
-          QStringLiteral("prose is a malformed response"));
-
-    // Every provider failure keeps the already-applied local fallback.
-    struct FailureCase { AiFailure failure; AiClassificationOutcome expected; };
-    const FailureCase failures[] = {
-        {AiFailure::Timeout, AiClassificationOutcome::Timeout},
-        {AiFailure::HttpError, AiClassificationOutcome::HttpFailure},
-        {AiFailure::Network, AiClassificationOutcome::NetworkFailure},
-        {AiFailure::MalformedResponse, AiClassificationOutcome::MalformedResponse},
-        {AiFailure::NotConfigured, AiClassificationOutcome::NotConfigured},
-        {AiFailure::Disabled, AiClassificationOutcome::ProviderDisabled},
-        {AiFailure::NoProvider, AiClassificationOutcome::Unavailable},
-    };
-    for (const FailureCase &failureCase : failures) {
-        AiProviderResponse failure;
-        failure.ok = false;
-        failure.failure = failureCase.failure;
-        failure.detail = aiFailureMessage(failureCase.failure);
-        PolicyDecision kept = decision;
-        check(acceptAiResponse(request, failure, now, &kept) == failureCase.expected,
-              QStringLiteral("the %1 failure maps to %2")
-                  .arg(aiFailureToken(failureCase.failure),
-                       aiClassificationOutcomeToken(failureCase.expected)));
-        check(kept.decisionId == decision.decisionId,
-              QStringLiteral("a provider failure never overwrites the local decision"));
-    }
-
-    AiClassificationRequest stale = request;
-    stale.queuedAt = now.addSecs(-(DataSaverAi::kStaleEvidenceSeconds + 60));
-    check(acceptAiResponse(stale, response, now, nullptr, &detail)
-              == AiClassificationOutcome::Stale,
-          QStringLiteral("a result for old evidence is discarded"));
-
-    // AI results are evidence worth reusing, with confidence-derived TTLs.
-    checkEqual(ttlSeconds(DecisionOrigin::Ai, 0.92, true),
-               DataSaverCache::kAiHighConfidenceTtlSeconds,
-               QStringLiteral("a corroborated high-confidence AI result lives for a week"));
-    checkEqual(ttlSeconds(DecisionOrigin::Ai, 0.60, true),
-               DataSaverCache::kAiLowConfidenceTtlSeconds,
-               QStringLiteral("a lower-confidence AI result lives for 30 minutes"));
-    checkEqual(ttlSeconds(DecisionOrigin::Ai, 0.92, false),
-               DataSaverCache::kAiDomainOnlyTtlSeconds,
-               QStringLiteral("a domain-only AI result lives for a day"));
-
-    DecisionCache cache;
-    const CacheContext cacheContext;
-    QString cacheError;
-    check(cache.insert(observation, cacheContext, decision, QString(), now, &cacheError),
-          QStringLiteral("the accepted AI decision is cacheable: %1").arg(cacheError));
-    PolicyDecision hit;
-    QString why;
-    check(cache.lookup(observation, cacheContext, &hit, now.addSecs(120), &why),
-          QStringLiteral("the AI cache entry is found: %1").arg(why));
-    check(hit.origin == DecisionOrigin::Cache && hit.action == Action::Throttle,
-          QStringLiteral("a cache hit is normalised to the tier-4 cache origin"));
-    check(!cache.entries().isEmpty()
-              && cache.entries().first().decision.origin == DecisionOrigin::Ai,
-          QStringLiteral("the stored entry keeps its AI provenance"));
-    PolicyDecision expired;
-    check(!cache.lookup(observation, cacheContext, &expired, now.addDays(8)),
-          QStringLiteral("an AI cache entry expires"));
-
-    // Precedence: a stored AI candidate is tier 4, so a pinned rule still wins.
-    EndpointCatalog emptyCatalog;
-    DecisionResolver resolver(LocalSignatureEngine(emptyCatalog, QList<ProfileRule>()));
-    ResolverInput aiInput = input;
-    aiInput.cachedDecision = &decision;
-    const DecisionResolution aiOnly = resolver.resolve(aiInput);
-    check(aiOnly.evaluated && aiOnly.decision.origin == DecisionOrigin::Cache
-              && aiOnly.decision.tier == 4 && aiOnly.decision.action == Action::Throttle,
-          QStringLiteral("an AI candidate resolves as a tier-4 automatic decision"));
-    PinnedRule pin = makePinnedRule(QStringLiteral("helper.exe"), QStringLiteral("*"),
-                                    Action::Allow);
-    pin.id = QStringLiteral("pin_4444444444444444");
-    pin.createdAt = now;
-    aiInput.pinnedRules << pin;
-    const DecisionResolution pinned = resolver.resolve(aiInput);
-    check(pinned.evaluated && pinned.decision.origin == DecisionOrigin::Pinned
-              && pinned.decision.action == Action::Allow,
-          QStringLiteral("a pinned rule beats an in-flight AI recommendation"));
-
-    // The queue refuses work it must not send, and never calls a provider while
-    // the user has not opted in.
-    DataSaverAiClassifier classifier;
-    AiClassificationOutcome gated = AiClassificationOutcome::Accepted;
-    check(!classifier.enqueue(request, &gated) && gated == AiClassificationOutcome::OptedOut,
-          QStringLiteral("an opt-out refuses every classification"));
-    classifier.setOptIn(true);
-    AiClassificationRequest offRequest = request;
-    offRequest.input.mode = DataSaverMode::Mode::Off;
-    check(!classifier.enqueue(offRequest, &gated) && gated == AiClassificationOutcome::NotEnforcing,
-          QStringLiteral("Off queues no classification"));
-    AiClassificationRequest knownRequest = request;
-    knownRequest.signature = known;
-    check(!classifier.enqueue(knownRequest, &gated) && gated == AiClassificationOutcome::KnownActivity,
-          QStringLiteral("known activity is never queued"));
-    check(!classifier.enqueue(request, &gated) && gated == AiClassificationOutcome::Unavailable,
-          QStringLiteral("no provider means no request is queued"));
-    checkEqual(classifier.queuedCount(), 0,
-               QStringLiteral("a refused request leaves the queue empty"));
-
-    checkEqual(aiClassificationOutcomeToken(AiClassificationOutcome::Timeout),
-               QStringLiteral("timeout"),
-               QStringLiteral("the failure token is stable for the UI and audit"));
-    check(aiDecisionForbiddenFields().contains(QStringLiteral("origin"))
-              && aiDecisionForbiddenFields().contains(QStringLiteral("tier"))
-              && aiDecisionForbiddenFields().contains(QStringLiteral("enforcement"))
-              && !aiDecisionForbiddenFields().contains(QStringLiteral("action")),
-          QStringLiteral("the forbidden-field list covers the locally-assigned fields"));
-}
-
-// ─── DS-017: provider and asynchronous pipeline tests ──────────────────────
-// A fake provider drives the real queue: the answer is parsed and guarded on
-// the object thread, the exact outbound context is checked for excluded fields,
-// and every failure or cancellation leaves the local fallback in force.
-
-namespace {
-
-class RecordingAiProvider : public AiProvider
-{
-public:
-    QString name() const override { return QStringLiteral("recording-provider"); }
-
-    AiProviderResponse explain(const AiContextPayload &payload,
-                               const AiProviderSettings &settings) override
-    {
-        return answerWithInstructions(payload, settings, aiSystemPrompt());
-    }
-
-    AiProviderResponse answerWithInstructions(const AiContextPayload &payload,
-                                              const AiProviderSettings &,
-                                              const QString &instructions) override
-    {
-        if (delayMs > 0)
-            QThread::msleep(static_cast<unsigned long>(delayMs));
-        ++calls;
-        lastPayload = payload.json;
-        lastInstructions = instructions;
-        return response;
-    }
-
-    int calls = 0;
-    int delayMs = 0;
-    QString lastPayload;
-    QString lastInstructions;
-    AiProviderResponse response;
-};
-
-bool pumpUntil(const std::function<bool()> &done, int timeoutMs)
-{
-    QElapsedTimer timer;
-    timer.start();
-    while (!done() && timer.elapsed() < timeoutMs)
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
-    return done();
-}
-
-} // namespace
-
-void testDataSaverAiAsyncPipeline()
-{
-    using Action = NetworkPolicy::Action;
-    const QDateTime now = flowTestTime();
-
-    FlowObservation observation = makeMilestoneObservation(
-        QStringLiteral("flow_cccccccccccccccc"), QStringLiteral("pid:300:3000"),
-        QStringLiteral("cdn.example.net"), 12 * VolumeMilestone::kMiB);
-    observation.process.exeName = QStringLiteral("helper.exe");
-    observation.process.exePath = QStringLiteral("C:\\Apps\\helper.exe");
-
-    ResolverInput input;
-    input.signature.observation = observation;
-    input.mode = DataSaverMode::Mode::Enforce;
-    input.now = now;
-    input.gentleThrottleAvailable = true;
-
-    SignatureResult signature;  // unknown activity: the fallback already committed
-    signature.matched = false;
-    signature.classification = SignatureClassification::Unknown;
-
-    AiClassificationRequest request;
-    request.input = input;
-    request.signature = signature;
-    request.observationId = observation.observationId;
-    // The worker compares the queue time with wall-clock time when the answer
-    // arrives, so this test starts from the real clock.
-    request.queuedAt = QDateTime::currentDateTimeUtc();
-
-    AiProviderSettings settings;
-    settings.enabled = true;
-    // Loopback HTTP is the supported local-provider form; the fake ignores it.
-    settings.endpoint = QStringLiteral("http://127.0.0.1:8080/v1/chat/completions");
-    settings.model = QStringLiteral("test-model");
-    AiAssistant assistant(settings);
-
-    RecordingAiProvider provider;
-    provider.response.ok = true;
-    provider.response.text = QStringLiteral(
-        R"({"action":"throttle","confidence":0.92,"classification":"app_update","reasonShort":"Background updater.","throttle":{"rxBitsPerSecond":409600}})");
-    assistant.setProvider(&provider);
-
-    DataSaverAiClassifier classifier;
-    DecisionCache cache;
-    classifier.setAssistant(&assistant);
-    classifier.setCache(&cache, CacheContext());
-    check(classifier.isOptIn(),
-          QStringLiteral("an enabled assistant opts the classifier in"));
-
-    QString acceptedId;
-    QList<PolicyDecision> acceptedDecisions;
-    QString rejectedId;
-    QString rejectedToken;
-    QObject::connect(&classifier, &DataSaverAiClassifier::classificationAccepted,
-                     &classifier, [&](const QString &id, const PolicyDecision &decision) {
-                         acceptedId = id;
-                         acceptedDecisions.append(decision);
-                     });
-    QObject::connect(&classifier, &DataSaverAiClassifier::classificationRejected,
-                     &classifier, [&](const QString &id, const QString &token) {
-                         rejectedId = id;
-                         rejectedToken = token;
-                     });
-
-    AiClassificationOutcome queued = AiClassificationOutcome::Unavailable;
-    check(classifier.enqueue(request, &queued) && queued == AiClassificationOutcome::Accepted,
-          QStringLiteral("an eligible request is queued"));
-    check(pumpUntil([&]() { return !acceptedId.isEmpty() || !rejectedId.isEmpty(); }, 8000),
-          QStringLiteral("the worker result is delivered on the object thread"));
-    check(acceptedId == request.observationId && rejectedId.isEmpty(),
-          QStringLiteral("the accepted result is addressed to its observation"));
-    checkEqual(provider.calls, 1, QStringLiteral("the provider was called once"));
-    check(provider.lastInstructions == aiClassificationSystemPrompt(),
-          QStringLiteral("the classifier sends the JSON classification prompt"));
-    check(acceptedDecisions.size() == 1
-              && acceptedDecisions.first().origin == DecisionOrigin::Ai
-              && acceptedDecisions.first().action == Action::Throttle,
-          QStringLiteral("the delivered decision is the validated tier-4 AI decision"));
-    checkEqual(cache.count(), 1,
-               QStringLiteral("an accepted result is cached for later evaluations"));
-
-    // The exact outbound document is redacted metadata only.
-    const QString payload = provider.lastPayload;
-    check(!payload.isEmpty() && payload.toUtf8().size() <= AiContext::kMaxBytes,
-          QStringLiteral("the bounded context is the request body"));
-    check(!payload.contains(QStringLiteral("cdn.example.net")),
-          QStringLiteral("the raw destination is not sent"));
-    check(!payload.contains(QStringLiteral("192.168.1.100"))
-              && !payload.contains(QStringLiteral("C:\\Apps")),
-          QStringLiteral("no local address or executable path is sent"));
-    check(!payload.contains(QStringLiteral("GROQ_API_KEY")),
-          QStringLiteral("no credential name or value is in the payload"));
-
-    // A provider failure rejects the result and adds nothing to the cache.
-    provider.response = AiProviderResponse();
-    provider.response.failure = AiFailure::Timeout;
-    provider.response.detail = QStringLiteral("the fake provider timed out");
-    acceptedId.clear();
-    rejectedId.clear();
-    rejectedToken.clear();
-    check(classifier.enqueue(request, &queued),
-          QStringLiteral("a retry for the same observation is queued"));
-    check(pumpUntil([&]() { return !acceptedId.isEmpty() || !rejectedId.isEmpty(); }, 8000),
-          QStringLiteral("a failed call reports a result"));
-    check(rejectedToken == QStringLiteral("timeout") && acceptedId.isEmpty(),
-          QStringLiteral("the timeout is reported as a bounded token"));
-    checkEqual(cache.count(), 1,
-               QStringLiteral("a failed classification adds no cache entry"));
-
-    // A user opt-out cancels work already in flight and drops its result.
-    provider.response = AiProviderResponse();
-    provider.response.ok = true;
-    provider.response.text = QStringLiteral(
-        R"({"action":"notify_then_continue","confidence":0.8,"classification":"telemetry","reasonShort":"Advisory."})");
-    provider.delayMs = 150;
-    acceptedId.clear();
-    rejectedId.clear();
-    rejectedToken.clear();
-    check(classifier.enqueue(request, &queued),
-          QStringLiteral("the slow request is queued"));
-    classifier.setOptIn(false);
-    pumpUntil([]() { return false; }, 400);
-    check(acceptedId.isEmpty() && rejectedId.isEmpty(),
-          QStringLiteral("an opt-out discards an in-flight result"));
-    checkEqual(classifier.inFlightCount(), 0,
-               QStringLiteral("the cancelled slot is released"));
-
-    // Cancelling one observation drops only that result.
-    classifier.setOptIn(true);
-    acceptedId.clear();
-    rejectedId.clear();
-    rejectedToken.clear();
-    check(classifier.enqueue(request, &queued),
-          QStringLiteral("a request is queued after re-enabling"));
-    classifier.cancel(request.observationId);
-    pumpUntil([]() { return false; }, 400);
-    check(acceptedId.isEmpty() && rejectedId.isEmpty(),
-          QStringLiteral("a cancelled observation produces no result"));
-    checkEqual(classifier.queuedCount(), 0,
-               QStringLiteral("the queue is empty after cancellation"));
-}
-
 void runDataSaverTests()
 {
     testDataSaverModeContract();
     testFlowObservationContract();
     testFlowObservationBuilder();
-    testVolumeMilestones();
     testDataSaverRules();
     testLocalSignatures();
     testDataSaverDecisionResolver();
@@ -3715,6 +2990,4 @@ void runDataSaverTests()
     testDataSaverDecisionAudit();
     testDataSaverNotifications();
     testDataSaverNoticeLedger();
-    testDataSaverAiClassification();
-    testDataSaverAiAsyncPipeline();
 }

@@ -317,10 +317,17 @@ QJsonObject toJson(const FlowObservation &observation)
     metrics.insert(QStringLiteral("durationMs"), observation.metrics.durationMs);
     metrics.insert(QStringLiteral("rateRxBitsPerSecond"),
                    static_cast<qint64>(observation.metrics.rateRxBitsPerSecond));
-    metrics.insert(QStringLiteral("milestoneBytes"),
-                   static_cast<qint64>(observation.metrics.milestoneBytes));
-    metrics.insert(QStringLiteral("milestoneIndex"), observation.metrics.milestoneIndex);
     object.insert(QStringLiteral("metrics"), metrics);
+
+    if (!observation.trigger.activityCategory.isEmpty()
+        || !observation.trigger.activityEventId.isEmpty()) {
+        QJsonObject trigger;
+        trigger.insert(QStringLiteral("activityCategory"),
+                       observation.trigger.activityCategory);
+        trigger.insert(QStringLiteral("activityEventId"),
+                       observation.trigger.activityEventId);
+        object.insert(QStringLiteral("trigger"), trigger);
+    }
 
     QJsonObject ux;
     ux.insert(QStringLiteral("blockingToUser"), observation.uxSignals.blockingToUser);
@@ -491,14 +498,15 @@ bool fromJson(const QJsonObject &object, FlowObservation *observation, QString *
                                  &number, error))
         return false;
     parsed.metrics.rateRxBitsPerSecond = static_cast<quint64>(number);
-    if (!readRequiredNonNegative(metricsObject, QStringLiteral("milestoneBytes"),
-                                 &number, error))
-        return false;
-    parsed.metrics.milestoneBytes = static_cast<quint64>(number);
-    if (!readRequiredNonNegative(metricsObject, QStringLiteral("milestoneIndex"),
-                                 &number, error))
-        return false;
-    parsed.metrics.milestoneIndex = static_cast<int>(qMin<qint64>(number, 0x7FFFFFFF));
+
+    const QJsonValue triggerValue = object.value(QStringLiteral("trigger"));
+    if (triggerValue.isObject()) {
+        const QJsonObject triggerObject = triggerValue.toObject();
+        parsed.trigger.activityCategory =
+            triggerObject.value(QStringLiteral("activityCategory")).toString();
+        parsed.trigger.activityEventId =
+            triggerObject.value(QStringLiteral("activityEventId")).toString();
+    }
 
     const QJsonValue uxValue = object.value(QStringLiteral("uxSignals"));
     if (!uxValue.isObject())
@@ -627,10 +635,6 @@ void FlowObservationBuilder::addSample(const FlowCaptureSample &sample)
     flow.exeVersion = sample.executableVersion;
     flow.multiplexed = flow.multiplexed || sample.multiplexed;
     flow.lastTimestamp = sample.timestamp;
-    if (sample.milestoneIndex > 0 || sample.milestoneBytes > 0) {
-        flow.milestoneBytes = sample.milestoneBytes;
-        flow.milestoneIndex = sample.milestoneIndex;
-    }
 
     switch (sample.foreground) {
     case FlowCaptureSample::Foreground::App:
@@ -734,8 +738,6 @@ QList<FlowObservation> FlowObservationBuilder::observations() const
         observation.metrics.txBytes = state.txBytes;
         observation.metrics.durationMs = qMax<qint64>(0, state.lastMs - state.startMs);
         observation.metrics.rateRxBitsPerSecond = state.rateRxBitsPerSecond;
-        observation.metrics.milestoneBytes = state.milestoneBytes;
-        observation.metrics.milestoneIndex = state.milestoneIndex;
 
         list.append(observation);
     }

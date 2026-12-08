@@ -7,7 +7,7 @@
 
 Activity is a user-facing record of meaningful network usage and control outcomes. It is not a packet log and it is not a record of every telemetry sample. Samples update the usage charts continuously; an Activity event is added only when a detector or an approved audit-event mapping says the user has something useful to know.
 
-A usage event is evidence, not a verdict. A spike, large background transfer, or unrecognized flow does not by itself mean the application is malicious. Detector-generated Activity events do not change policy or enforce controls.
+A usage event is evidence, not a verdict. A spike, large background transfer, or unrecognized flow does not by itself mean the application is malicious. Detector-generated Activity events carry no verdict of their own, but a newly accepted one is the evaluation trigger for Data Saver. Activity never chooses the action and never enforces: Data Saver resolves the application against its own local rules.
 
 ## Data Flow
 
@@ -18,6 +18,8 @@ Network capture and process attribution
       -> Activity::SeriesStore (usage history; persisted to Oasis_ActivitySeries.json)
       -> Activity::Detector::observe (qualifies notable usage events)
       -> bounded Activity event feed (deduplicated, maximum 800 entries)
+      -> ActivityService::notableEvent
+          -> NetworkWidget::evaluateDataSaverForActivity (app-level evaluation trigger)
 
 AuditEventStore::changed
   -> ActivityService::refreshAuditEvents

@@ -50,13 +50,17 @@ public:
 signals:
     void updated();
     void eventsChanged();
+    /// One newly accepted detector event. Activity owns the thresholds; this is
+    /// the trigger other services consume instead of running their own volume
+    /// accounting. Audit-derived Policy/Respawn cards are not emitted here.
+    void notableEvent(const Activity::Event &event);
 
 private slots:
     void onDashboardUpdated(const TopConsumers::Summary &summary);
     void refreshAuditEvents();
 
 private:
-    void appendEvent(const Activity::Event &event);
+    bool appendEvent(const Activity::Event &event);
 
     NetworkWidget *m_network = nullptr;
     Activity::SeriesStore m_series;

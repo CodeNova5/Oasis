@@ -41,7 +41,7 @@ struct RecommendationContext
     ActivityClassification activity;
 
     bool foreground = false;
-    bool meteredConnection = false;
+
     /// An explicit user policy already covers this app; recommendations must not
     /// second-guess it.
     bool explicitPolicyCovers = false;

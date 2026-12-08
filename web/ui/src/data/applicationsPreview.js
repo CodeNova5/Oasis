@@ -93,7 +93,7 @@ const APPLICATIONS = [
     ],
     events: [
       { when: '2s ago', action: 'allow', title: 'Pinned allow rule matched', detail: 'cdn.steamcontent.com · download · content update' },
-      { when: '3m ago', action: 'observe', title: 'Milestone crossed', detail: '6 GiB downloaded this session; no limit applied.' },
+      { when: '3m ago', action: 'observe', title: 'Notable activity', detail: '6 GiB downloaded this session; no limit applied.' },
       { when: '18m ago', action: 'allow', title: 'Firewall allow evaluated', detail: 'Outbound connection to 23.45.78.12:443 permitted.' },
     ],
   }),

@@ -168,24 +168,6 @@ export function setDataSaverMode(mode) {
 }
 
 /**
- * The optional-AI panel snapshot: whether a provider is configured, the
- * persisted opt-in, and the exact bounded request the newest eligible
- * observation would send. The credential's value is never part of it.
- */
-export function getDataSaverAiStatus() {
-  return request('datasaver.ai.status');
-}
-
-/**
- * Switches the optional AI classification opt-in on or off. Enabling is
- * refused by the native side unless the provider is configured and its
- * environment credential is present.
- */
-export function setDataSaverAiOptIn(optIn) {
-  return request('datasaver.ai.set', { optIn: Boolean(optIn) });
-}
-
-/**
  * Applies one action of a delivered Data Saver notice. `action` is the token the
  * notice carried (allow_once, always_allow, inspect); Always Allow additionally
  * needs `confirmed: true`, which is the user's explicit confirmation.

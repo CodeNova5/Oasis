@@ -19,11 +19,11 @@
 #include "datasavernotification.h"
 #include "datasavercache.h"
 #include "datasaverdecision.h"
-#include "datasaverai.h"
 #include "datasaverenforcement.h"
+#include "attribution/aiprovider.h"
 #include "datasavermode.h"
 #include "flowobservation.h"
-#include "volumemilestone.h"
+#include "activity/activityevent.h"
 #include "throttlepolicymanager.h"
 #include "diagnostics.h"
 #include "enforcementrestore.h"
@@ -37,7 +37,6 @@
 #include "topconsumers.h"
 #include "attribution/recommendationengine.h"
 #include "attribution/recommendationfeedback.h"
-#include "attribution/aiprovider.h"
 
 class FirewallManager;
 class DashboardPanel;
@@ -100,12 +99,9 @@ signals:
     // Screen — Policies: one reconciliation pass finished, whether it was asked
     // for (Verify) or triggered by a policy change.
     void policyReconciliationFinished(const ReconciliationReport &report);
-    // DS-004: a volume milestone was accepted after dedupe. This is an
-    // evaluation trigger only; nothing is enforced from this signal.
-    void flowMilestoneReached(const MilestoneCrossing &crossing);
-    // DS-008: the resolver produced one validated decision for a milestone
-    // crossing, using the DS-007 evidence cache. DS-009 applies it; this widget
-    // does not enforce from the signal.
+    // DS-008: the resolver produced one validated decision for a notable
+    // Activity event, using the DS-007 evidence cache. DS-009 applies it; this
+    // widget does not enforce from the signal.
     void dataSaverDecisionResolved(const PolicyDecision &decision);
     // DS-011: one committed decision's notice, already deduplicated by the
     // process-wide NotificationCoordinator attached by the host. The notice is
@@ -128,13 +124,6 @@ private slots:
     void onCaptureError(const QString &msg);
     void onCaptureStarted();
     void onCaptureStopped();
-
-    // DS-013: one optional AI classification finished. The local decision was
-    // already applied before the request left the process.
-    void onDataSaverAiAccepted(const QString &observationId,
-                               const PolicyDecision &decision);
-    void onDataSaverAiRejected(const QString &observationId,
-                               const QString &outcomeToken);
 
     void onBandwidthDetected(const BandwidthEvent &event);
     void onThrottleApplied(const QString &executablePath, const ThrottleResult &result);
@@ -191,28 +180,16 @@ public:
     // from versioned settings at construction; the legacy Monitor state no
     // longer exists and a stored one migrates to Off.
     DataSaverMode::Mode dataSaverMode() const { return m_dataSaverMode; }
-    // DS-013: the optional AI classifier is off until the user opts in. Only
-    // unknown activity that already resolved to the tier-5 fallback is queued,
-    // and the answer is committed only through the normal resolver path. The
-    // choice is persisted through the provider settings, so it survives a
-    // restart; disabling also drops everything queued.
-    void setDataSaverAiOptIn(bool enabled);
-    bool dataSaverAiOptIn() const { return m_aiClassifier.isOptIn(); }
-    // DS-015: the page's AI panel reads these. A provider is configured when
-    // its token, endpoint, and model are acceptable, independent of the opt-in.
-    // The preview is assembled by the same helpers the classifier sends with,
-    // so the shown body cannot drift from the posted one, and no accessor here
-    // reads or returns the credential's value.
-    bool dataSaverAiConfigured() const;
-    AiProviderSettings dataSaverAiProviderSettings() const { return m_aiAssistant.settings(); }
-    bool dataSaverAiPreviewRequest(AiProviderRequest *request,
-                                   QString *reason = nullptr) const;
+    // DS-008: resolve one app-level notable Activity event through the evidence
+    // cache and route the result to DS-009 enforcement. Activity owns the
+    // thresholds; this only decides what, if anything, to enforce.
+    void evaluateDataSaverForActivity(const Activity::Event &event);
     // DS-011 actions on a delivered notice, addressed by the coordinator key the
     // notice carried. Allow Once writes a tier-2 session override that expires
     // on its own; Always Allow writes a tier-1 pinned rule and therefore needs
     // `confirmed`. Each returns false with a reason when the notice is no longer
     // held or the store refuses the write. Nothing is enforced here: the next
-    // milestone crossing resolves the new rule through the normal path.
+    // notable Activity event resolves the new rule through the normal path.
     bool allowOnceForNotice(const QString &notificationKey, QString *error = nullptr);
     bool alwaysAllowForNotice(const QString &notificationKey, bool confirmed,
                               QString *error = nullptr);
@@ -226,8 +203,8 @@ public:
     // card offers. Empty once the bounded notice evidence has evicted it.
     QString noticeKeyForDecision(const QString &decisionId) const;
     // DS-003: the current canonical evaluation inputs, aggregated from the
-    // capture batch. They are never persisted; DS-004 consumes them at
-    // milestone crossings.
+    // capture batch. They are never persisted; they describe the traffic behind
+    // a notable Activity event.
     QList<FlowObservation> currentFlowObservations() const;
     // Normalized paths the throttle manager is currently shaping, so a status
     // reader reports what is actually limited rather than what was requested.
@@ -239,9 +216,6 @@ public:
     // NG-041: the latest foreground sample. It is advisory, and its
     // associationFor() refuses a sample older than its freshness window.
     Oasis::ForegroundSnapshot foregroundSnapshot() const { return m_foregroundSnapshot; }
-    // NG-045/NG-046: re-read the provider settings saved from the Settings tab
-    // so the approval dialog uses them without a restart.
-    void reloadAiProviderSettings();
     // NG-052: open the application detail view for one process, or for an
     // executable the capture no longer shows. This is also the entry point a
     // notification uses, so a warning can be followed by its evidence.
@@ -331,10 +305,6 @@ private:
     // action token, the decision it reversed, and the rule it wrote.
     void recordNoticeAction(const DataSaverNotifications::DecisionNotice &notice,
                             const QString &actionToken, const QString &appliedRuleId);
-    // DS-008: resolve one accepted milestone crossing through the evidence
-    // cache and route the result to DS-009 enforcement.
-    void evaluateDataSaverCrossing(const FlowObservation &observation,
-                                   const MilestoneCrossing &crossing);
     // DS-009: audit an automatic-control outcome and surface a failure.
     void recordEnforcementOutcome(const EnforcementOutcome &outcome);
     void createPolicyForTarget(const PolicyTarget &target);
@@ -369,9 +339,8 @@ private:
     // clock adjustment cannot stretch a duration or a rate window.
     QElapsedTimer           m_flowClock;
     FlowObservationBuilder  m_flowObservationBuilder;
-    VolumeMilestoneEvaluator m_milestoneEvaluator;
     // DS-007/DS-008: the evidence cache is keyed by metadata only, loaded once
-    // at start, and consulted/populated on accepted milestone crossings.
+    // at start, and consulted/populated on notable Activity events.
     DecisionResolver m_decisionResolver;
     DecisionCache m_decisionCache;
     CacheContext m_decisionCacheContext;
@@ -424,24 +393,10 @@ private:
     // consults. Feedback changes future suggestions, never a policy.
     RecommendationEngine        m_recommendationEngine;
     RecommendationFeedbackStore m_recommendationFeedback;
-    // NG-045/NG-046: the opt-in provider and coordinator behind the approval
-    // flow. The assistant is loaded from persisted settings and stays disabled
-    // until the user configures it.
+    // NG-045/NG-046: the opt-in provider and assistant behind the explanation
+    // in the approval dialog. AI never chooses or applies a policy.
     std::unique_ptr<OpenAiCompatibleProvider> m_aiProvider;
     AiAssistant                 m_aiAssistant;
-    // DS-013: bounded asynchronous classification for unknown activity. Declared
-    // after the assistant so it is destroyed first and cannot outlive its
-    // provider. Accepted results are cached, then re-resolved on the normal
-    // path so pins and profile rules keep precedence.
-    DataSaverAiClassifier       m_aiClassifier;
-    QHash<QString, FlowObservation> m_aiPendingObservations;
-    // One provider attempt per observation, so a refused or failed answer can
-    // never loop the same evidence back into the queue.
-    QSet<QString>               m_aiAttemptedObservations;
-    // DS-015: the newest unknown-activity fallback, retained so the page can
-    // inspect the exact request before opting in. One bounded copy; nothing is
-    // sent until the classifier queues it.
-    AiClassificationRequest    m_aiPreviewRequest;
     // NG-050: bounded local audit trail of detections, decisions, policy
     // changes, enforcement outcomes, and attribution changes. It is persisted
     // by the store itself; nothing here uploads it.

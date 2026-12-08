@@ -123,7 +123,7 @@ void testRecommendationEngine()
     check(engine.recommend(defender).action == RecommendationAction::Throttle,
           QStringLiteral("a virus definition update is throttled"));
 
-    // Foreground transfers are left alone (or reviewed on a metered link).
+    // Foreground transfers are left alone.
     RecommendationContext download = contextFor(QStringLiteral("browser.exe"));
     download.observation.foreground = true;
     download.observation.bytesPerSecond = 2ULL * 1024ULL * 1024ULL;
@@ -135,10 +135,6 @@ void testRecommendationEngine()
           QStringLiteral("a foreground download gets a no-action recommendation"));
     check(!noAction.hasSuggestedPolicy(),
           QStringLiteral("no-action recommendations carry no policy"));
-
-    download.meteredConnection = true;
-    check(engine.recommend(download).action == RecommendationAction::ReviewSettings,
-          QStringLiteral("a foreground download on a metered link is reviewed"));
 
     // A foreground activity that would otherwise be throttled becomes a review.
     RecommendationContext foregroundUpdate = chrome;
@@ -465,7 +461,6 @@ void testAiContext()
     context.activity = classifier.classify(context.observation);
     context.bytesPerSecond = 4ULL * 1024ULL * 1024ULL;
     context.foreground = false;
-    context.meteredConnection = true;
 
     const Recommendation recommendation = engine.recommend(context);
     check(recommendation.action == RecommendationAction::Throttle,
@@ -513,8 +508,6 @@ void testAiContext()
                    activity.value(QStringLiteral("bytesPerSecond")).toDouble()),
                context.bytesPerSecond,
                QStringLiteral("only the aggregate rate is carried"));
-    checkEqual(activity.value(QStringLiteral("metered")).toBool(), true,
-               QStringLiteral("the metered session fact is carried"));
 
     const QJsonObject recommendationJson =
         root.value(QStringLiteral("recommendation")).toObject();

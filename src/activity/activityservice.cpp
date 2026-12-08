@@ -166,9 +166,10 @@ void ActivityService::onDashboardUpdated(const TopConsumers::Summary &summary)
         m_detector.observe(now, rates, summary.unresolvedBytes);
     bool added = false;
     for (const Activity::Event &event : detected) {
-        const int before = m_events.size();
-        appendEvent(event);
-        added = added || m_events.size() != before;
+        if (!appendEvent(event))
+            continue;
+        added = true;
+        emit notableEvent(event);
     }
 
     names.removeDuplicates();
@@ -276,10 +277,10 @@ void ActivityService::refreshAuditEvents()
     }
 }
 
-void ActivityService::appendEvent(const Activity::Event &event)
+bool ActivityService::appendEvent(const Activity::Event &event)
 {
     if (!event.isValid() || m_eventIds.contains(event.id))
-        return;
+        return false;
     m_eventIds.insert(event.id);
     m_events.append(event);
 
@@ -288,4 +289,5 @@ void ActivityService::appendEvent(const Activity::Event &event)
         const Activity::Event removed = m_events.takeFirst();
         m_eventIds.remove(removed.id);
     }
+    return true;
 }

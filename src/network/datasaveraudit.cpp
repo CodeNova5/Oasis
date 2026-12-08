@@ -103,7 +103,6 @@ QString originLabel(DecisionOrigin origin)
     case DecisionOrigin::Session: return QStringLiteral("session override");
     case DecisionOrigin::Profile: return QStringLiteral("profile match");
     case DecisionOrigin::Cache:   return QStringLiteral("cache hit");
-    case DecisionOrigin::Ai:      return QStringLiteral("ai classification");
     case DecisionOrigin::Fallback: return QStringLiteral("fallback");
     }
     return QStringLiteral("fallback");
@@ -121,9 +120,10 @@ QJsonObject detailObject(const DecisionRecord &record)
                                          : decision.observationId,
         64);
     details[QStringLiteral("flowId")] = bounded(record.observation.flow.flowId, 64);
-    details[QStringLiteral("milestoneIndex")] = record.observation.metrics.milestoneIndex;
-    details[QStringLiteral("milestoneBytes")] =
-        static_cast<double>(record.observation.metrics.milestoneBytes);
+    details[QStringLiteral("activityCategory")] =
+        bounded(record.observation.trigger.activityCategory, 32);
+    details[QStringLiteral("activityEventId")] =
+        bounded(record.observation.trigger.activityEventId, 64);
 
     details[QStringLiteral("origin")] = decisionOriginToken(decision.origin);
     details[QStringLiteral("automatic")] = decision.isAutomatic();
@@ -152,9 +152,14 @@ QJsonObject detailObject(const DecisionRecord &record)
         bounded(record.diagnostic, kMaxDiagnosticChars);
 
     QJsonObject evidence;
-    evidence[QStringLiteral("milestoneBytes")] =
-        static_cast<double>(decision.evidence.milestoneBytes);
-    evidence[QStringLiteral("milestoneIndex")] = decision.evidence.milestoneIndex;
+    evidence[QStringLiteral("activityCategory")] =
+        bounded(decision.evidence.activityCategory, 32);
+    evidence[QStringLiteral("activityEventId")] =
+        bounded(decision.evidence.activityEventId, 64);
+    evidence[QStringLiteral("activityVolumeBytes")] =
+        static_cast<double>(decision.evidence.activityVolumeBytes);
+    evidence[QStringLiteral("activityPeakBytesPerSecond")] =
+        static_cast<double>(decision.evidence.activityPeakBytesPerSecond);
     evidence[QStringLiteral("foregroundState")] =
         bounded(decision.evidence.foregroundState, 32);
     evidence[QStringLiteral("uxProfile")] =

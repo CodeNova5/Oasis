@@ -106,7 +106,6 @@ QDateTime utcValue(const QDateTime &value)
 QString cacheSourceTokenFromTokenSet(CacheSource source)
 {
     switch (source) {
-    case CacheSource::MeteredHotspot: return QStringLiteral("metered_hotspot");
     case CacheSource::ManualToggle: return QStringLiteral("manual_toggle");
     case CacheSource::BatterySaver: return QStringLiteral("battery_saver");
     }
@@ -123,10 +122,6 @@ QString cacheSourceToken(CacheSource source)
 bool cacheSourceFromToken(const QString &text, CacheSource *source)
 {
     const QString token = text.trimmed().toLower();
-    if (token == QStringLiteral("metered_hotspot")) {
-        if (source) *source = CacheSource::MeteredHotspot;
-        return true;
-    }
     if (token == QStringLiteral("manual_toggle")) {
         if (source) *source = CacheSource::ManualToggle;
         return true;
@@ -141,7 +136,7 @@ bool cacheSourceFromToken(const QString &text, CacheSource *source)
 QString CacheKey::canonical() const
 {
     return QStringList{executableKey, domainKey, processRole, foregroundState,
-                       receiveBucket, durationBucket, source}
+                       activityCategory, durationBucket, source}
         .join(QStringLiteral("\n"));
 }
 
@@ -149,18 +144,8 @@ bool CacheKey::operator==(const CacheKey &other) const
 {
     return executableKey == other.executableKey && domainKey == other.domainKey
            && processRole == other.processRole && foregroundState == other.foregroundState
-           && receiveBucket == other.receiveBucket && durationBucket == other.durationBucket
-           && source == other.source;
-}
-
-QString receiveBucket(quint64 rxBytes)
-{
-    constexpr quint64 mib = 1024ULL * 1024ULL;
-    if (rxBytes < 10 * mib) return QStringLiteral("below_10MB");
-    if (rxBytes < 25 * mib) return QStringLiteral("10_25MB");
-    if (rxBytes < 50 * mib) return QStringLiteral("25_50MB");
-    if (rxBytes < 100 * mib) return QStringLiteral("50_100MB");
-    return QStringLiteral("100MB_plus");
+           && activityCategory == other.activityCategory
+           && durationBucket == other.durationBucket && source == other.source;
 }
 
 QString durationBucket(qint64 durationMs)
@@ -196,7 +181,9 @@ CacheKey buildCacheKey(const FlowObservation &observation, const CacheContext &c
 
     key.processRole = roleToken(observation.process.role);
     key.foregroundState = foregroundToken(observation.process.foregroundState);
-    key.receiveBucket = receiveBucket(observation.metrics.rxBytes);
+    key.activityCategory = observation.trigger.activityCategory.trimmed();
+    if (key.activityCategory.isEmpty())
+        key.activityCategory = QStringLiteral("unspecified");
     key.durationBucket = durationBucket(observation.metrics.durationMs);
     key.source = cacheSourceTokenFromTokenSet(context.source);
     return key;
@@ -204,17 +191,13 @@ CacheKey buildCacheKey(const FlowObservation &observation, const CacheContext &c
 
 qint64 ttlSeconds(DecisionOrigin origin, double confidence, bool corroborated)
 {
+    Q_UNUSED(confidence)
+    Q_UNUSED(corroborated)
     switch (origin) {
     case DecisionOrigin::Profile:
         // Local signatures are the highest-confidence source in the contract
         // table: 30 days, or a catalog-version change, whichever comes first.
         return DataSaverCache::kProfileTtlSeconds;
-    case DecisionOrigin::Ai:
-        // DS-013: a domain-only result is reused for a day, a high-confidence
-        // corroborated one for a week, and anything between for 30 minutes.
-        if (!corroborated) return DataSaverCache::kAiDomainOnlyTtlSeconds;
-        return confidence + 1e-9 >= 0.85 ? DataSaverCache::kAiHighConfidenceTtlSeconds
-                                         : DataSaverCache::kAiLowConfidenceTtlSeconds;
     case DecisionOrigin::Pinned:
     case DecisionOrigin::Session:
     case DecisionOrigin::Fallback:
@@ -232,7 +215,7 @@ QJsonObject cacheEntryToJson(const CacheEntry &entry)
     key.insert(QStringLiteral("domainKey"), entry.key.domainKey);
     key.insert(QStringLiteral("processRole"), entry.key.processRole);
     key.insert(QStringLiteral("foregroundState"), entry.key.foregroundState);
-    key.insert(QStringLiteral("receiveBucket"), entry.key.receiveBucket);
+    key.insert(QStringLiteral("activityCategory"), entry.key.activityCategory);
     key.insert(QStringLiteral("durationBucket"), entry.key.durationBucket);
     key.insert(QStringLiteral("source"), entry.key.source);
 
@@ -308,8 +291,7 @@ bool cacheEntryFromJson(const QJsonObject &object, CacheEntry *entry, QString *e
         return fail(error, QStringLiteral("the cache entry's decision is invalid: %1")
                                .arg(decisionError));
     }
-    if (parsed.decision.origin != DecisionOrigin::Profile
-        && parsed.decision.origin != DecisionOrigin::Ai) {
+    if (parsed.decision.origin != DecisionOrigin::Profile) {
         return fail(error, QStringLiteral("the cache entry's decision is not a cacheable origin"));
     }
     if (parsed.decision.decisionId != parsed.decisionId) {
@@ -344,7 +326,7 @@ bool cacheEntryFromJson(const QJsonObject &object, CacheEntry *entry, QString *e
     const QStringList keyFields{
         QStringLiteral("executableKey"), QStringLiteral("domainKey"),
         QStringLiteral("processRole"), QStringLiteral("foregroundState"),
-        QStringLiteral("receiveBucket"), QStringLiteral("durationBucket"),
+        QStringLiteral("activityCategory"), QStringLiteral("durationBucket"),
         QStringLiteral("source")};
     for (const QString &field : keyFields) {
         if (!keyObject.value(field).isString() || keyObject.value(field).toString().isEmpty())
@@ -354,7 +336,8 @@ bool cacheEntryFromJson(const QJsonObject &object, CacheEntry *entry, QString *e
     parsed.key.domainKey = keyObject.value(QStringLiteral("domainKey")).toString();
     parsed.key.processRole = keyObject.value(QStringLiteral("processRole")).toString();
     parsed.key.foregroundState = keyObject.value(QStringLiteral("foregroundState")).toString();
-    parsed.key.receiveBucket = keyObject.value(QStringLiteral("receiveBucket")).toString();
+    parsed.key.activityCategory =
+        keyObject.value(QStringLiteral("activityCategory")).toString();
     parsed.key.durationBucket = keyObject.value(QStringLiteral("durationBucket")).toString();
     parsed.key.source = keyObject.value(QStringLiteral("source")).toString();
     if (fingerprintFor(parsed.key) != parsed.fingerprint) {
@@ -393,10 +376,8 @@ bool DecisionCache::insert(const FlowObservation &observation, const CacheContex
                            const QDateTime &now, QString *error)
 {
     if (!decision.validate(error)) return false;
-    if (decision.origin != DecisionOrigin::Profile
-        && decision.origin != DecisionOrigin::Ai) {
-        return fail(error, QStringLiteral(
-            "only a local profile or validated AI decision is cacheable"));
+    if (decision.origin != DecisionOrigin::Profile) {
+        return fail(error, QStringLiteral("only a local profile decision is cacheable"));
     }
     if (decision.action == Action::Block) {
         return fail(error, QStringLiteral("a cache entry may never carry a hard block"));

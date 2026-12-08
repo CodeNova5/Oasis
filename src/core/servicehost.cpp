@@ -36,6 +36,10 @@ void ServiceHost::start()
     // constructed but never shown: nothing here needs a visible widget.
     m_network = new NetworkWidget;
     m_activity = new ActivityService(m_network, this);
+    // Activity owns the detection thresholds, so a newly accepted notable
+    // event is the Data Saver evaluation trigger.
+    connect(m_activity, &ActivityService::notableEvent,
+            m_network, &NetworkWidget::evaluateDataSaverForActivity);
     connect(m_network, &NetworkWidget::enforcementFailed,
             this, &ServiceHost::onEnforcementFailed);
     // DS-011: the widget shapes the notice; the process-wide coordinator here

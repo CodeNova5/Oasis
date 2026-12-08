@@ -23,31 +23,20 @@ function Stat({ label, value, unit = "", detail }) {
   );
 }
 
-function formatMilestone(notice) {
-  const bucketLabels = {
-    below_10MB: "Below 10 MiB",
-    "10_25MB": "10-25 MiB",
-    "25_50MB": "25-50 MiB",
-    "50_100MB": "50-100 MiB",
-    "100MB_plus": "100+ MiB",
+function formatTrigger(notice) {
+  const labels = {
+    spike: "Bandwidth spike",
+    "high-bandwidth": "High bandwidth",
+    background: "Background usage",
+    consumption: "Data consumption",
   };
-  const bucket = bucketLabels[notice?.receiveBucket];
-  const bytes = Number(notice?.milestoneBytes);
-  const index = Number(notice?.milestoneIndex) || 0;
-  const threshold =
-    Number.isFinite(bytes) && bytes > 0
-      ? `${bytes / (1024 * 1024)} MiB threshold`
-      : "";
-
-  if (bucket) {
-    return index > 0 && threshold
-      ? `${bucket} range · ${threshold}`
-      : `${bucket} range`;
-  }
-  if (!Number.isFinite(bytes) || bytes <= 0) return "";
+  const category = labels[notice?.activityCategory] || notice?.activityCategory;
+  if (!category) return "Not reported";
+  const bytes = Number(notice?.activityVolumeBytes);
+  if (!Number.isFinite(bytes) || bytes <= 0) return category;
   const mib = bytes / (1024 * 1024);
   const size = mib >= 10 ? mib.toFixed(0) : mib.toFixed(1);
-  return index > 0 ? `${size} MiB · index ${index}` : `${size} MiB`;
+  return `${category} · ${size} MiB`;
 }
 
 function formatInstalled(value) {
@@ -148,7 +137,7 @@ export function ApplicationDetail({ view, onBack, backLabel = "Back to Overview"
         <section className="detail-panel">
           <h2>Notice evidence</h2>
           <dl>
-            <DetailField label="Milestone" value={formatMilestone(notice)} />
+            <DetailField label="Trigger" value={formatTrigger(notice)} />
             <DetailField label="Action" value={notice.action} />
             <DetailField label="Direction" value={notice.direction} />
             <DetailField label="Rate" value={rate} />
@@ -177,7 +166,7 @@ export function ApplicationDetail({ view, onBack, backLabel = "Back to Overview"
         ) : (
           <p className="detail-empty">
             No destination is recorded for this application right now. The notice still
-            names the milestone, reason, and enforcement result above.
+            names the Activity trigger, reason, and enforcement result above.
           </p>
         )}
       </section>

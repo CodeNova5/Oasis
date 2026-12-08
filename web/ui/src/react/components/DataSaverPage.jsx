@@ -1,21 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Activity, Gauge, ScrollText, ShieldAlert, ShieldCheck } from "lucide-react";
 import { Button } from "./ui/button.jsx";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "./ui/dialog.jsx";
 import { Switch } from "./ui/switch.jsx";
 import {
-  getDataSaverAiStatus,
   getDataSaverStatus,
   isAvailable,
   onEvent,
   performNoticeAction,
-  setDataSaverAiOptIn,
   setDataSaverMode,
 } from "../../bridge/client.js";
 import { allowOnceMinutes } from "../../utils/formatters.js";
@@ -35,9 +26,9 @@ const PREVIEW_STATUS = {
     "C:\\Users\\Public\\Downloads\\GameSetup.exe",
   ],
   auditEvents: 128,
-  capture: { running: true, adapter: "Wi-Fi (metered)" },
-  // Mirrors the native `decisions` rows: one committed record per milestone
-  // crossing, with its evidence and the real enforcement result.
+  capture: { running: true, adapter: "Wi-Fi" },
+  // Mirrors the native `decisions` rows: one committed record per notable
+  // Activity event, with its evidence and the real enforcement result.
   decisions: [
     {
       timestamp: "2026-11-29T09:41:12Z",
@@ -50,14 +41,14 @@ const PREVIEW_STATUS = {
       scope: "executable",
       direction: "download",
       rateBitsPerSecond: 512000,
-      until: "milestone_next",
+      until: "next_notable_event",
       confidence: 0.94,
       targetExecutable: "code.exe",
       identityId: "id_code",
       domain: "update.code.visualstudio.com",
       matchedRuleId: "profile:app_update+deferrable",
-      reason: "Background updater crossing the 10 MiB milestone.",
-      milestone: { index: 1, bytes: 10485760 },
+      reason: "Background updater reported by the Activity detector.",
+      activity: { category: "background", eventId: "evt_2f19c7a4" },
       evidence: {
         foregroundState: "foreground_idle",
         uxProfile: "deferrable",
@@ -73,7 +64,7 @@ const PREVIEW_STATUS = {
         message: "Receive rate cap active",
       },
       nextSteps: [
-        "Let the update finish on an unmetered network.",
+        "Let the update finish when the network is quiet.",
         "Pin an allow rule if this update is urgent.",
       ],
     },
@@ -88,14 +79,14 @@ const PREVIEW_STATUS = {
       scope: "domain",
       direction: "both",
       rateBitsPerSecond: 0,
-      until: "milestone_next",
+      until: "next_notable_event",
       confidence: 1,
       targetExecutable: "chrome.exe",
       identityId: "id_chrome",
       domain: "meet.google.com",
       matchedRuleId: "pin_1111111111111111",
       reason: "A pinned allow rule covers this destination.",
-      milestone: { index: 2, bytes: 20971520 },
+      activity: { category: "high-bandwidth", eventId: "evt_71aa02dd" },
       evidence: {
         foregroundState: "foreground_active",
         uxProfile: "interactive",
@@ -130,7 +121,7 @@ const PREVIEW_STATUS = {
       domain: "",
       matchedRuleId: "",
       reason: "Unknown background activity passed the safety checks.",
-      milestone: { index: 1, bytes: 10485760 },
+      activity: { category: "background", eventId: "evt_5c0b9e31" },
       evidence: {
         foregroundState: "background",
         uxProfile: "unclassified",
@@ -151,57 +142,6 @@ const PREVIEW_STATUS = {
       ],
     },
   ],
-};
-
-// Browser/preview fixture for the optional-AI panel. It mirrors the native
-// `datasaver.ai.status` schema, including one exact request body, so the panel
-// can be reviewed without a desktop bridge. The body is built with
-// JSON.stringify so the nested context stays a valid JSON string.
-const PREVIEW_AI_BODY = JSON.stringify({
-  model: "llama-3.1-8b-instant",
-  messages: [
-    {
-      role: "system",
-      content:
-        "You classify one redacted network observation for a Windows bandwidth manager. Reply with exactly one JSON object and nothing else.",
-    },
-    {
-      role: "user",
-      content: JSON.stringify({
-        format: "oasis-ai-context",
-        schemaVersion: 1,
-        view: {
-          executableName: "helper.exe",
-          destination: "***.net",
-          bytesPerSecond: 184320,
-          foreground: false,
-        },
-      }),
-    },
-  ],
-});
-
-const PREVIEW_AI = {
-  schemaVersion: 1,
-  servicesAvailable: true,
-  available: true,
-  configured: true,
-  ready: true,
-  optIn: false,
-  enforcing: true,
-  provider: "groq",
-  providerLabel: "Groq (OpenAI-compatible)",
-  model: "llama-3.1-8b-instant",
-  endpoint: "https://api.groq.com/openai/v1/chat/completions",
-  keyVariable: "GROQ_API_KEY",
-  keyPresent: true,
-  preview: {
-    endpoint: "https://api.groq.com/openai/v1/chat/completions",
-    model: "llama-3.1-8b-instant",
-    bytes: new TextEncoder().encode(PREVIEW_AI_BODY).length,
-    limitBytes: 8192,
-    body: PREVIEW_AI_BODY,
-  },
 };
 
 // The same icon roles as the original page, drawn with the lucide set that
@@ -229,8 +169,14 @@ const ORIGIN_LABELS = {
   session: "Session override",
   profile: "Profile match",
   cache: "Cache hit",
-  ai: "AI classification",
   fallback: "Fallback",
+};
+
+const TRIGGER_LABELS = {
+  spike: "Bandwidth spike",
+  "high-bandwidth": "High bandwidth",
+  background: "Background usage",
+  consumption: "Data consumption",
 };
 
 const SCOPE_LABELS = {
@@ -269,7 +215,7 @@ const DOMAIN_CONFIDENCE_LABELS = {
 };
 
 const UNTIL_LABELS = {
-  milestone_next: "Next milestone",
+  next_notable_event: "Next notable event",
   foreground_change: "Foreground change",
   session_end: "Session end",
   manual_override: "Manual override",
@@ -330,7 +276,7 @@ function normalizeDecision(row) {
   const evidence = row.evidence && typeof row.evidence === "object" ? row.evidence : {};
   const enforcement =
     row.enforcement && typeof row.enforcement === "object" ? row.enforcement : {};
-  const milestone = row.milestone && typeof row.milestone === "object" ? row.milestone : {};
+  const activity = row.activity && typeof row.activity === "object" ? row.activity : {};
   const conflict = row.conflict && typeof row.conflict === "object" ? row.conflict : null;
   const confidence = finiteNumber(row.confidence);
 
@@ -352,8 +298,8 @@ function normalizeDecision(row) {
     domain: cleanText(row.domain),
     matchedRuleId: cleanText(row.matchedRuleId),
     reason: cleanText(row.reason),
-    milestoneIndex: finiteNumber(milestone.index),
-    milestoneBytes: finiteNumber(milestone.bytes) || 0,
+    activityCategory: cleanText(activity.category),
+    activityEventId: cleanText(activity.eventId),
     evidence: {
       foregroundState: cleanText(evidence.foregroundState),
       uxProfile: cleanText(evidence.uxProfile),
@@ -411,48 +357,6 @@ function normalizeStatus(payload) {
     decisions: Array.isArray(payload?.decisions)
       ? payload.decisions.map(normalizeDecision).filter(Boolean)
       : [],
-  };
-}
-
-/**
- * Normalises `datasaver.ai.status`. The panel is shown when a provider is
- * configured (or an old opt-in is still on, so it can be switched off), and
- * the switch is only enabled when the credential is present. Unknown fields
- * fail closed: no panel rather than a false claim about the AI path.
- */
-function normalizeAiStatus(payload) {
-  if (!payload || typeof payload !== "object") return null;
-
-  const preview = payload.preview;
-  return {
-    available: payload.available === true,
-    configured: payload.configured === true,
-    ready: payload.ready === true,
-    optIn: payload.optIn === true,
-    enforcing: payload.enforcing === true,
-    providerLabel:
-      typeof payload.providerLabel === "string" ? payload.providerLabel.trim() : "",
-    model: typeof payload.model === "string" ? payload.model.trim() : "",
-    endpoint: typeof payload.endpoint === "string" ? payload.endpoint.trim() : "",
-    keyVariable:
-      typeof payload.keyVariable === "string" && payload.keyVariable.trim()
-        ? payload.keyVariable.trim()
-        : "GROQ_API_KEY",
-    keyPresent: payload.keyPresent === true,
-    reason:
-      typeof payload.previewUnavailableReason === "string"
-        ? payload.previewUnavailableReason
-        : "",
-    preview:
-      preview && typeof preview.body === "string"
-        ? {
-            body: preview.body,
-            bytes: Number(preview.bytes) || 0,
-            limitBytes: Number(preview.limitBytes) || 0,
-            model: typeof preview.model === "string" ? preview.model : "",
-            endpoint: typeof preview.endpoint === "string" ? preview.endpoint : "",
-          }
-        : null,
   };
 }
 
@@ -563,9 +467,8 @@ function ModeHero({ status, preview, busy, onChange }) {
   );
 }
 
-function ControlsPanel({ status, ai, onOpenAi }) {
+function ControlsPanel({ status }) {
   const controls = status.throttled;
-  const canConfigureAi = ai && (ai.available || ai.optIn);
 
   return (
     <section className="saver-panel">
@@ -577,18 +480,6 @@ function ControlsPanel({ status, ai, onOpenAi }) {
           </p>
         </div>
         <div className="saver-panel-actions">
-          {canConfigureAi ? (
-            <Button type="button" variant="outline" size="sm" onClick={onOpenAi}>
-              AI settings
-              <span
-                className={`text-xs font-medium ${
-                  ai.optIn ? "text-[var(--status-active)]" : "text-muted-foreground"
-                }`}
-              >
-                {ai.optIn ? "On" : "Off"}
-              </span>
-            </Button>
-          ) : null}
           <span className="saver-count">{controls.length} active</span>
         </div>
       </div>
@@ -714,7 +605,7 @@ function DecisionActions({ decision, noticeState, onApply, allowOnceTtlMinutes }
       {outcome ? (
         <p className="saver-action-success" role="status">
           {outcome === "always_allow"
-            ? "Always Allow saved. The pinned rule applies at the next milestone."
+            ? "Always Allow saved. The pinned rule applies at the next notable event."
             : `Allowed for ${allowOnceTtlMinutes} minutes. This flow only; the allowance expires on its own.`}
         </p>
       ) : !decision.noticeKey ? null : confirming ? (
@@ -842,10 +733,9 @@ function DecisionInspector({ decision, noticeState, onApply, allowOnceTtlMinutes
           </dd>
         </div>
         <div className="saver-field">
-          <dt>Milestone</dt>
+          <dt>Trigger</dt>
           <dd>
-            {decision.milestoneIndex === null ? "Not reported" : `#${decision.milestoneIndex}`}
-            · {formatBytes(decision.milestoneBytes)}
+            {TRIGGER_LABELS[decision.activityCategory] || decision.activityCategory || "Not reported"}
           </dd>
         </div>
         {isThrottle ? (
@@ -1035,8 +925,8 @@ function DecisionFlowPanel({ status }) {
         <div>
           <h2 id="saver-flow-title">Recent decisions</h2>
           <p className="saver-panel-caption">
-            Each committed milestone crossing, with the evidence that produced it and
-            what enforcement actually did.
+            Each committed decision for a notable Activity event, with the evidence
+            that produced it and what enforcement actually did.
           </p>
         </div>
         <span className="saver-count">{decisions.length} recent</span>
@@ -1072,10 +962,9 @@ function DecisionFlowPanel({ status }) {
         <div className="saver-empty">
           <strong>No decision has been committed yet.</strong>
           <p>
-            The first sustained background transfer that crosses a milestone
-            appears here, with the tier that decided it and the enforcement
-            result. Pinned rules and one-off allowances always appear as their
-            own decisions.
+            The first notable Activity event for an application appears here,
+            with the tier that decided it and the enforcement result. Pinned
+            rules and one-off allowances always appear as their own decisions.
           </p>
         </div>
       )}
@@ -1173,158 +1062,14 @@ function RecentDecisionsPanel({ decisions, onViewAll }) {
   );
 }
 
-function AiPanel({ ai, preview, busy, error, onChange }) {
-  // Nothing to configure and nothing switched on: the panel stays absent
-  // instead of claiming an AI path this build does not have.
-  if (!ai || (!ai.available && !ai.optIn)) return null;
-
-  const canToggle = !preview && !busy && (ai.optIn || ai.ready);
-
-  return (
-    <section className="saver-ai" aria-labelledby="saver-ai-title">
-      <div className="saver-panel-head">
-        <div>
-          <h2 id="saver-ai-title">Optional AI classification</h2>
-          <p className="saver-panel-caption">
-            Off by default. Only unknown background activity, and only while Data
-            Saver is enforcing, is sent — after the local result is already applied.
-          </p>
-        </div>
-        <span className={`saver-count saver-ai-count${ai.optIn ? " is-on" : ""}`}>
-          {ai.optIn ? "On" : "Off"}
-        </span>
-      </div>
-
-      <label className={`saver-ai-toggle${canToggle ? "" : " is-muted"}`}>
-        <input
-          type="checkbox"
-          checked={ai.optIn}
-          disabled={!canToggle}
-          onChange={(event) => onChange(event.currentTarget.checked)}
-        />
-        <span>
-          <strong>Allow optional AI classification</strong>
-          <small>
-            A provider can recommend an outcome, but the app validates it and pinned
-            rules or one-off allowances still win. Nothing is sent while this is off.
-          </small>
-        </span>
-      </label>
-
-      {!ai.keyPresent ? (
-        <p className="saver-error" role="alert">
-          The credential is missing. Set {ai.keyVariable} in the environment and
-          reopen the app. Its value is never stored, logged, or shown here.
-        </p>
-      ) : null}
-      {!ai.configured ? (
-        <p className="saver-error" role="alert">
-          The configured provider is not usable, so nothing is sent. You can still
-          switch the opt-in off.
-        </p>
-      ) : null}
-      {ai.optIn && !ai.enforcing ? (
-        <p className="saver-ai-note">
-          Classification runs only while Data Saver is enforcing. The opt-in stays on
-          and resumes when you switch back.
-        </p>
-      ) : null}
-      {error ? (
-        <p className="saver-error" role="alert">
-          {error}
-        </p>
-      ) : null}
-
-      <details className="saver-ai-preview" open={preview}>
-        <summary>
-          Exact request preview
-          {ai.preview ? ` · ${ai.preview.bytes} of ${ai.preview.limitBytes} bytes` : ""}
-        </summary>
-        <div className="saver-ai-preview-body">
-          {ai.preview ? (
-            <>
-              <dl className="saver-fields">
-                <div className="saver-field">
-                  <dt>Endpoint</dt>
-                  <dd>{ai.preview.endpoint}</dd>
-                </div>
-                <div className="saver-field">
-                  <dt>Model</dt>
-                  <dd>{ai.preview.model}</dd>
-                </div>
-                <div className="saver-field">
-                  <dt>Credential</dt>
-                  <dd>{ai.keyVariable} · sent at request time</dd>
-                </div>
-              </dl>
-              <p className="saver-ai-note">
-                This is the exact body the classifier would post for the most
-                recent eligible observation, rebuilt with the current timestamp.
-                It carries the executable name, a masked destination, and
-                aggregate rates — no path, address, packet, or credential.
-              </p>
-              <pre
-                className="saver-ai-body"
-                tabIndex={0}
-                aria-label="Exact optional AI request body"
-              >
-                {ai.preview.body}
-              </pre>
-            </>
-          ) : (
-            <p className="saver-ai-note">
-              {ai.reason || "No unknown background activity has been eligible yet."}
-            </p>
-          )}
-        </div>
-      </details>
-    </section>
-  );
-}
-
-function AiSettingsDialog({ open, ai, preview, busy, error, onChange, onClose }) {
-  // Radix owns the modal behavior: focus trap, Escape, backdrop and the
-  // scroll lock all come from the dialog primitive now.
-  if (!ai || (!ai.available && !ai.optIn)) return null;
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
-    >
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>AI settings</DialogTitle>
-          <DialogDescription className="sr-only">
-            Optional AI classification settings
-          </DialogDescription>
-        </DialogHeader>
-        <AiPanel
-          ai={ai}
-          preview={preview}
-          busy={busy}
-          error={error}
-          onChange={onChange}
-        />
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 export function DataSaverPage({ view = "overview", onNavigate }) {
   const preview = !isAvailable();
   const [status, setStatus] = useState(() =>
     normalizeStatus(preview ? PREVIEW_STATUS : {}),
   );
-  const [ai, setAi] = useState(() => normalizeAiStatus(preview ? PREVIEW_AI : null));
   const [error, setError] = useState("");
   const [commandError, setCommandError] = useState("");
-  const [aiError, setAiError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [aiBusy, setAiBusy] = useState(false);
-  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
   // A poll that started before a mode change must not overwrite the newer
   // snapshot with the pre-change one when it lands afterwards.
   const commandSeq = useRef(0);
@@ -1356,27 +1101,11 @@ export function DataSaverPage({ view = "overview", onNavigate }) {
       }
     };
 
-    // The AI snapshot is a separate request, so an older native build without
-    // the method hides the panel instead of breaking the whole Data Saver poll.
-    const pollAi = async () => {
-      const seq = commandSeq.current;
-      try {
-        const payload = await getDataSaverAiStatus();
-        if (!cancelled && seq === commandSeq.current) setAi(normalizeAiStatus(payload));
-      } catch {
-        // An older native build has no AI method (the panel stays absent) and a
-        // transient timeout must not hide the last good snapshot.
-      }
-    };
-
     poll();
-    pollAi();
     const timer = setInterval(poll, 2000);
-    const aiTimer = setInterval(pollAi, 5000);
     return () => {
       cancelled = true;
       clearInterval(timer);
-      clearInterval(aiTimer);
     };
   }, [preview]);
 
@@ -1395,23 +1124,6 @@ export function DataSaverPage({ view = "overview", onNavigate }) {
       setCommandError(modeError.message || "The Data Saver mode could not be changed.");
     } finally {
       setBusy(false);
-    }
-  };
-
-  const changeAi = async (next) => {
-    if (preview || aiBusy || !ai || next === ai.optIn) return;
-
-    setAiBusy(true);
-    setAiError("");
-    try {
-      const payload = await setDataSaverAiOptIn(next);
-      commandSeq.current += 1;
-      setAi(normalizeAiStatus(payload));
-    } catch (aiFailure) {
-      commandSeq.current += 1;
-      setAiError(aiFailure.message || "The AI opt-in could not be changed.");
-    } finally {
-      setAiBusy(false);
     }
   };
 
@@ -1434,26 +1146,13 @@ export function DataSaverPage({ view = "overview", onNavigate }) {
             </p>
           ) : null}
 
-          <ControlsPanel
-            status={status}
-            ai={ai}
-            onOpenAi={() => setAiSettingsOpen(true)}
-          />
+          <ControlsPanel status={status} />
 
           <RecentDecisionsPanel
             decisions={status.decisions}
             onViewAll={() => onNavigate?.("datasaver-decisions")}
           />
 
-          <AiSettingsDialog
-            open={aiSettingsOpen}
-            ai={ai}
-            preview={preview}
-            busy={aiBusy}
-            error={aiError}
-            onChange={changeAi}
-            onClose={() => setAiSettingsOpen(false)}
-          />
         </>
       )}
     </div>

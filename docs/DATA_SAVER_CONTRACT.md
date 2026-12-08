@@ -32,30 +32,22 @@ normative. The PRD snippets use `snake_case`; that is presentation only. Every c
 
 | Quantity | Unit | Field naming |
 | --- | --- | --- |
-| Byte counters, thresholds, cache buckets | bytes (8-bit), 1024-based thresholds | `*Bytes`, `milestoneBytes` |
+| Byte counters and thresholds | bytes (8-bit), 1024-based thresholds | `*Bytes` |
 | Rates | **bits per second** | `*BitsPerSecond` |
 | Display rates | bytes per second, formatted as KiB/s or MiB/s | `formatRate()` in `connectionsnapshot.h` |
 | Durations | milliseconds | `*Ms` |
 | Confidence | double, `0.0`–`1.0` | `confidence` |
 
-### 2.1 Thresholds are MiB, not decimal MB
+### 2.1 Thresholds belong to Activity, in MiB
 
-The shipped detector is `BandwidthGuard::DetectionBytes = 10ULL * 1024ULL * 1024ULL`
-(`src/network/bandwidthguard.h`), and the PRD says the established 10 MiB detector is retained.
-Therefore every `10 / 25 / 50 / 100 MB` threshold in the PRD means **MiB**:
+Data Saver no longer runs its own volume thresholds. A notable **Activity** event is the only
+evaluation trigger, and `Activity::DetectorSettings` (`src/activity/activitydetector.h`) is the
+single source of truth for what counts as notable: the spike floor, the high-bandwidth floor, the
+16 MiB background volume, the 25 / 50 MiB consumption ladder, and the unresolved-traffic gate. Data
+Saver must not restate or re-derive any of them.
 
-| Milestone index | Bytes | Label |
-| --- | --- | --- |
-| 1 | 10,485,760 | 10 MiB |
-| 2 | 26,214,400 | 25 MiB |
-| 3 | 52,428,800 | 50 MiB |
-| 4 | 104,857,600 | 100 MiB |
-| n ≥ 5 | previous × 2 | 200 MiB, 400 MiB, … |
-
-`milestoneBytes` is the canonical field. The PRD's `milestone_mb` (and any `milestoneMb` spelling of
-it) is deprecated; a reader that still receives it treats the number as MiB. User-facing copy must
-say `MiB`, not `MB`. Any UI string that currently reads "10 MB" is a defect to fix when that surface
-is touched.
+Every byte threshold is 1024-based and user-facing copy must say `MiB`, not `MB`. Any UI string that
+still reads "10 MB" is a defect to fix when that surface is touched.
 
 ### 2.2 The rate is 409,600 bits/s; `rx_kbps: 64` is withdrawn
 
@@ -80,8 +72,9 @@ Rules:
 ## 3. `FlowObservation` v1
 
 `FlowObservation` is the evaluation input. It is **not** an enforcement request, it is bounded, and
-it is never persisted (§9). It supersedes nothing: `ActivityObservation` remains the per-event
-contract for the Activity feed, and an incremental activity event can be derived from a flow delta.
+it is never persisted (§9). One observation describes the application behind one notable Activity
+event: the Activity category and event id travel in `trigger`, and the decision targets the
+executable, never an individual flow or domain.
 
 ```json
 {
@@ -116,9 +109,11 @@ contract for the Activity feed, and an incremental activity event can be derived
     "rxBytes": 10485760,
     "txBytes": 18432,
     "durationMs": 4200,
-    "rateRxBitsPerSecond": 19972876,
-    "milestoneBytes": 10485760,
-    "milestoneIndex": 1
+    "rateRxBitsPerSecond": 19972876
+  },
+  "trigger": {
+    "activityCategory": "background",
+    "activityEventId": "evt_2f19c7a4"
   },
   "uxSignals": {
     "blockingToUser": false,
@@ -149,7 +144,7 @@ contract for the Activity feed, and an incremental activity event can be derived
 | `metrics.rxBytes`, `txBytes` | yes | cumulative for the flow lifetime |
 | `metrics.durationMs` | yes | monotonic flow age |
 | `metrics.rateRxBitsPerSecond` | yes | current rate, may be 0 on the first sample |
-| `metrics.milestoneBytes`, `milestoneIndex` | yes | §2.1; index 0 when no milestone is set |
+| `trigger.activityCategory`, `activityEventId` | no | the notable Activity event that scheduled the evaluation; absent when the caller has none |
 | `uxSignals.*` | yes | booleans default `false`, `detectorTags` may be empty |
 
 Missing, weak, encrypted, or shared evidence stays explicitly weak. It is never promoted: an
@@ -160,7 +155,7 @@ be described as a single owner.
 
 | Identifier | Rule |
 | --- | --- |
-| `observationId` | `obs_` + 8–32 lower-case hex. Identifies one evaluation input. A new one is minted per milestone crossing, never reused. |
+| `observationId` | `obs_` + 8–32 lower-case hex. Identifies one evaluation input. A new one is minted per Activity event, never reused. |
 | `flowId` | `flow_` + 8–32 lower-case hex, hashed from (protocol, local endpoint, remote endpoint, connection start time). A flow that is torn down and re-established gets a new id. Never recycled from a previous boot. |
 | `processInstanceId` | `pid:<pid>:<processStartMs>` from the kernel process start time, so a reused PID cannot inherit the earlier process's evidence. |
 | `identityId` | The existing `ApplicationIdentity::id`. Stable across updates where the publisher and product identity agree. |
@@ -174,8 +169,8 @@ or `ech_outer` cannot justify an automatic hard block (§4.4).
 
 ## 4. `PolicyDecision` v1
 
-One decision shape is produced by pinned rules, session overrides, profile rules, the cache, the
-fallback, and (when enabled) AI. Only a locally validated decision may commit.
+One decision shape is produced by pinned rules, session overrides, profile rules, the cache, and the
+fallback. Only a locally validated decision may commit.
 
 ```json
 {
@@ -211,17 +206,19 @@ fallback, and (when enabled) AI. Only a locally validated decision may commit.
   "evidenceSummary": {
     "exe": "Code.exe",
     "domain": "update.code.visualstudio.com",
-    "milestoneBytes": 10485760,
-    "milestoneIndex": 1,
+    "activityCategory": "background",
+    "activityEventId": "evt_2f19c7a4",
+    "activityVolumeBytes": 10485760,
+    "activityPeakBytesPerSecond": 2496610,
     "foregroundState": "foreground_active",
     "uxProfile": "deferrable_non_blocking",
     "domainConfidence": "strong_inference",
     "multiplexed": false
   },
-  "reasonShort": "VS Code core update download crossing the 10 MiB milestone.",
+  "reasonShort": "VS Code moved a notable volume in the background.",
   "nextSteps": [
     "Set Update: Mode to manual or none in VS Code settings",
-    "Run updates on an unmetered network"
+    "Run updates manually when it suits you"
   ]
 }
 ```
@@ -231,7 +228,7 @@ fallback, and (when enabled) AI. Only a locally validated decision may commit.
 | Field | Required | Notes |
 | --- | --- | --- |
 | `schemaVersion`, `decisionId`, `observationId`, `createdAt` | yes | IDs follow §3.2 |
-| `origin` | yes | `pinned`, `session`, `profile`, `cache`, `fallback`, `ai` |
+| `origin` | yes | `pinned`, `session`, `profile`, `cache`, `fallback` |
 | `tier` | yes | `1`–`5`, must match `origin` (§5) |
 | `action` | yes | `allow`, `notify`, `notify_then_continue`, `throttle`, `block` |
 | `scope` | yes | `flow`, `domain`, `executable`, `group` |
@@ -243,7 +240,7 @@ fallback, and (when enabled) AI. Only a locally validated decision may commit.
 | `classification` | yes | `app_update`, `extension_update`, `package_install`, `ai_inference`, `media_stream`, `telemetry`, `policy_action`, `unknown` |
 | `cacheTtlSeconds`, `expiresAt` | no | required for cacheable origins (§8) |
 | `conflict` | no | defaults to no conflict with `resolution = "applied"` |
-| `evidenceSummary`, `reasonShort`, `nextSteps` | yes | bounded; `reasonShort` ≤ 200 chars, `nextSteps` ≤ 5 entries of ≤ 160 chars |
+| `evidenceSummary`, `reasonShort`, `nextSteps` | yes | bounded; `reasonShort` ≤ 200 chars, `nextSteps` ≤ 5 entries of ≤ 160 chars. The evidence carries the Activity category, event id, volume and peak rate that made the event notable |
 
 ### 4.2 Throttle block
 
@@ -256,11 +253,11 @@ fallback, and (when enabled) AI. Only a locally validated decision may commit.
 ```
 
 - At least one direction must be non-zero.
-- Automatic origins (`profile`, `cache`, `fallback`, `ai`) must use exactly `409600` bits/s for the
+- Automatic origins (`profile`, `cache`, `fallback`) must use exactly `409600` bits/s for the
   direction they throttle. A lower value is a de facto block and is rejected. Higher values are
   capped to `409600` and flagged in the audit.
-- `until` is one of `foreground_change`, `milestone_next`, `session_end`, `manual_override`; default
-  `milestone_next`.
+- `until` is one of `foreground_change`, `next_notable_event`, `session_end`, `manual_override`;
+  default `next_notable_event`.
 - `NetworkPolicy` stores a single `rateBitsPerSecond` and one `direction`. A decision that asks for
   different RX and TX rates on `both` is rejected until the policy type gains per-direction rates.
 
@@ -284,9 +281,8 @@ not in the policy enum, so the stored policy format version does not change.
 
 1. **Enums and required fields.** Unknown action, scope, origin, classification, or `until`, and any
    missing required field, reject the decision.
-2. **Tier consistency.** `tier` must match `origin` (§5). AI output may not set `origin`, `tier`,
-   `decisionId`, `observationId`, `policyId`, or `enforcement`; those are assigned locally. A provider
-   payload containing them is rejected whole, not sanitized.
+2. **Tier consistency.** `tier` must match `origin` (§5). Nothing outside the local resolver may
+   set `origin`, `tier`, `decisionId`, `observationId`, `policyId`, or `enforcement`.
 3. **Confidence caps.** `confidence < 0.70` permits only `allow` / `notify` / `notify_then_continue`.
    `0.70 ≤ confidence < 0.85` may throttle but not block.
 4. **Block guards.** `block` requires `origin ∈ {pinned, profile}`; a profile block additionally needs
@@ -301,33 +297,12 @@ not in the policy enum, so the stored policy format version does not change.
    origin. Package installs (`classification = package_install`), protected executables, and
    latency-sensitive UX signals are advisory-only.
 
-### 4.5 Provider classification (`ai`)
+### 4.5 AI explains, it does not decide
 
-Only unknown activity is eligible: the resolver fell through to the tier-5 fallback, Data Saver is
-`enforce`, the user opted in, and no pin, session, profile rule, or cache entry decided it. The local
-fallback is applied and audited before a request is queued, so provider latency can never delay or
-change the local outcome.
-
-The model returns one JSON object containing only `action`, `continueAfterNotify`, `scope`,
-`direction`, `throttle`, `confidence`, `classification`, `reasonShort`, and `nextSteps` (plus an
-optional `schemaVersion` of `1`). Any other key — in particular `origin`, `tier`, `decisionId`,
-`observationId`, `target`, `policyId`, `enforcement`, `conflict`, `createdAt`, or
-`evidenceSummary` — rejects the whole answer. The application assigns the `ai` origin, tier 4, ids,
-target, and evidence locally, then applies §4.4 to the result.
-
-The queued request carries a classification system prompt that demands exactly that object and
-forbids the locally-assigned fields; it is sent through `AiProvider::answerWithInstructions`, while
-explanation requests keep the prose prompt. The Data Saver page's exact-request preview is built by
-the same `buildAiProviderRequest` helper an adapter uses, so the shown body cannot drift from the
-posted one, and the preview never contains the credential.
-
-Provider rules: a `block` is refused (only pinned and profile rules may block); a throttle below
-`409600` bits/s is refused and a higher rate is capped; `confidence < 0.70` cannot throttle; the
-response is capped at 4 KiB and a larger answer is refused rather than parsed. Requests run off the
-capture and UI threads, at most two at a time with a bounded waiting queue; a newer evaluation of
-the same observation supersedes an older one, and a result queued more than 15 minutes ago is
-discarded. A failure, timeout, malformed or unsafe answer, opt-out, or `off` mode leaves the
-already-committed local fallback in force and records only a bounded outcome token.
+There is no AI decision origin. A provider may explain a notable Activity event in prose for the
+user (the approval dialog's explanation path), but its answer is never parsed into a decision, never
+fills a cache entry, never has a tier, and never reaches enforcement. Every committed decision comes
+from a pinned rule, a session override, a local profile rule, the cache, or the fallback.
 
 ## 5. Origins, precedence, and the user boundary
 
@@ -336,15 +311,15 @@ already-committed local fallback in force and records only a bounded outcome tok
 | 1 | `pinned` | `user` (explicitly pinned flag in `description`/UI) | yes |
 | 2 | `session` | not persisted (in-memory override, 60-minute expiry; §6.1) | yes, until the override expires or the session ends |
 | 3 | `profile` | `system` | no |
-| 4 | `cache` | `ai` for AI-derived, `system` for local signature | no |
+| 4 | `cache` | `system` (cached local signature) | no |
 | 5 | `fallback` | not persisted (ephemeral decision) | no |
 
 - `PolicyOrigin` in `policy.h` remains the restore boundary: only `source = "user"` is preserved.
   `"ai"`, `"system"`, `"automatic"`, and `"auto"` are automatic and are withdrawn. Anything else,
   including an unset source, is preserved.
 - `PolicyDecision.origin` is the runtime discriminator the UI and audit display. It must agree with
-  the stored source: a `pinned` decision with `source != "user"` is rejected; a `profile` or `ai`
-  decision with `source = "user"` is rejected.
+  the stored source: a `pinned` decision with `source != "user"` is rejected; a `profile` decision
+  with `source = "user"` is rejected.
 - Conflict reporting: a lower tier that disagrees does not overwrite the winner. The committed
   decision records `conflict.hasConflict = true`, `conflictingTier`, and
   `resolution = "higher_tier_won"`. A pinned rule can never be mutated by a conflict.
@@ -360,6 +335,10 @@ already-committed local fallback in force and records only a bounded outcome tok
   Foreground-active, protected, latency-sensitive, package-install, and unknown activity are
   guarded against throttle/block; stale foreground evidence is represented as `unknown`, never
   inferred from a window title.
+- DS-004 is the trigger, not a threshold table: `ActivityService::notableEvent` hands one app-level
+  new detector event to `NetworkWidget::evaluateDataSaverForActivity`. Policy/Respawn cards and an
+  Unresolved event (no application to target) never schedule an evaluation. The live flow supplies
+  classification evidence, but the decision scope is always `executable`.
 - DS-008 composes the tiers in `src/network/datasaverdecision.{h,cpp}`. `DecisionResolver` matches
   pinned and session rules first, uses the DS-006 recommendation as the tier-3 candidate and as a
   lower-tier conflict vote, accepts a DS-007 cache candidate only as a validated tier-4 decision for
@@ -381,7 +360,8 @@ Enforcement outcomes reuse the shipped vocabulary `EnforcementResult::Status`
   "decisionId": "dec_51c0a9e2",
   "observationId": "obs_9f82a1c4",
   "flowId": "flow_3ab19d0e",
-  "milestone": { "bytes": 10485760, "index": 1 },
+  "activityCategory": "background",
+  "activityEventId": "evt_2f19c7a4",
   "action": "throttle",
   "scope": "executable",
   "target": "code.exe|update.code.visualstudio.com",
@@ -404,7 +384,7 @@ Enforcement outcomes reuse the shipped vocabulary `EnforcementResult::Status`
 }
 ```
 
-- `AuditEvent` mapping: `type = AutomaticDecision` for automatic/AI commits, `UserDecision` for
+- `AuditEvent` mapping: `type = AutomaticDecision` for automatic commits, `UserDecision` for
   pinned/session actions, `PolicyChange` for rule edits and mode changes, `EnforcementResult` for a
   channel outcome that arrives after the decision. `scope` is the normalized target, `reason` is
   `reasonShort`, `result` is the action token plus enforcement status, `relatedPolicyId` and
@@ -422,18 +402,18 @@ Enforcement outcomes reuse the shipped vocabulary `EnforcementResult::Status`
   raw local addresses. Destination redaction on export remains `AuditEventStore` behavior.
 - Failure to write audit never turns a failed enforcement into success; the in-memory decision
   remains authoritative for the current session.
-- Notification mapping: `AppNotification.key = datasaver:<action>:<executableKey>:<domainKey or flowId>:<milestoneIndex>`.
+- Notification mapping: `AppNotification.key = datasaver:<action>:<executableKey>:<domainKey or flowId>:<activityEventId>`.
   `critical` for `failed` enforcement or failed withdrawal (bypasses cooldown and caps), `warning`
   for throttle/block transitions, `info` for notify. `route = TrayAndApp`. Every delivered notice
-  carries the application, domain when the confidence allows naming it, milestone, direction/rate,
-  reason, the enforcement status, and `allowOnceTtlMinutes` (§6.1). A notice never claims an action
-  the channel did not confirm.
+  carries the application, domain when the confidence allows naming it, the Activity trigger and
+  its volume, direction/rate, reason, the enforcement status, and `allowOnceTtlMinutes` (§6.1). A
+  notice never claims an action the channel did not confirm.
   Its retained evidence is dropped once an action succeeds, so a resolved notice can no longer be
   offered again from the tray or the page.
 
 ### 6.1 Allow once is a 60-minute, flow-scoped pause
 
-`allow_once` is neither a permanent allowance nor "until the next milestone". It writes one tier-2
+`allow_once` is neither a permanent allowance nor "until the next notable event". It writes one tier-2
 `SessionOverride` (`DataSaverNotifications::allowOnce`) that expires on its own:
 
 | Property | Contract |
@@ -442,7 +422,7 @@ Enforcement outcomes reuse the shipped vocabulary `EnforcementResult::Status`
 | Duration | `kAllowOnceTtlSeconds` = 3600 s (60 minutes) from the decision time. This is a wall-clock window, independent of volume: a stalled transfer cannot extend it and a fast one cannot consume it early. |
 | Action / direction | `allow`, both directions. |
 | Isolation | A `flow` override matches only that exact flow id, so a second, unrelated transfer keeps its own resolution and its own notice key. The `executable_domain` fallback necessarily covers every flow of that executable to that domain pattern while it is active; that is the only case where one Allow once is broader than a single flow. |
-| Expiry | `SessionOverrideStore::activeOverrides(now)` stops returning the override once `now >= expiresAt`; nothing needs to be cleaned up. If heavy usage continues, the next eligible milestone crossing can commit a new decision and deliver a new notice for the same flow. `Always allow` remains the tier-1 pinned rule that persists until the user removes it. |
+| Expiry | `SessionOverrideStore::activeOverrides(now)` stops returning the override once `now >= expiresAt`; nothing needs to be cleaned up. If heavy usage continues, the next notable Activity event can commit a new decision and deliver a new notice for the application. `Always allow` remains the tier-1 pinned rule that persists until the user removes it. |
 
 The native label and the notice actions line are derived from `kAllowOnceTtlSeconds`, and both
 `datasaver.status` and every notice payload carry the same window as `allowOnceTtlMinutes`. The tray
@@ -529,8 +509,8 @@ Rules:
   `DecisionAudit` events (at most 400 candidate events inspected, so the page's poll stays bounded).
   A row carries the row `timestamp`, `decisionId`, `observationId`, `flowId`, `origin`, `tier`,
   `action`, `scope`, `direction`, `rateBitsPerSecond`, `until`, `confidence`, `targetExecutable`,
-  `identityId`, `domain`, `matchedRuleId`, `reason`, `resolverDiagnostic`, `milestone`
-  (`index`/`bytes`), `evidence`, `enforcement`, `nextSteps`, `noticeKey` while the live notice behind
+  `identityId`, `domain`, `matchedRuleId`, `reason`, `resolverDiagnostic`, `activity`
+  (`category`/`eventId`), `evidence`, `enforcement`, `nextSteps`, `noticeKey` while the live notice behind
   the decision is retained, and `conflict` when one was recorded.
   An `AutomaticDecision`/`UserDecision` event that does not parse as a DecisionAudit payload (a
   policy restore or a mode change) is not listed. The array is empty when services are unavailable.
@@ -549,29 +529,27 @@ yet.
 
 ## 8. Cache contract (consumed by DS-007)
 
-The cache key is a fingerprint over these inputs, in this order, none of which is a payload:
+The cache key is a fingerprint over these inputs, in this order, none of which is a payload (entry
+schema `2`; entries written under schema `1` are discarded):
 
 1. `executableKey` (name + version)
 2. `domainKey`, or the ASN/address fallback token
 3. `processRole`
 4. `foregroundState`
-5. receive bucket: `10_25MB`, `25_50MB`, `50_100MB`, `100MB_plus`
+5. `activityCategory` (the Activity event that scheduled the evaluation, or `unspecified`)
 6. duration bucket: `burst_<10s`, `sustained_10_60s`, `long_>60s`
-7. Data Saver source: `metered_hotspot`, `manual_toggle`, `battery_saver`
+7. Data Saver source: `manual_toggle`, `battery_saver`
 
 An entry stores `schemaVersion`, `fingerprint`, `observationId`, `decisionId`, the full decision,
 `schemaVersion` of the decision, `createdAt`, `expiresAt`, and the audit link. TTL:
 
 | Decision source | TTL |
 | --- | --- |
-| `ai`, confidence ≥ 0.85 | 7 days |
-| `ai`, domain-only with no process/SNI corroboration | 24 hours |
-| `ai`, confidence < 0.70 | 15–60 minutes |
 | `profile` (local signature) | 30 days or catalog version lifetime |
 | `session` | session end / app restart |
 | `pinned` | persistent |
 
-Invalidation: executable version change; any bucket change; Data Saver source change; local catalog
+Invalidation: executable version change; an Activity category change; Data Saver source change; local catalog
 version change. A malformed or newer-version entry is discarded without affecting the decision path;
 cache failure falls back to local resolution and can never produce a hard block.
 
@@ -583,12 +561,12 @@ Never persisted, never audited, never sent to a classification provider:
 - complete process histories, browsing history, DNS query logs;
 - raw local addresses, policy IDs, executable paths.
 
-The AI request is built from an allow-list, exactly:
+The optional explanation request is built from an allow-list, exactly:
 `exeName`, `exeVersion`, `domainToken` (registrable domain or redacted token), `foregroundState`,
-`processRole`, `receiveBucket`, `durationBucket`, `uxSignals`, plus `schemaVersion` and a request
-kind. The user can inspect the exact bounded payload before the first send (DS-012). Provider output
-is a proposal only: it is validated (§4.4), assigned `origin = ai` and `tier = 4` locally, and can
-never call enforcement or touch the policy store.
+`processRole`, `activityCategory`, `durationBucket`, `uxSignals`, plus `schemaVersion` and a request
+kind. The user can inspect the bounded payload before the first send (DS-012). Provider output is
+prose for the user only; it is never parsed into a decision, a tier, a cache entry, or an
+enforcement request.
 
 ## 10. Deferred to later tickets
 
@@ -605,10 +583,10 @@ never call enforcement or touch the policy store.
 | Observation fields | `src/network/flowobservation.{h,cpp}` (`FlowObservation` v1, `FlowObservationBuilder`), `src/network/policy.h` (`ActivityObservation`), `src/network/connectionsnapshot.h` (rates) |
 | Policy action/scope/source | `src/network/policy.h` (`NetworkPolicy`), `src/network/policy.cpp` (`policyOrigin`) |
 | Rate unit | `NetworkPolicy::rateBitsPerSecond`; `ThrottlePolicyManager::DefaultLimitBitsPerSecond = 409600` |
-| 10 MiB milestone | `BandwidthGuard::DetectionBytes = 10 * 1024 * 1024` |
 | Enforcement outcome vocabulary | `EnforcementResult::Status` (`src/network/enforcementcoordinator.h`) |
 | Channel routing | `plannedChannels()` (`src/network/enforcementrestore.cpp`) |
-| Milestone accounting/dedupe | `src/network/volumemilestone.{h,cpp}` (`thresholdBytes`, `VolumeMilestoneEvaluator`) |
+| Notable-event thresholds | `src/activity/activitydetector.h` (`Activity::DetectorSettings`) |
+| Evaluation trigger | `ActivityService::notableEvent` → `NetworkWidget::evaluateDataSaverForActivity` (`src/core/servicehost.cpp`) |
 | Cache fingerprint and storage | `src/network/datasavercache.{h,cpp}` (`CacheKey`, `DecisionCache`) |
 | Automatic-control ownership | `src/network/datasaverenforcement.{h,cpp}` (`DataSaverEnforcer`) |
 | Pinned rules / session overrides | `src/network/datasaverrules.{h,cpp}` (`PinnedRuleStore`, `SessionOverrideStore`, `RuleResolver`) |

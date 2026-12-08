@@ -56,7 +56,7 @@ Existing tools frequently expose a process list or offer a firewall rule, but us
 - Attribute destinations using passive DNS and TLS SNI metadata when available.
 - Explain uncertainty when attribution is inferred rather than confirmed.
 - Offer optional AI-generated explanations and recommendations from structured metadata.
-- Support schedules such as metered hours, work hours, gaming sessions, or overnight windows.
+- Support schedules such as work hours, gaming sessions, or overnight windows.
 - Provide an auditable history of detections, recommendations, actions, and outcomes.
 
 ## 4. Non-goals
@@ -92,7 +92,7 @@ The current baseline should be preserved while the new identity, attribution, po
 
 ## 6. Users and Use Cases
 
-### 6.1 Metered-connection user
+### 6.1 Data allowance user
 
 The user wants to know what consumed a large portion of a monthly data allowance and temporarily limit background updates without disabling important applications permanently.
 
@@ -253,7 +253,7 @@ The policy engine shall evaluate:
 - Foreground/background state when available.
 - Activity classification and confidence.
 - Current network profile and adapter.
-- Schedule and metered-connection settings.
+- Schedule settings.
 - User exemptions and manual overrides.
 - Existing firewall and throttle state.
 
@@ -388,7 +388,7 @@ Attribution and classification
   domains | endpoints | local rules | confidence | evidence
         |
 Policy engine
-  schedules | thresholds | user overrides | foreground state | metered state
+  schedules | thresholds | user overrides | foreground state
         |
 Enforcement coordinator
   Windows Firewall | Windows QoS | WinDivert | reconciliation/watchdog

@@ -892,7 +892,7 @@ bool dataSaverDecisionDetails(const AuditEvent &event, QJsonObject *details)
 QJsonObject dataSaverDecisionRow(const AuditEvent &event, const QJsonObject &details)
 {
     // Values are copied from the bounded DecisionAudit payload; the row adds the
-    // commit time from the event and groups the milestone fields.
+    // commit time from the event and groups the Activity trigger fields.
     QJsonObject row;
     row.insert(QStringLiteral("timestamp"),
                event.timestamp.toUTC().toString(Qt::ISODate));
@@ -907,12 +907,12 @@ QJsonObject dataSaverDecisionRow(const AuditEvent &event, const QJsonObject &det
             row.insert(name, details.value(name));
     }
 
-    QJsonObject milestone;
-    milestone.insert(QStringLiteral("index"),
-                     details.value(QStringLiteral("milestoneIndex")));
-    milestone.insert(QStringLiteral("bytes"),
-                     details.value(QStringLiteral("milestoneBytes")));
-    row.insert(QStringLiteral("milestone"), milestone);
+    QJsonObject activity;
+    activity.insert(QStringLiteral("category"),
+                    details.value(QStringLiteral("activityCategory")));
+    activity.insert(QStringLiteral("eventId"),
+                    details.value(QStringLiteral("activityEventId")));
+    row.insert(QStringLiteral("activity"), activity);
 
     row.insert(QStringLiteral("evidence"), details.value(QStringLiteral("evidence")));
     row.insert(QStringLiteral("enforcement"),
@@ -1003,72 +1003,6 @@ QJsonObject dataSaverStatus(ServiceHost *services)
     return result;
 }
 
-// DS-015: one snapshot for the page's optional-AI panel. `available` reports a
-// usable provider configuration (the page shows the panel only then), and
-// `ready` adds the environment credential, which is what switching on requires.
-// The credential's value is never read here, only whether the variable is set.
-bool dataSaverAiCredentialPresent()
-{
-    const QByteArray variable = AiProviderSettings::apiKeyEnvironmentVariable().toUtf8();
-    return !variable.isEmpty() && qEnvironmentVariableIsSet(variable.constData());
-}
-
-QJsonObject dataSaverAiStatus(ServiceHost *services)
-{
-    NetworkWidget *network = services ? services->network() : nullptr;
-
-    QJsonObject result;
-    result.insert(QStringLiteral("schemaVersion"), 1);
-    result.insert(QStringLiteral("servicesAvailable"), network != nullptr);
-    result.insert(QStringLiteral("preview"), QJsonValue::Null);
-
-    if (!network) {
-        result.insert(QStringLiteral("available"), false);
-        result.insert(QStringLiteral("configured"), false);
-        result.insert(QStringLiteral("ready"), false);
-        result.insert(QStringLiteral("optIn"), false);
-        result.insert(QStringLiteral("enforcing"), false);
-        return result;
-    }
-
-    const AiProviderSettings settings = network->dataSaverAiProviderSettings();
-    const bool configured = network->dataSaverAiConfigured();
-    const bool credentialPresent = dataSaverAiCredentialPresent();
-
-    result.insert(QStringLiteral("available"), configured);
-    result.insert(QStringLiteral("configured"), configured);
-    result.insert(QStringLiteral("ready"), configured && credentialPresent);
-    result.insert(QStringLiteral("optIn"), network->dataSaverAiOptIn());
-    result.insert(QStringLiteral("enforcing"),
-                  network->dataSaverMode() == DataSaverMode::Mode::Enforce);
-    result.insert(QStringLiteral("provider"), settings.provider.trimmed().toLower());
-    result.insert(QStringLiteral("providerLabel"),
-                  AiProviderSettings::providerDisplayName(settings.provider));
-    result.insert(QStringLiteral("model"), settings.model.trimmed());
-    result.insert(QStringLiteral("endpoint"), settings.endpoint.trimmed());
-    result.insert(QStringLiteral("keyVariable"),
-                  AiProviderSettings::apiKeyEnvironmentVariable());
-    result.insert(QStringLiteral("keyPresent"), credentialPresent);
-
-    // The exact body the classifier would post for the newest eligible
-    // observation, built by the same helper the sender uses. It carries no
-    // credential and no bare path, address, or packet field.
-    AiProviderRequest preview;
-    QString reason;
-    if (network->dataSaverAiPreviewRequest(&preview, &reason)) {
-        QJsonObject object;
-        object.insert(QStringLiteral("endpoint"), preview.endpoint);
-        object.insert(QStringLiteral("model"), preview.model);
-        object.insert(QStringLiteral("bytes"), preview.bytes());
-        object.insert(QStringLiteral("limitBytes"), AiProviderRequest::kMaxBytes);
-        object.insert(QStringLiteral("body"), QString::fromUtf8(preview.body));
-        result.insert(QStringLiteral("preview"), object);
-    } else {
-        result.insert(QStringLiteral("previewUnavailableReason"), reason);
-    }
-    return result;
-}
-
 // The Inspect page renders the same evidence the native application drawer
 // shows. This is a local view, so it may carry the executable path and the
 // observed destinations; the pushed notice payload still carries neither.
@@ -1142,7 +1076,7 @@ QJsonObject applicationDetailJson(const Applications::Details &details)
 
 // Screen 03's Recent activity tab shows the audit records that name this
 // application. The retained trail is the source, so the tab never invents
-// milestones and never grows a second log; this is only a bounded, newest-first
+// notable events and never grows a second log; this is only a bounded, newest-first
 // sample read with the detail.
 constexpr int kMaxApplicationEvents = 20;
 
@@ -1529,37 +1463,6 @@ QJsonObject WebUiBridge::dispatch(const QJsonObject &request, ServiceHost *servi
         // existing NetworkWidget path; repeating the current mode is a no-op.
         services->setDataSaverMode(mode);
         return okReply(id, dataSaverStatus(services));
-    }
-    if (method == QStringLiteral("datasaver.ai.status"))
-        return okReply(id, dataSaverAiStatus(services));
-    if (method == QStringLiteral("datasaver.ai.set")) {
-        // The page may change only the opt-in flag. The provider configuration
-        // itself stays in the native settings surface, and a command that
-        // would enable an unusable path is refused instead of persisted.
-        const QJsonValue optInValue =
-            paramsValue.toObject().value(QStringLiteral("optIn"));
-        if (!optInValue.isBool()) {
-            return errorReply(id, QStringLiteral("invalid_params"),
-                              QStringLiteral("\"optIn\" must be true or false."));
-        }
-
-        NetworkWidget *network = services ? services->network() : nullptr;
-        if (!network) {
-            return errorReply(id, QStringLiteral("services_unavailable"),
-                              QStringLiteral("The Data Saver services are not running."));
-        }
-
-        const bool optIn = optInValue.toBool();
-        if (optIn && (!network->dataSaverAiConfigured() || !dataSaverAiCredentialPresent())) {
-            return errorReply(
-                id, QStringLiteral("ai_unavailable"),
-                QStringLiteral("The optional AI provider is not ready. Configure its endpoint "
-                               "and model and set %1 in the environment first.")
-                    .arg(AiProviderSettings::apiKeyEnvironmentVariable()));
-        }
-
-        network->setDataSaverAiOptIn(optIn);
-        return okReply(id, dataSaverAiStatus(services));
     }
     if (method == QStringLiteral("overview.status"))
         return okReply(id, overviewStatus(services));

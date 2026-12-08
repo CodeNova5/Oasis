@@ -6,7 +6,7 @@
  * Every evaluated decision becomes one `AuditEvent`:
  *  - pinned/session wins are typed `UserDecision`, automatic origins are typed
  *    `AutomaticDecision`, and the origin is repeated in the details JSON;
- *  - the details carry the decision and observation ids, flow id, milestone,
+ *  - the details carry the decision and observation ids, flow id, Activity trigger,
  *    action/scope/direction, precedence tier, matched rule id or cache
  *    fingerprint, a bounded evidence summary, the reason, and the enforcement
  *    result;

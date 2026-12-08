@@ -81,7 +81,7 @@ struct DataSaverControl
     int tier = 0;
     quint64 rateBitsPerSecond = 0;
     NetworkDirection direction = NetworkDirection::Download;
-    ThrottleUntil until = ThrottleUntil::MilestoneNext;
+    ThrottleUntil until = ThrottleUntil::NextNotableEvent;
     QDateTime requestedAt;
     QDateTime expiresAt;
     EnforcementResult::Status status = EnforcementResult::Status::NotApplied;
@@ -161,7 +161,7 @@ public:
     QList<EnforcementOutcome> withdrawAll(const QString &reason);
 
     /// Withdraws the controls whose lease basis is `until` (for example a
-    /// foreground change or a new milestone for the same path).
+    /// foreground change or the next notable event for the same path).
     QList<EnforcementOutcome> withdrawUntil(ThrottleUntil until, const QString &reason);
 
     /// Withdraws controls whose absolute lease has elapsed.

@@ -109,7 +109,6 @@ struct View
 
     quint64 bytesPerSecond = 0;
     bool foreground = false;
-    bool meteredConnection = false;
     QString destination;
 
     QString recommendedAction;
@@ -141,7 +140,6 @@ View sanitizedView(const AiContext &context, int limit)
 
     view.bytesPerSecond = context.bytesPerSecond;
     view.foreground = context.foreground;
-    view.meteredConnection = context.meteredConnection;
     view.destination = sanitizedDestination(context.destination, limit);
 
     view.recommendedAction = sanitized(context.recommendedAction, limit);
@@ -278,7 +276,6 @@ QJsonObject serializedObject(const View &view, const QStringList &unknown,
     activity[QStringLiteral("bytesPerSecond")] =
         static_cast<qint64>(view.bytesPerSecond);
     activity[QStringLiteral("foreground")] = view.foreground;
-    activity[QStringLiteral("metered")] = view.meteredConnection;
     if (shape.destination && !view.destination.isEmpty())
         activity[QStringLiteral("destination")] = view.destination;
     root[QStringLiteral("activity")] = activity;
@@ -423,7 +420,6 @@ AiContext AiContext::forRecommendation(const RecommendationContext &context,
 
     out.bytesPerSecond = context.bytesPerSecond;
     out.foreground = context.foreground;
-    out.meteredConnection = context.meteredConnection;
 
     const QString destination =
         query.domain.isEmpty() ? query.remoteAddress : query.domain;
@@ -533,7 +529,6 @@ AiContext AiContext::fromJson(const QString &json, bool *ok)
     context.bytesPerSecond = static_cast<quint64>(
         activity.value(QStringLiteral("bytesPerSecond")).toDouble());
     context.foreground = activity.value(QStringLiteral("foreground")).toBool(false);
-    context.meteredConnection = activity.value(QStringLiteral("metered")).toBool(false);
     context.destination =
         boundedText(activity.value(QStringLiteral("destination")));
 
@@ -607,8 +602,6 @@ QStringList AiContext::previewLines() const
     activity << formatBytesPerSecond(view.bytesPerSecond);
     activity << (view.foreground ? QStringLiteral("foreground")
                                  : QStringLiteral("not foreground"));
-    activity << (view.meteredConnection ? QStringLiteral("metered connection")
-                                        : QStringLiteral("not metered"));
     activity << (view.destination.isEmpty()
                      ? QStringLiteral("destination unknown")
                      : QStringLiteral("destination %1").arg(view.destination));

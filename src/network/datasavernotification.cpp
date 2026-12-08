@@ -15,6 +15,7 @@ static_assert(DataSaverNotifications::kAllowOnceTtlSeconds % 60 == 0,
 #include <QJsonObject>
 #include <QStringList>
 
+#include "activity/activityevent.h"
 #include "datasavercache.h"
 
 namespace {
@@ -114,15 +115,23 @@ QString volumeText(quint64 bytes)
     return QStringLiteral("%1 MiB").arg(mib, 0, 'f', precision);
 }
 
-QString receiveBucketLabel(quint64 rxBytes)
+/// The Activity event that triggered this evaluation, for the notice body.
+QString triggerFor(const DataSaverNotifications::DecisionNotice &notice)
 {
-    const QString bucket = receiveBucket(rxBytes);
-    if (bucket == QLatin1String("below_10MB")) return QStringLiteral("Below 10 MiB range");
-    if (bucket == QLatin1String("10_25MB")) return QStringLiteral("10-25 MiB range");
-    if (bucket == QLatin1String("25_50MB")) return QStringLiteral("25-50 MiB range");
-    if (bucket == QLatin1String("50_100MB")) return QStringLiteral("50-100 MiB range");
-    if (bucket == QLatin1String("100MB_plus")) return QStringLiteral("100+ MiB range");
-    return QStringLiteral("Unknown range");
+    QString key = notice.observation.trigger.activityCategory;
+    if (key.isEmpty())
+        key = notice.decision.evidence.activityCategory;
+    if (key.isEmpty())
+        return QString();
+
+    Activity::Category category;
+    const QString label = Activity::categoryFromKey(key, &category)
+                              ? Activity::categoryLabel(category)
+                              : key;
+    const quint64 bytes = notice.observation.trigger.activityEventId.isEmpty()
+                              ? notice.decision.evidence.activityVolumeBytes
+                              : notice.observation.metrics.rxBytes;
+    return bytes > 0 ? QStringLiteral("%1 (%2)").arg(label, volumeText(bytes)) : label;
 }
 
 QString rateText(quint64 bitsPerSecond)
@@ -204,22 +213,9 @@ QString messageFor(const DataSaverNotifications::DecisionNotice &notice)
     if (!domain.isEmpty() && noticeCanNameDomain(notice))
         lines << QStringLiteral("Domain: %1").arg(domain);
 
-    const quint64 milestoneBytes = notice.observation.metrics.milestoneBytes != 0
-                                       ? notice.observation.metrics.milestoneBytes
-                                       : decision.evidence.milestoneBytes;
-    const int milestoneIndex = notice.observation.metrics.milestoneIndex != 0
-                                   ? notice.observation.metrics.milestoneIndex
-                                   : decision.evidence.milestoneIndex;
-    QString milestone = receiveBucketLabel(notice.observation.metrics.rxBytes);
-    if (milestoneIndex > 0) {
-        const QString threshold = milestoneBytes > 0
-                                      ? volumeText(milestoneBytes)
-                                      : QStringLiteral("reached");
-        milestone += QStringLiteral(" (threshold %1; index %2)")
-                         .arg(threshold)
-                         .arg(milestoneIndex);
-    }
-    lines << QStringLiteral("Milestone: %1").arg(milestone);
+    const QString trigger = triggerFor(notice);
+    if (!trigger.isEmpty())
+        lines << QStringLiteral("Trigger: %1").arg(trigger);
 
     lines << QStringLiteral("Change: %1").arg(changeText(notice));
     const QString reason = bounded(decision.reasonShort,
@@ -299,14 +295,14 @@ QString notificationKey(const FlowObservation &observation,
         subject = bounded(observation.flow.flowId, 64);
     if (subject.isEmpty())
         subject = QStringLiteral("unknown");
-    const int milestone = observation.metrics.milestoneIndex != 0
-                              ? observation.metrics.milestoneIndex
-                              : decision.evidence.milestoneIndex;
+    QString trigger = observation.trigger.activityEventId;
+    if (trigger.isEmpty())
+        trigger = decision.evidence.activityEventId;
     return QStringLiteral("datasaver:%1:%2:%3:%4")
         .arg(actionToken(decision.action),
              executable.isEmpty() ? QStringLiteral("unknown") : executable,
-             subject)
-        .arg(milestone);
+             subject,
+             trigger.isEmpty() ? QStringLiteral("event") : bounded(trigger, 64));
 }
 
 bool canNameDomain(const PolicyDecision &decision)
@@ -375,17 +371,18 @@ QJsonObject evidenceSummary(const DecisionNotice &notice)
         const QString domain = domainFor(notice);
         if (!domain.isEmpty()) summary.insert(QStringLiteral("domain"), domain);
     }
-    const int milestoneIndex = notice.observation.metrics.milestoneIndex != 0
-                                   ? notice.observation.metrics.milestoneIndex
-                                   : notice.decision.evidence.milestoneIndex;
-    const quint64 milestoneBytes = notice.observation.metrics.milestoneBytes != 0
-                                       ? notice.observation.metrics.milestoneBytes
-                                       : notice.decision.evidence.milestoneBytes;
-    summary.insert(QStringLiteral("milestoneBytes"),
-                   static_cast<qint64>(milestoneBytes));
-    summary.insert(QStringLiteral("milestoneIndex"), milestoneIndex);
-    summary.insert(QStringLiteral("receiveBucket"),
-                   receiveBucket(notice.observation.metrics.rxBytes));
+    summary.insert(QStringLiteral("activityCategory"),
+                   notice.observation.trigger.activityCategory.isEmpty()
+                       ? notice.decision.evidence.activityCategory
+                       : notice.observation.trigger.activityCategory);
+    summary.insert(QStringLiteral("activityEventId"),
+                   notice.observation.trigger.activityEventId.isEmpty()
+                       ? notice.decision.evidence.activityEventId
+                       : notice.observation.trigger.activityEventId);
+    summary.insert(QStringLiteral("activityVolumeBytes"),
+                   static_cast<qint64>(notice.decision.evidence.activityVolumeBytes));
+    summary.insert(QStringLiteral("activityPeakBytesPerSecond"),
+                   static_cast<qint64>(notice.decision.evidence.activityPeakBytesPerSecond));
     summary.insert(QStringLiteral("action"), actionToken(notice.decision.action));
     summary.insert(QStringLiteral("direction"), directionToken(notice.decision.direction));
     summary.insert(QStringLiteral("rateBitsPerSecond"),

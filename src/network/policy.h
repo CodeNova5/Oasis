@@ -99,7 +99,7 @@ struct NetworkPolicy
     ScheduleType scheduleType = ScheduleType::None;
     Action action = Action::Allow;
     quint64 rateBitsPerSecond = 0;  // Rate limit in bits/sec (0 = unlimited)
-    QString schedule;        // e.g. "work-hours", "metered-hours", "overnight", or cron-like
+    QString schedule;        // e.g. "work-hours", "overnight", or cron-like
     QDateTime expiration;    // When the policy expires (or null for persistent)
     QString source;          // e.g. "user", "automatic", "AI", "system"
     bool enabled = true;     // Whether the policy is currently active

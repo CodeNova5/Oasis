@@ -21,9 +21,8 @@
  *
  * An unrecognised window is reported as `Unsupported` rather than silently
  * treated as always-on or always-off, so a typo cannot change enforcement
- * without the caller seeing why. Network-profile conditions (for example a
- * metered connection) are not modelled yet; a schedule that asks for them is
- * `Unsupported`.
+ * without the caller seeing why. Network-profile conditions are not modelled
+ * yet; a schedule that asks for them is `Unsupported`.
  *
  * @author Codebuff
  */

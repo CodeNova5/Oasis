@@ -9,6 +9,7 @@
  */
 #include "networkwidget_p.h"
 
+#include <QCryptographicHash>
 #include <QFileInfo>
 #include <QSettings>
 
@@ -84,31 +85,6 @@ FlowDomainConfidence flowDomainConfidenceFor(ApplicationIdentity::Confidence con
     case ApplicationIdentity::Confidence::Unknown:         break;
     }
     return FlowDomainConfidence::Unknown;
-}
-
-// DS-008: a milestone crossing names a flow, process, or domain scope rather
-// than one builder observation, so the evaluation input is matched by the
-// stable ids the crossing carries.
-const FlowObservation *observationForCrossing(const QList<FlowObservation> &observations,
-                                              const MilestoneCrossing &crossing)
-{
-    const FlowObservation *processMatch = nullptr;
-    const FlowObservation *domainMatch = nullptr;
-    for (const FlowObservation &observation : observations) {
-        if (!crossing.flowId.isEmpty() && observation.flow.flowId == crossing.flowId
-            && observation.process.processInstanceId == crossing.processInstanceId) {
-            return &observation;
-        }
-        if (!crossing.processInstanceId.isEmpty() && processMatch == nullptr
-            && observation.process.processInstanceId == crossing.processInstanceId) {
-            processMatch = &observation;
-        }
-        if (!crossing.domain.isEmpty() && domainMatch == nullptr
-            && normalizeFlowDomain(observation.flow.domain) == crossing.domain) {
-            domainMatch = &observation;
-        }
-    }
-    return processMatch ? processMatch : domainMatch;
 }
 
 } // namespace
@@ -188,7 +164,6 @@ NetworkWidget::NetworkWidget(QWidget *parent)
     qRegisterMetaType<Oasis::ServicePidMap>("Oasis::ServicePidMap");
     qRegisterMetaType<QList<Oasis::ProcessGroup>>("QList<Oasis::ProcessGroup>");
     qRegisterMetaType<Oasis::ForegroundSnapshot>("Oasis::ForegroundSnapshot");
-    qRegisterMetaType<MilestoneCrossing>("MilestoneCrossing");
 
     m_model = new NetworkTreeModel(this);
     m_proxy = new QSortFilterProxyModel(this);
@@ -281,18 +256,10 @@ NetworkWidget::NetworkWidget(QWidget *parent)
     // NG-043: feedback the user gives a recommendation is read by the engine on
     // every later recommendation, so a verdict changes future local advice.
     m_recommendationEngine.setFeedbackStore(&m_recommendationFeedback);
-    // NG-045/NG-046: AI is opt-in and disabled until provider settings are
-    // saved; the adapter never applies a policy by itself.
+    // NG-045/NG-046: the approval dialog can ask the provider to explain an
+    // activity. The adapter never applies a policy by itself.
     m_aiProvider = std::make_unique<OpenAiCompatibleProvider>();
     m_aiAssistant.setProvider(m_aiProvider.get());
-    // DS-013: the classifier reuses the same assistant and evidence cache. It
-    // starts disabled because the assistant loaded the persisted opt-in.
-    m_aiClassifier.setAssistant(&m_aiAssistant);
-    m_aiClassifier.setCache(&m_decisionCache, m_decisionCacheContext);
-    connect(&m_aiClassifier, &DataSaverAiClassifier::classificationAccepted,
-            this, &NetworkWidget::onDataSaverAiAccepted);
-    connect(&m_aiClassifier, &DataSaverAiClassifier::classificationRejected,
-            this, &NetworkWidget::onDataSaverAiRejected);
     m_throttlePolicies = new ThrottlePolicyManager(this);
     // QoS changes run on a worker thread, so results arrive asynchronously.
     connect(m_throttlePolicies, &ThrottlePolicyManager::throttleApplied,
@@ -583,9 +550,6 @@ NetworkWidget::NetworkWidget(QWidget *parent)
 
 NetworkWidget::~NetworkWidget()
 {
-    // DS-013: drop any optional classification still in flight; its result is
-    // not wanted once the widget is going away.
-    m_aiClassifier.cancelAll();
     m_monitor->stopCapture();
     m_monitor->wait(1500);
     // DS-009: app exit withdraws every Data Saver-owned control. The managers
@@ -770,20 +734,6 @@ void NetworkWidget::onPacketsCapturedBatch(const QList<CapturedPacketInfo> &batc
         m_flowObservationBuilder.expireIdleFlows(
             m_flowClock.elapsed(), FlowObservationBuilder::kDefaultIdleExpiryMs);
 
-        // DS-004: account flow/process/domain totals on the same beat and emit
-        // only accepted crossings. A crossing schedules evaluation; it never
-        // applies, withdraws, or bypasses a policy.
-        const QList<FlowObservation> observations =
-            m_flowObservationBuilder.observations();
-        const QList<MilestoneCrossing> crossings =
-            m_milestoneEvaluator.evaluate(observations);
-        for (const MilestoneCrossing &crossing : crossings) {
-            emit flowMilestoneReached(crossing);
-            if (const FlowObservation *observation =
-                    observationForCrossing(observations, crossing)) {
-                evaluateDataSaverCrossing(*observation, crossing);
-            }
-        }
     }
     m_totalPkts += batch.size();
     ui->lblPackets->setText(QString::number(m_totalPkts));
@@ -863,11 +813,83 @@ QList<FlowObservation> NetworkWidget::currentFlowObservations() const
     return m_flowObservationBuilder.observations();
 }
 
-void NetworkWidget::evaluateDataSaverCrossing(const FlowObservation &observation,
-                                              const MilestoneCrossing &crossing)
+void NetworkWidget::evaluateDataSaverForActivity(const Activity::Event &event)
 {
-    FlowObservation evaluation = observation;
-    evaluation.observationId = crossing.observationId;
+    if (!event.isValid() || event.simulated || event.appName.isEmpty())
+        return;
+    // A machine-wide consumption card has no owning application (and no PID or
+    // path), so it cannot be the target of an executable-scoped decision.
+    if (event.pid == 0 && event.appPath.isEmpty())
+        return;
+    // Policy and Respawn cards are audit echoes, and an Unresolved event has no
+    // application to target; none of them can produce a Data Saver decision.
+    switch (event.category) {
+    case Activity::Category::Policy:
+    case Activity::Category::Respawn:
+    case Activity::Category::Unresolved:
+        return;
+    default:
+        break;
+    }
+
+    const QList<FlowObservation> observations = m_flowObservationBuilder.observations();
+    FlowObservation evaluation;
+    const FlowObservation *dominant = nullptr;
+    for (const FlowObservation &candidate : observations) {
+        const bool sameProcess = event.pid != 0 && candidate.process.pid == event.pid;
+        const bool sameName =
+            candidate.process.exeName.compare(event.appName, Qt::CaseInsensitive) == 0;
+        if (!sameProcess && !sameName) continue;
+        if (!dominant
+            || candidate.metrics.rateRxBitsPerSecond > dominant->metrics.rateRxBitsPerSecond) {
+            dominant = &candidate;
+        }
+    }
+
+    if (dominant) {
+        // The live flow supplies identity and the domain evidence the local
+        // classifier reads. The decision itself targets the application.
+        evaluation.process = dominant->process;
+        evaluation.flow = dominant->flow;
+        evaluation.flow.flowId.clear();
+        evaluation.flow.localEndpoint.clear();
+        evaluation.flow.remoteEndpoint.clear();
+        evaluation.uxSignals = dominant->uxSignals;
+    } else {
+        // The transfer may have ended before the card was raised; the event
+        // still names the application and the evidence that made it notable.
+        evaluation.process.pid = event.pid;
+        evaluation.process.exeName = event.appName;
+        evaluation.process.exePath = event.appPath;
+        evaluation.process.role = FlowProcessRole::Main;
+        evaluation.process.foregroundState =
+            event.category == Activity::Category::Background
+                ? FlowForegroundState::Background
+                : FlowForegroundState::Unknown;
+        evaluation.flow.domain.clear();
+        evaluation.flow.domainSource = FlowDomainSource::None;
+        evaluation.flow.domainConfidence = FlowDomainConfidence::Unknown;
+    }
+
+    evaluation.observationId = QStringLiteral("obs_")
+        + QString::fromLatin1(QCryptographicHash::hash(
+                                  event.id.toUtf8(), QCryptographicHash::Sha1)
+                                  .toHex()
+                                  .left(16));
+    evaluation.timestamp = event.at.toUTC();
+    evaluation.metrics.rxBytes = event.volumeBytes;
+    evaluation.metrics.txBytes = 0;
+    evaluation.metrics.durationMs = 0;
+    evaluation.metrics.rateRxBitsPerSecond = event.peakBytesPerSecond * 8;
+    evaluation.trigger.activityCategory = Activity::categoryKey(event.category);
+    evaluation.trigger.activityEventId = event.id;
+    const QString detectorTag =
+        QStringLiteral("activity:%1").arg(evaluation.trigger.activityCategory);
+    if (!evaluation.uxSignals.detectorTags.contains(detectorTag)
+        && evaluation.uxSignals.detectorTags.size()
+               < FlowObservation::UxSignalFields::kMaxDetectorTags) {
+        evaluation.uxSignals.detectorTags.append(detectorTag);
+    }
 
     ResolverInput input;
     input.signature.observation = evaluation;
@@ -876,8 +898,8 @@ void NetworkWidget::evaluateDataSaverCrossing(const FlowObservation &observation
                                                    evaluation.process.exePath, nullptr);
     input.signature.latencySensitive = evaluation.uxSignals.latencySensitive;
     input.mode = m_dataSaverMode;
-    // Pins are read at the evaluation trigger (a rare crossing, never a packet
-    // hook), so a rule the user just stored is honored on the next milestone.
+    // Pins are read at the evaluation trigger (a notable event, never a packet
+    // hook), so a rule the user just stored is honored on the next event.
     input.pinnedRules = PinnedRuleStore::load().rules;
     input.now = QDateTime::currentDateTimeUtc();
     input.sessionOverrides = m_sessionOverrides.activeOverrides(input.now);
@@ -887,8 +909,21 @@ void NetworkWidget::evaluateDataSaverCrossing(const FlowObservation &observation
     // throttle, and every produced control is applied below.
     input.gentleThrottleAvailable = m_dataSaverEnforcer.canThrottle();
 
-    const DecisionResolution resolution = m_decisionResolver.resolve(input);
+    DecisionResolution resolution = m_decisionResolver.resolve(input);
     if (!resolution.evaluated) return;
+    // Activity reasons about applications, so an automatic decision is always
+    // executable scoped even when a profile rule asked for a domain scope. A
+    // pinned or session rule keeps the user's own scope.
+    if (resolution.decision.isAutomatic()) {
+        resolution.decision.scope = DecisionScope::Executable;
+        resolution.decision.target.domain.clear();
+        resolution.decision.target.flowId.clear();
+    }
+    if (resolution.decision.target.executable.isEmpty())
+        resolution.decision.target.executable =
+            RuleResolver::normalizeExecutable(evaluation.process.exeName);
+    QString scopeError;
+    if (!resolution.decision.validate(&scopeError)) return;
     emit dataSaverDecisionResolved(resolution.decision);
 
     ControlLease lease;
@@ -944,133 +979,6 @@ void NetworkWidget::evaluateDataSaverCrossing(const FlowObservation &observation
                                    ? QStringLiteral("The Data Saver control could not be applied.")
                                    : outcome.message);
     }
-
-    // DS-013: only the tier-5 fallback leaves room for an optional classifier,
-    // and by now that decision is applied, audited, and notified. Queuing is
-    // metadata-only and bounded; nothing on this path waits for a provider.
-    if (m_dataSaverMode == DataSaverMode::Mode::Enforce
-        && resolution.decision.origin == DecisionOrigin::Fallback) {
-        AiClassificationRequest aiRequest;
-        aiRequest.input = input;
-        aiRequest.signature = resolution.signature;
-        aiRequest.observationId = evaluation.observationId;
-        aiRequest.queuedAt = input.now;
-        // DS-015: the page shows the exact request this evidence would produce,
-        // so it is retained whether or not classification is already enabled.
-        m_aiPreviewRequest = aiRequest;
-
-        if (m_aiClassifier.isOptIn()
-            && !m_aiAttemptedObservations.contains(evaluation.observationId)) {
-            AiClassificationOutcome aiOutcome = AiClassificationOutcome::Unavailable;
-            if (m_aiClassifier.enqueue(aiRequest, &aiOutcome)) {
-                m_aiAttemptedObservations.insert(evaluation.observationId);
-                m_aiPendingObservations.insert(evaluation.observationId, evaluation);
-                if (m_aiAttemptedObservations.size() > 512)
-                    m_aiAttemptedObservations.clear();
-            }
-        }
-    }
-}
-
-void NetworkWidget::setDataSaverAiOptIn(bool enabled)
-{
-    AiProviderSettings settings = m_aiAssistant.settings();
-    settings.enabled = enabled;
-    m_aiAssistant.setSettings(settings);
-    m_aiClassifier.setOptIn(enabled);
-    if (!enabled) {
-        m_aiPendingObservations.clear();
-        // A later opt-in may retry the evidence that was already attempted; the
-        // retained preview is kept so the request stays inspectable while off.
-        m_aiAttemptedObservations.clear();
-    }
-    // The choice survives a restart. A settings write failure only means the
-    // session keeps the in-memory choice, which is the same opt-in.
-    m_aiAssistant.saveSettings();
-}
-
-bool NetworkWidget::dataSaverAiConfigured() const
-{
-    const AiProviderSettings settings = m_aiAssistant.settings();
-    return settings.providerProblem().isEmpty()
-        && settings.endpointProblem().isEmpty()
-        && !settings.model.trimmed().isEmpty();
-}
-
-bool NetworkWidget::dataSaverAiPreviewRequest(AiProviderRequest *request,
-                                              QString *reason) const
-{
-    auto unavailable = [reason](const QString &why) {
-        if (reason) *reason = why;
-        return false;
-    };
-    if (!request) return false;
-    if (m_aiPreviewRequest.observationId.isEmpty()) {
-        return unavailable(
-            QStringLiteral("No unknown background activity has been evaluated yet."));
-    }
-
-    const QDateTime now = QDateTime::currentDateTimeUtc();
-    if (m_aiPreviewRequest.queuedAt.isValid()
-        && m_aiPreviewRequest.queuedAt.secsTo(now) > DataSaverAi::kStaleEvidenceSeconds) {
-        return unavailable(QStringLiteral("The last eligible observation is older than %1 "
-                                          "minutes.")
-                               .arg(DataSaverAi::kStaleEvidenceSeconds / 60));
-    }
-
-    AiContext context;
-    if (!aiContextForRequest(m_aiPreviewRequest, now, &context)) {
-        return unavailable(
-            QStringLiteral("The last eligible observation has nothing safe to describe."));
-    }
-
-    // Same prompt and helper the classifier sends with, so the shown body is
-    // the classification request and not the explanation one.
-    const AiProviderRequest built = buildAiProviderRequest(
-        context.boundedJson(), m_aiAssistant.settings(), aiClassificationSystemPrompt());
-    if (!built.fits()) {
-        return unavailable(QStringLiteral("The request exceeds %1 bytes and would not be sent.")
-                               .arg(AiProviderRequest::kMaxBytes));
-    }
-    *request = built;
-    if (reason) reason->clear();
-    return true;
-}
-
-void NetworkWidget::onDataSaverAiAccepted(const QString &observationId,
-                                          const PolicyDecision &decision)
-{
-    Q_UNUSED(decision)
-    const FlowObservation observation = m_aiPendingObservations.take(observationId);
-    if (observation.observationId.isEmpty()) return;
-
-    // The classifier stored the recommendation in the evidence cache, so this
-    // is an ordinary evaluation: a pin, session override, or profile rule that
-    // appeared while the call was in flight still wins, and DS-009/010/011
-    // commit whatever the resolver chooses.
-    MilestoneCrossing crossing;
-    crossing.observationId = observationId;
-    crossing.timestamp = observation.timestamp;
-    crossing.milestoneIndex = observation.metrics.milestoneIndex;
-    crossing.milestoneBytes = observation.metrics.milestoneBytes;
-    crossing.flowId = observation.flow.flowId;
-    crossing.processInstanceId = observation.process.processInstanceId;
-    crossing.domain = observation.flow.domain;
-    evaluateDataSaverCrossing(observation, crossing);
-}
-
-void NetworkWidget::onDataSaverAiRejected(const QString &observationId,
-                                          const QString &outcomeToken)
-{
-    m_aiPendingObservations.remove(observationId);
-    AuditEvent event;
-    event.type = AuditEvent::EventType::Classification;
-    event.scope = QStringLiteral("Data Saver AI classification");
-    event.reason = QStringLiteral("optional AI classification was not applied");
-    event.result = outcomeToken;
-    event.details = QStringLiteral("observation %1; the local fallback remains in force")
-                        .arg(observationId);
-    m_auditStore.append(event);
 }
 
 void NetworkWidget::recordEnforcementOutcome(

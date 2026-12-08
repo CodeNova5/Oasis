@@ -43,12 +43,10 @@ SOURCES += \
     ../src/network/policy.cpp \
     ../src/network/datasavermode.cpp \
     ../src/network/flowobservation.cpp \
-    ../src/network/volumemilestone.cpp \
     ../src/network/datasaverrules.cpp \
     ../src/network/datasaverprofiles.cpp \
     ../src/network/datasaverdecision.cpp \
     ../src/network/datasavercache.cpp \
-    ../src/network/datasaverai.cpp \
     ../src/network/datasaverenforcement.cpp \
     ../src/network/datasaveraudit.cpp \
     ../src/network/datasavernotification.cpp \
@@ -93,12 +91,10 @@ HEADERS += \
     ../src/network/policy.h \
     ../src/network/datasavermode.h \
     ../src/network/flowobservation.h \
-    ../src/network/volumemilestone.h \
     ../src/network/datasaverrules.h \
     ../src/network/datasaverprofiles.h \
     ../src/network/datasaverdecision.h \
     ../src/network/datasavercache.h \
-    ../src/network/datasaverai.h \
     ../src/network/datasaverenforcement.h \
     ../src/network/datasaveraudit.h \
     ../src/network/datasavernotification.h \

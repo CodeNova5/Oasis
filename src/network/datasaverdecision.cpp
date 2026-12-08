@@ -159,8 +159,10 @@ DecisionEvidence buildEvidence(const FlowObservation &observation,
     DecisionEvidence evidence;
     evidence.executable = RuleResolver::normalizeExecutable(observation.process.exeName);
     evidence.domain = normalizeFlowDomain(observation.flow.domain);
-    evidence.milestoneBytes = observation.metrics.milestoneBytes;
-    evidence.milestoneIndex = observation.metrics.milestoneIndex;
+    evidence.activityCategory = observation.trigger.activityCategory;
+    evidence.activityEventId = observation.trigger.activityEventId;
+    evidence.activityVolumeBytes = observation.metrics.rxBytes;
+    evidence.activityPeakBytesPerSecond = observation.metrics.rateRxBitsPerSecond / 8;
     evidence.foregroundState = foregroundToken(observation.process.foregroundState);
     evidence.domainConfidence = domainConfidenceToken(observation.flow.domainConfidence);
     evidence.multiplexed = observation.flow.multiplexed;
@@ -444,11 +446,9 @@ bool buildCacheDecision(const PolicyDecision *candidate, const ResolverInput &in
     const FlowObservation &observation = input.signature.observation;
 
     PolicyDecision cached = *candidate;
-    // A stored entry is either a local cache hit or the AI recommendation that
-    // populated it (DS-013). Both are tier 4; a hit is normalised to `cache`
-    // below, with the entry keeping the AI origin for provenance.
-    if ((cached.origin != DecisionOrigin::Cache && cached.origin != DecisionOrigin::Ai)
-        || cached.tier != 4) {
+    // A stored entry is a tier-4 cache hit; the decision that populated it is
+    // normalised to `cache` below.
+    if (cached.origin != DecisionOrigin::Cache || cached.tier != 4) {
         if (why) *why = QStringLiteral("the cache candidate is not a tier-4 cache decision");
         return false;
     }
@@ -523,7 +523,6 @@ QString decisionOriginToken(DecisionOrigin origin)
     case DecisionOrigin::Profile: return QStringLiteral("profile");
     case DecisionOrigin::Cache: return QStringLiteral("cache");
     case DecisionOrigin::Fallback: return QStringLiteral("fallback");
-    case DecisionOrigin::Ai: return QStringLiteral("ai");
     }
     return QStringLiteral("fallback");
 }
@@ -536,7 +535,6 @@ bool decisionOriginFromToken(const QString &text, DecisionOrigin *origin)
     if (token == QStringLiteral("profile")) { if (origin) *origin = DecisionOrigin::Profile; return true; }
     if (token == QStringLiteral("cache")) { if (origin) *origin = DecisionOrigin::Cache; return true; }
     if (token == QStringLiteral("fallback")) { if (origin) *origin = DecisionOrigin::Fallback; return true; }
-    if (token == QStringLiteral("ai")) { if (origin) *origin = DecisionOrigin::Ai; return true; }
     return false;
 }
 
@@ -547,7 +545,6 @@ int decisionOriginTier(DecisionOrigin origin)
     case DecisionOrigin::Session: return 2;
     case DecisionOrigin::Profile: return 3;
     case DecisionOrigin::Cache: return 4;
-    case DecisionOrigin::Ai: return 4;
     case DecisionOrigin::Fallback: return 5;
     }
     return 5;
@@ -578,18 +575,18 @@ QString throttleUntilToken(ThrottleUntil until)
 {
     switch (until) {
     case ThrottleUntil::ForegroundChange: return QStringLiteral("foreground_change");
-    case ThrottleUntil::MilestoneNext: return QStringLiteral("milestone_next");
+    case ThrottleUntil::NextNotableEvent: return QStringLiteral("next_notable_event");
     case ThrottleUntil::SessionEnd: return QStringLiteral("session_end");
     case ThrottleUntil::ManualOverride: return QStringLiteral("manual_override");
     }
-    return QStringLiteral("milestone_next");
+    return QStringLiteral("next_notable_event");
 }
 
 bool throttleUntilFromToken(const QString &text, ThrottleUntil *until)
 {
     const QString token = text.trimmed().toLower();
     if (token == QStringLiteral("foreground_change")) { if (until) *until = ThrottleUntil::ForegroundChange; return true; }
-    if (token == QStringLiteral("milestone_next")) { if (until) *until = ThrottleUntil::MilestoneNext; return true; }
+    if (token == QStringLiteral("next_notable_event")) { if (until) *until = ThrottleUntil::NextNotableEvent; return true; }
     if (token == QStringLiteral("session_end")) { if (until) *until = ThrottleUntil::SessionEnd; return true; }
     if (token == QStringLiteral("manual_override")) { if (until) *until = ThrottleUntil::ManualOverride; return true; }
     return false;
@@ -644,9 +641,12 @@ QJsonObject PolicyDecision::toJson() const
         evidenceObject.insert(QStringLiteral("exe"), evidence.executable);
     if (!evidence.domain.isEmpty())
         evidenceObject.insert(QStringLiteral("domain"), evidence.domain);
-    evidenceObject.insert(QStringLiteral("milestoneBytes"),
-                          static_cast<double>(evidence.milestoneBytes));
-    evidenceObject.insert(QStringLiteral("milestoneIndex"), evidence.milestoneIndex);
+    evidenceObject.insert(QStringLiteral("activityCategory"), evidence.activityCategory);
+    evidenceObject.insert(QStringLiteral("activityEventId"), evidence.activityEventId);
+    evidenceObject.insert(QStringLiteral("activityVolumeBytes"),
+                          static_cast<double>(evidence.activityVolumeBytes));
+    evidenceObject.insert(QStringLiteral("activityPeakBytesPerSecond"),
+                          static_cast<double>(evidence.activityPeakBytesPerSecond));
     evidenceObject.insert(QStringLiteral("foregroundState"), evidence.foregroundState);
     evidenceObject.insert(QStringLiteral("uxProfile"), evidence.uxProfile);
     evidenceObject.insert(QStringLiteral("domainConfidence"), evidence.domainConfidence);
@@ -799,17 +799,22 @@ bool PolicyDecision::fromJson(const QJsonObject &object, PolicyDecision *decisio
     const QJsonObject evidenceObject = evidenceValue.toObject();
     readOptionalString(evidenceObject, QStringLiteral("exe"), &parsed.evidence.executable);
     readOptionalString(evidenceObject, QStringLiteral("domain"), &parsed.evidence.domain);
-    if (evidenceObject.contains(QStringLiteral("milestoneBytes"))) {
-        if (!readUnsigned(evidenceObject.value(QStringLiteral("milestoneBytes")),
-                          &parsed.evidence.milestoneBytes)) {
-            return fail(error, QStringLiteral("evidenceSummary.milestoneBytes is invalid"));
+    readOptionalString(evidenceObject, QStringLiteral("activityCategory"),
+                       &parsed.evidence.activityCategory);
+    readOptionalString(evidenceObject, QStringLiteral("activityEventId"),
+                       &parsed.evidence.activityEventId);
+    if (evidenceObject.contains(QStringLiteral("activityVolumeBytes"))) {
+        if (!readUnsigned(evidenceObject.value(QStringLiteral("activityVolumeBytes")),
+                          &parsed.evidence.activityVolumeBytes)) {
+            return fail(error, QStringLiteral("evidenceSummary.activityVolumeBytes is invalid"));
         }
     }
-    if (evidenceObject.contains(QStringLiteral("milestoneIndex"))) {
-        const QJsonValue index = evidenceObject.value(QStringLiteral("milestoneIndex"));
-        if (!index.isDouble())
-            return fail(error, QStringLiteral("evidenceSummary.milestoneIndex is not a number"));
-        parsed.evidence.milestoneIndex = index.toInt();
+    if (evidenceObject.contains(QStringLiteral("activityPeakBytesPerSecond"))) {
+        if (!readUnsigned(evidenceObject.value(QStringLiteral("activityPeakBytesPerSecond")),
+                          &parsed.evidence.activityPeakBytesPerSecond)) {
+            return fail(error,
+                        QStringLiteral("evidenceSummary.activityPeakBytesPerSecond is invalid"));
+        }
     }
     readRequiredString(evidenceObject, QStringLiteral("foregroundState"),
                        &parsed.evidence.foregroundState, error);

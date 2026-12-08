@@ -76,7 +76,7 @@ struct AiContext
     // ─── Aggregate activity (no per-packet detail) ─────────────────────────
     quint64 bytesPerSecond = 0;
     bool foreground = false;
-    bool meteredConnection = false;
+
     QString destination;     ///< Already redacted: "***.com" or "10.0.0.x".
 
     // ─── Recommendation metadata (NG-042) ──────────────────────────────────

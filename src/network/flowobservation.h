@@ -107,8 +107,15 @@ struct FlowObservation
         quint64 txBytes = 0;
         qint64 durationMs = 0;
         quint64 rateRxBitsPerSecond = 0;
-        quint64 milestoneBytes = 0;
-        int milestoneIndex = 0;
+    };
+
+    /// What made this observation worth evaluating. Data Saver is driven by a
+    /// notable Activity event, so the event names the category and the card the
+    /// decision belongs to. Empty when the caller has no Activity event.
+    struct TriggerFields
+    {
+        QString activityCategory;   // activity category token, e.g. "background"
+        QString activityEventId;    // Activity::Event id
     };
 
     struct UxSignalFields
@@ -129,6 +136,7 @@ struct FlowObservation
     FlowFields flow;
     MetricFields metrics;
     UxSignalFields uxSignals;
+    TriggerFields trigger;
 };
 
 /// Formats `address:port`, bracketing IPv6 literals so the endpoint is
@@ -188,9 +196,6 @@ struct FlowCaptureSample
     // which is the honest default; it is not a claim that the flow is single.
     bool multiplexed = false;
 
-    // Filled by DS-004. 0 / 0 means no milestone is set yet.
-    quint64 milestoneBytes = 0;
-    int milestoneIndex = 0;
 };
 
 /**
@@ -273,8 +278,6 @@ private:
         qint64 lastRateMs = 0;
         quint64 rateRxBitsPerSecond = 0;
         bool multiplexed = false;
-        quint64 milestoneBytes = 0;
-        int milestoneIndex = 0;
         QDateTime lastTimestamp;
     };
 

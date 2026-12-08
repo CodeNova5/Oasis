@@ -41,20 +41,15 @@
 #include "flowobservation.h"
 
 namespace DataSaverCache {
-constexpr int kSchemaVersion = 1;
+constexpr int kSchemaVersion = 2;
 constexpr int kDefaultMaxEntries = 512;
 constexpr qint64 kProfileTtlSeconds = 30LL * 24 * 60 * 60;
-// Reserved for the `ai` origin that DS-012/DS-013 add to `DecisionOrigin`.
-constexpr qint64 kAiHighConfidenceTtlSeconds = 7LL * 24 * 60 * 60;
-constexpr qint64 kAiDomainOnlyTtlSeconds = 24LL * 60 * 60;
-constexpr qint64 kAiLowConfidenceTtlSeconds = 30LL * 60;
 } // namespace DataSaverCache
 
 /// What turned Data Saver on for this decision (§8 key input 7). It is not the
-/// policy origin: a decision made while on a metered hotspot is cached under
-/// `metered_hotspot` and not reused under `battery_saver`.
+/// policy origin: a decision made under a manual toggle is cached under
+/// `manual_toggle` and not reused under `battery_saver`.
 enum class CacheSource {
-    MeteredHotspot,
     ManualToggle,
     BatterySaver
 };
@@ -62,7 +57,7 @@ enum class CacheSource {
 QString cacheSourceToken(CacheSource source);
 bool cacheSourceFromToken(const QString &text, CacheSource *source);
 
-/// The seven canonical key inputs, in contract order. Keeping them separate
+/// The six canonical key inputs, in contract order. Keeping them separate
 /// from the hash makes invalidations and diagnostics explainable.
 struct CacheKey
 {
@@ -70,9 +65,9 @@ struct CacheKey
     QString domainKey;        // normalized domain, or the address fallback token
     QString processRole;      // main / child / service / unknown
     QString foregroundState;  // foreground_active / foreground_idle / background / unknown
-    QString receiveBucket;    // below_10MB / 10_25MB / 25_50MB / 50_100MB / 100MB_plus
+    QString activityCategory; // Activity category that triggered the evaluation
     QString durationBucket;   // burst_<10s / sustained_10_60s / long_>60s
-    QString source;           // metered_hotspot / manual_toggle / battery_saver
+    QString source;           // manual_toggle / battery_saver
 
     /// Newline-joined canonical field list, in contract order.
     QString canonical() const;
@@ -92,8 +87,7 @@ struct CacheContext
     QString addressFallback;
 };
 
-/// Bucket helpers, exposed because they are part of the contract's key.
-QString receiveBucket(quint64 rxBytes);
+/// Duration bucket helper, exposed because it is part of the contract's key.
 QString durationBucket(qint64 durationMs);
 
 /// The `fp_` + SHA-256-over-`key.canonical()` fingerprint (§3.2, §8).
