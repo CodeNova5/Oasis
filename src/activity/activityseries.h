@@ -96,7 +96,22 @@ public:
     SeriesTotals totals(Range range, const QString &app = QString()) const;
     SeriesTotals calendarTotals(const QDate &from, const QDate &to,
                                 const QString &app = QString()) const;
+    /// Per-application totals over the retained part of a date range. Unlike
+    /// calendarTotals this does not require the full range to be retained, so a
+    /// 35-day Traffic window that is still filling keeps its named rows.
+    SeriesTotals partialCalendarTotals(const QDate &from, const QDate &to,
+                                       const QString &app = QString()) const;
     QStringList calendarAppNames(const QDate &from, const QDate &to) const;
+
+    /// The last `days` daily buckets ending today, zero-filled. Used by the
+    /// Traffic history 35-day view, which keeps the week chart at seven points.
+    QVector<SeriesPoint> calendarSeries(int days) const;
+
+    /// Totals for the window immediately before the displayed range. The
+    /// minute and hour levels retain one extra window so period-over-period
+    /// comparison has real data once capture has run long enough; `available`
+    /// stays false until the store reaches back that far.
+    SeriesTotals previousTotals(Range range) const;
 
     /// Applications that moved bytes in the requested range.
     QStringList appNames(Range range) const;

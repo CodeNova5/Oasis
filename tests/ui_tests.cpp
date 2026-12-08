@@ -1579,6 +1579,62 @@ void testActivitySeries()
     check(restoredCalendar.calendarTotals(today.addDays(-20), today.addDays(-20),
                                           QStringLiteral("chrome.exe")).available,
           QStringLiteral("extended calendar history survives a round-trip"));
+
+    check(Activity::SeriesStore().calendarSeries(35).isEmpty(),
+          QStringLiteral("an empty store has no calendar series"));
+    const QVector<Activity::SeriesPoint> calendarPoints = calendar.calendarSeries(35);
+    checkEqual(int(calendarPoints.size()), 35,
+               QStringLiteral("calendar series supplies the 35-day traffic view"));
+    checkEqual(calendarPoints.first().start.date(), today.addDays(-34),
+               QStringLiteral("calendar series starts 34 days before today"));
+    checkEqual(calendarPoints.last().start.date(), today,
+               QStringLiteral("calendar series ends today"));
+
+    // One extra retained window makes period-over-period comparison real for
+    // the short ranges without changing the displayed bucket counts.
+    Activity::SeriesStore previous;
+    const QDateTime previousNow = QDateTime::currentDateTime();
+    for (int minute = 125; minute >= 0; --minute) {
+        previous.addSample(previousNow.addSecs(-minute * 60), 10, 5,
+                           { { QStringLiteral("chrome.exe"), 10, 5 } }, 1);
+    }
+    const Activity::SeriesTotals previousHour =
+        previous.previousTotals(Activity::Range::Hour);
+    check(previousHour.available,
+          QStringLiteral("minute retention covers the previous hour"));
+    checkEqual(previousHour.rxBytes, quint64(600),
+               QStringLiteral("previous hour downloads come from the retained window"));
+    checkEqual(previousHour.txBytes, quint64(300),
+               QStringLiteral("previous hour uploads come from the retained window"));
+    checkEqual(int(previous.series(Activity::Range::Hour).size()), 60,
+               QStringLiteral("extra retention does not widen the hour chart"));
+
+    Activity::SeriesStore early;
+    early.addSample(previousNow, 10, 5, {}, 1);
+    check(!early.previousTotals(Activity::Range::Hour).available,
+          QStringLiteral("a young store reports no previous hour"));
+
+    const Activity::SeriesTotals previousWeek =
+        calendar.previousTotals(Activity::Range::Week);
+    check(previousWeek.available,
+          QStringLiteral("35-day retention covers the previous week"));
+    checkEqual(previousWeek.rxBytes, quint64(700),
+               QStringLiteral("previous week downloads come from daily retention"));
+    checkEqual(previousWeek.txBytes, quint64(350),
+               QStringLiteral("previous week uploads come from daily retention"));
+
+    // A window wider than retention still reports the named rows that are
+    // retained; the Traffic 35-day breakdown must not collapse into Unknown.
+    const Activity::SeriesTotals partialRange = calendar.partialCalendarTotals(
+        today.addDays(-40), today, QStringLiteral("chrome.exe"));
+    check(partialRange.available,
+          QStringLiteral("partial calendar totals report retained days"));
+    checkEqual(partialRange.rxBytes, quint64(2800),
+               QStringLiteral("partial calendar totals keep retained downloads"));
+    checkEqual(partialRange.txBytes, quint64(700),
+               QStringLiteral("partial calendar totals keep retained uploads"));
+    checkEqual(int(calendar.calendarSeries(35).size()), 35,
+               QStringLiteral("partial calendar totals do not change the 35-day series"));
 }
 
 void testActivityDetector()

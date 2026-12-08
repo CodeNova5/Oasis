@@ -1,15 +1,23 @@
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Gauge } from "lucide-react";
+import { ArrowDown, ArrowUp, Gauge, Search } from "lucide-react";
 import { Badge } from "./ui/badge.jsx";
 import { Button } from "./ui/button.jsx";
+import { Input } from "./ui/input.jsx";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "./ui/select.jsx";
 import { TrafficEvidencePanel } from "./TrafficEvidencePanel.jsx";
 import { TrafficHistoryChart, bucketRange } from "./TrafficHistoryChart.jsx";
 import {
   DEFAULT_TRAFFIC_PERIOD,
   TRAFFIC_PERIODS,
   focusBreakdown,
-  getTrafficHistory,
 } from "../../data/trafficHistoryPreview.js";
+import { useTrafficHistory } from "../../state/useTrafficHistory.js";
 import { formatBytes, formatBytesString } from "../../utils/formatters.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -20,6 +28,26 @@ const SEVERITY_LABELS = {
   warning: "Review",
   critical: "Critical",
 };
+
+const DIRECTION_OPTIONS = [
+  { id: "both", label: "Both", short: "both" },
+  { id: "down", label: "Received", short: "received" },
+  { id: "up", label: "Sent", short: "sent" },
+];
+
+const ACTIVITY_OPTIONS = [
+  { id: "all", label: "All applications and services", short: "all" },
+  { id: "background", label: "Background activity", short: "background" },
+  { id: "foreground", label: "Foreground activity", short: "foreground" },
+  { id: "unknown", label: "Unknown / unattributed", short: "unattributed" },
+];
+
+const SORT_OPTIONS = [
+  { id: "total", label: "Total transferred" },
+  { id: "down", label: "Received" },
+  { id: "up", label: "Sent" },
+  { id: "share", label: "Percentage" },
+];
 
 function pad(value) {
   return String(value).padStart(2, "0");
@@ -58,6 +86,20 @@ function eventTime(period, timestamp) {
   return `${MONTHS[date.getMonth()]} ${date.getDate()}, ${clock(timestamp)}`;
 }
 
+function eventMatchesActivity(event, activity) {
+  if (activity === "unknown") return event.tier === "unresolved";
+  if (activity === "background") return event.state === "Background";
+  if (activity === "foreground") return event.state === "Foreground";
+  return true;
+}
+
+function appMatchesActivity(app, activity) {
+  if (activity === "unknown") return app.attribution === "unknown";
+  if (activity === "background") return app.state === "Background";
+  if (activity === "foreground") return app.state === "Foreground";
+  return true;
+}
+
 function HistoryStat({ label, value, unit, caption, tone, icon: Icon, tint }) {
   return (
     <article className={`card traffic-stat${tone ? ` is-${tone}` : ""}`}>
@@ -83,8 +125,10 @@ function HistoryStat({ label, value, unit, caption, tone, icon: Icon, tint }) {
   );
 }
 
-function AppRow({ app, totalBytes }) {
-  const share = totalBytes > 0 ? (app.totalBytes / totalBytes) * 100 : 0;
+function AppRow({ app, totalBytes, direction }) {
+  const value =
+    direction === "down" ? app.downBytes : direction === "up" ? app.upBytes : app.totalBytes;
+  const share = totalBytes > 0 ? (value / totalBytes) * 100 : 0;
 
   return (
     <li className={`traffic-app${app.attribution === "unknown" ? " is-unknown" : ""}`}>
@@ -113,14 +157,18 @@ function AppRow({ app, totalBytes }) {
           role="img"
           aria-label={`${share.toFixed(1)} percent of the displayed interval`}
         >
-          <span style={{ width: `${Math.max(share, app.totalBytes > 0 ? 1.5 : 0)}%` }}></span>
+          <span style={{ width: `${Math.max(share, value > 0 ? 1.5 : 0)}%` }}></span>
         </span>
       </div>
       <div className="traffic-app-values">
-        <strong>{formatBytesString(app.totalBytes)}</strong>
+        <strong>{formatBytesString(value)}</strong>
         <span>{share.toFixed(1)}%</span>
         <small>
-          {formatBytesString(app.downBytes)} received · {formatBytesString(app.upBytes)} sent
+          {direction === "both"
+            ? `${formatBytesString(app.downBytes)} received · ${formatBytesString(app.upBytes)} sent`
+            : direction === "down"
+              ? "Received"
+              : "Sent"}
         </small>
       </div>
     </li>
@@ -162,37 +210,101 @@ function EventItem({ event, period, selected, onSelect }) {
 /**
  * Traffic history.
  *
- * Analytics first: period totals, a receive/send timeline, a ranked
- * application breakdown with an explicit unattributed row, and notable events
- * that open a docked evidence inspector. Selecting a chart bucket focuses the
- * breakdown and the event feed on that interval.
+ * Analytics first: period totals and a period-over-period comparison, a
+ * direction-filtered timeline, a searchable and sortable application breakdown
+ * with an explicit unattributed row, and notable events that open a docked
+ * evidence inspector. Selecting a chart bucket focuses the breakdown and the
+ * event feed on that interval.
  *
- * Every figure is sample data until the native Activity history query is
- * added to the WebView bridge; the page says so instead of implying live
- * monitoring.
+ * The page reads the native Activity history when the bridge provides it and
+ * falls back to the labelled preview model when it does not, so sample bytes
+ * are never presented as measured traffic.
  */
 export function TrafficHistoryPage() {
   const [periodId, setPeriodId] = useState(DEFAULT_TRAFFIC_PERIOD);
   const [focusIndex, setFocusIndex] = useState(null);
   const [selectedEventId, setSelectedEventId] = useState(null);
+  const [direction, setDirection] = useState("both");
+  const [activity, setActivity] = useState("all");
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState("total");
 
-  const period = useMemo(() => getTrafficHistory(periodId), [periodId]);
-  const focused = focusIndex === null ? null : focusBreakdown(period, focusIndex);
-  const activeApps = focused ? focused.apps : period.apps;
-  const activeTotals = focused ? focused.totals : period.totals;
-  const visibleEvents = focused
-    ? period.events.filter((event) => event.bucketIndex === focusIndex)
-    : period.events;
-  const selectedEvent =
-    period.events.find((event) => event.id === selectedEventId) || null;
+  const { period, source, error } = useTrafficHistory(periodId);
+  const focused = period && focusIndex !== null ? focusBreakdown(period, focusIndex) : null;
+  const allApps = period ? (focused ? focused.apps : period.apps) : [];
+  const activeTotals = period
+    ? (focused ? focused.totals : period.totals)
+    : { downBytes: 0, upBytes: 0, totalBytes: 0 };
+  const directionTotal =
+    direction === "down"
+      ? activeTotals.downBytes
+      : direction === "up"
+        ? activeTotals.upBytes
+        : activeTotals.totalBytes;
 
-  if (!period) {
+  const needle = query.trim().toLocaleLowerCase();
+  const filtersActive =
+    direction !== "both" || activity !== "all" || needle.length > 0 || sort !== "total";
+
+  const visibleApps = useMemo(() => {
+    const valueOf = (app) => {
+      if (sort === "down") return app.downBytes;
+      if (sort === "up") return app.upBytes;
+      if (sort === "share") {
+        return direction === "down"
+          ? app.downBytes
+          : direction === "up"
+            ? app.upBytes
+            : app.totalBytes;
+      }
+      return app.totalBytes;
+    };
+
+    return allApps
+      .filter((app) => {
+        if (!appMatchesActivity(app, activity)) return false;
+        if (!needle) return true;
+        return `${app.name} ${app.executable}`.toLocaleLowerCase().includes(needle);
+      })
+      .sort((left, right) => valueOf(right) - valueOf(left));
+  }, [activity, allApps, direction, needle, sort]);
+
+  const visibleEvents = (period
+    ? focused
+      ? period.events.filter((event) => event.bucketIndex === focusIndex)
+      : period.events
+    : []
+  ).filter((event) => eventMatchesActivity(event, activity));
+
+  const selectedEvent = period
+    ? visibleEvents.find((event) => event.id === selectedEventId) || null
+    : null;
+  const directionLabel =
+    DIRECTION_OPTIONS.find((option) => option.id === direction)?.label || "Both";
+  const directionShort =
+    DIRECTION_OPTIONS.find((option) => option.id === direction)?.short || "both";
+  const activityShort =
+    ACTIVITY_OPTIONS.find((option) => option.id === activity)?.short || "all";
+
+  if (source === "loading") {
+    return (
+      <section className="card traffic-empty-state" role="status">
+        <strong>Reading activity history…</strong>
+        <p>
+          The Activity service is assembling the selected period. Sample figures are not
+          substituted while it loads.
+        </p>
+      </section>
+    );
+  }
+
+  if (source === "unavailable" || !period) {
     return (
       <section className="card traffic-empty-state" role="status">
         <strong>History is not available yet.</strong>
         <p>
-          The activity store has not returned a history window for this period. Nothing is
-          being inferred from the missing data.
+          The Activity service has not retained a window for this period. Nothing is being
+          inferred from the missing data.
         </p>
       </section>
     );
@@ -202,6 +314,8 @@ export function TrafficHistoryPage() {
   const down = formatBytes(period.totals.downBytes);
   const up = formatBytes(period.totals.upBytes);
   const total = formatBytes(period.totals.totalBytes);
+  const previousTotal = period.previous ? formatBytes(period.previous.totalBytes) : null;
+  const changePercent = Math.round(period.changePercent || 0);
   const downShare =
     period.totals.totalBytes > 0
       ? Math.round((period.totals.downBytes / period.totals.totalBytes) * 100)
@@ -229,6 +343,13 @@ export function TrafficHistoryPage() {
     setSelectedEventId((current) => (current === event.id ? null : event.id));
   };
 
+  const clearFilters = () => {
+    setDirection("both");
+    setActivity("all");
+    setQuery("");
+    setSort("total");
+  };
+
   return (
     <div className="traffic-view">
       <header className="traffic-head">
@@ -239,16 +360,35 @@ export function TrafficHistoryPage() {
             <span aria-hidden="true">·</span>
             <span>{period.resolution}</span>
             <span aria-hidden="true">·</span>
-            <span>Updated {clock(period.end)}</span>
+            <span>Updated {clock(period.updatedAt || period.end)}</span>
           </p>
         </div>
         <div className="traffic-head-status">
-          <Badge variant="outline" className="traffic-tier is-likely">
-            Preview data
+          <Badge
+            variant="outline"
+            className={`traffic-tier ${source === "native" ? "is-confirmed" : "is-likely"}`}
+          >
+            {source === "native" ? "Native history" : "Preview data"}
           </Badge>
-          <span>Native history not connected</span>
+          <span>
+            {source === "native"
+              ? "Recorded by the Activity service"
+              : error
+                ? "Native history unavailable"
+                : "Native history not connected"}
+          </span>
         </div>
       </header>
+
+      {source === "preview" && error ? (
+        <div className="traffic-preview-note" role="note">
+          <span className="traffic-preview-badge">Fallback</span>
+          <p>
+            <strong>Native history unavailable.</strong> {error} Showing labelled preview
+            data instead.
+          </p>
+        </div>
+      ) : null}
 
       <div className="traffic-toolbar">
         <div className="traffic-periods" role="group" aria-label="History period">
@@ -274,6 +414,64 @@ export function TrafficHistoryPage() {
           <span className="traffic-interval-meta">
             {period.resolution} · Local time · History retained for up to 35 days
           </span>
+        </div>
+      </div>
+
+      <div className="traffic-filters">
+        <div className="traffic-filter">
+          <span className="traffic-filter-label">Direction</span>
+          <div className="traffic-segment" role="group" aria-label="Traffic direction">
+            {DIRECTION_OPTIONS.map((option) => (
+              <Button
+                key={option.id}
+                type="button"
+                variant="ghost"
+                size="xs"
+                className={`traffic-segment-button${direction === option.id ? " is-active" : ""}`}
+                aria-pressed={direction === option.id}
+                onClick={() => setDirection(option.id)}
+              >
+                {option.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+
+        <div className="traffic-filter">
+          <span className="traffic-filter-label">Activity type</span>
+          <Select value={activity} onValueChange={setActivity}>
+            <SelectTrigger size="sm" className="traffic-select" aria-label="Activity type">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {ACTIVITY_OPTIONS.map((option) => (
+                <SelectItem key={option.id} value={option.id}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="traffic-filter-summary">
+          <span>
+            Selected: {period.label.toLocaleLowerCase()} · {directionShort} · {activityShort}
+          </span>
+          {periodId !== DEFAULT_TRAFFIC_PERIOD && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={() => choosePeriod(DEFAULT_TRAFFIC_PERIOD)}
+            >
+              Last 24h
+            </Button>
+          )}
+          {filtersActive && (
+            <Button type="button" variant="ghost" size="xs" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          )}
         </div>
       </div>
 
@@ -308,10 +506,44 @@ export function TrafficHistoryPage() {
 
       {hasTraffic ? (
         <>
+          {period.previous && previousTotal ? (
+            <section
+              className="traffic-comparison"
+              aria-label={`Comparison with the ${period.previousLabel}`}
+            >
+              <div className="traffic-comparison-copy">
+                <span className="traffic-comparison-label">
+                  {period.label} vs {period.previousLabel}
+                </span>
+                <p>
+                  Your data consumption {changePercent >= 0 ? "increased" : "decreased"}{" "}
+                  compared with the {period.previousLabel}.
+                </p>
+              </div>
+              <div className="traffic-comparison-values">
+                <span className={`traffic-change is-${changePercent >= 0 ? "up" : "down"}`}>
+                  {changePercent > 0 ? "+" : ""}
+                  {changePercent}%
+                </span>
+                <span className="traffic-comparison-figures">
+                  Current{" "}
+                  <strong>
+                    {total.value} {total.unit}
+                  </strong>{" "}
+                  · Previous{" "}
+                  <strong>
+                    {previousTotal.value} {previousTotal.unit}
+                  </strong>
+                </span>
+              </div>
+            </section>
+          ) : null}
+
           <TrafficHistoryChart
             period={period}
             focusIndex={focusIndex}
             onFocusIndex={toggleFocus}
+            direction={direction}
           />
 
           {focused && (
@@ -357,19 +589,72 @@ export function TrafficHistoryPage() {
                           : `Combined transfer · ${period.label}`}
                       </p>
                     </div>
-                    <span className="traffic-count">{activeApps.length} rows</span>
+                    <span className="traffic-count">
+                      {visibleApps.length === allApps.length
+                        ? `${visibleApps.length} rows`
+                        : `${visibleApps.length} of ${allApps.length}`}
+                    </span>
                   </header>
 
-                  <ul className="traffic-apps">
-                    {activeApps.map((app) => (
-                      <AppRow key={app.id} app={app} totalBytes={activeTotals.totalBytes} />
-                    ))}
-                  </ul>
+                  <div className="traffic-apps-tools">
+                    <label className="traffic-search">
+                      <Search size={14} strokeWidth={1.8} aria-hidden="true" />
+                      <Input
+                        type="search"
+                        value={query}
+                        onChange={(event) => setQuery(event.currentTarget.value)}
+                        placeholder="Search applications"
+                        aria-label="Search applications"
+                        className="traffic-search-input"
+                      />
+                    </label>
+                    <Select value={sort} onValueChange={setSort}>
+                      <SelectTrigger
+                        size="sm"
+                        className="traffic-select"
+                        aria-label="Sort applications"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SORT_OPTIONS.map((option) => (
+                          <SelectItem key={option.id} value={option.id}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {visibleApps.length > 0 ? (
+                    <ul className="traffic-apps">
+                      {visibleApps.map((app) => (
+                        <AppRow
+                          key={app.id}
+                          app={app}
+                          totalBytes={directionTotal}
+                          direction={direction}
+                        />
+                      ))}
+                    </ul>
+                  ) : (
+                    <div className="traffic-empty">
+                      <strong>No applications match these filters.</strong>
+                      <p>
+                        Nothing is hidden from the totals above; only this list is filtered.
+                      </p>
+                      <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
+                        Clear filters
+                      </Button>
+                    </div>
+                  )}
 
                   <p className="traffic-card-note">
-                    {focused
-                      ? "Row values are estimated by this period's app mix; the received, sent, and total figures above are the measured bucket totals."
-                      : "Attributed applications plus the Unattributed row reconcile with the received and sent totals. Unknown traffic is shown, not dropped."}
+                    {filtersActive
+                      ? "Filtered list. The received, sent, and total figures above still describe the full interval."
+                      : focused
+                        ? "Row values are estimated by this period's app mix; the received, sent, and total figures above are the measured bucket totals."
+                        : "Attributed applications plus the Unattributed row reconcile with the received and sent totals. Unknown traffic is shown, not dropped."}
                   </p>
                 </section>
 
@@ -396,18 +681,23 @@ export function TrafficHistoryPage() {
                     </ul>
                   ) : (
                     <div className="traffic-empty">
-                      <strong>No notable activity in this interval.</strong>
+                      <strong>
+                        {activity !== "all"
+                          ? "No notable activity matches these filters."
+                          : "No notable activity in this interval."}
+                      </strong>
                       <p>
-                        The selected interval moved data without a recorded event, so
-                        nothing is being inferred.
+                        {activity !== "all"
+                          ? "The activity type filter excludes every recorded event in view."
+                          : "The selected interval moved data without a recorded event, so nothing is being inferred."}
                       </p>
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => toggleFocus(focusIndex)}
+                        onClick={() => (activity !== "all" ? clearFilters() : toggleFocus(focusIndex))}
                       >
-                        Show the full period
+                        {activity !== "all" ? "Clear filters" : "Show the full period"}
                       </Button>
                     </div>
                   )}

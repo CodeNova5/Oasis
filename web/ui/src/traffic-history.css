@@ -882,6 +882,208 @@
   }
 }
 
+/* Period comparison ------------------------------------------------------- */
+.traffic-comparison {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-subtle);
+}
+
+.traffic-comparison-copy {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.traffic-comparison-label {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.traffic-comparison-copy p {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+.traffic-comparison-values {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.traffic-change {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.traffic-change.is-up {
+  background-color: var(--status-warning-bg);
+  color: var(--status-warning);
+}
+
+.traffic-change.is-down {
+  background-color: var(--status-active-bg);
+  color: var(--status-active);
+}
+
+.traffic-comparison-figures {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.traffic-comparison-figures strong {
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
+}
+
+/* Filter toolbar ---------------------------------------------------------- */
+.traffic-filters {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  padding: var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-subtle);
+}
+
+.traffic-filter {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.traffic-filter-label {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.traffic-segment {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface);
+}
+
+.traffic-segment-button {
+  min-height: 26px;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.traffic-segment-button:hover:not(.is-active) {
+  color: var(--text-primary);
+}
+
+.traffic-segment-button.is-active {
+  background-color: var(--accent-primary-glow);
+  color: var(--accent-primary);
+  font-weight: var(--weight-semibold);
+  box-shadow: none;
+}
+
+.traffic-filter-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 11px;
+  flex-wrap: wrap;
+}
+
+.traffic-select {
+  width: 220px;
+  height: 32px;
+  background-color: var(--bg-surface-subtle);
+  font-size: var(--text-xs);
+}
+
+/* Application search and sort --------------------------------------------- */
+.traffic-apps-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.traffic-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 160px;
+}
+
+.traffic-search > svg {
+  position: absolute;
+  left: 9px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.traffic-search-input {
+  height: 32px;
+  padding-left: 30px;
+  background-color: var(--bg-surface-subtle);
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 900px) {
+  .traffic-filter-summary {
+    width: 100%;
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 720px) {
+  .traffic-filters {
+    align-items: stretch;
+  }
+
+  .traffic-filter {
+    width: 100%;
+  }
+
+  .traffic-select {
+    width: 100%;
+  }
+
+  .traffic-apps-tools {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .traffic-search {
+    width: 100%;
+  }
+}
+
 @media (max-width: 1180px) {
   .traffic-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));

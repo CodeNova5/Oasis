@@ -92,7 +92,7 @@ function severityOf(events) {
  * feed in the page above. Selection is also reachable from the keyboard:
  * arrows move the hovered bucket, Enter selects it, Escape clears it.
  */
-export function TrafficHistoryChart({ period, focusIndex, onFocusIndex }) {
+export function TrafficHistoryChart({ period, focusIndex, onFocusIndex, direction = "both" }) {
   const plotRef = useRef(null);
   const [width, setWidth] = useState(720);
   const [hoverIndex, setHoverIndex] = useState(null);
@@ -128,14 +128,32 @@ export function TrafficHistoryChart({ period, focusIndex, onFocusIndex }) {
   const slot = plotWidth / Math.max(1, count);
   const barWidth = Math.max(1.5, slot * 0.62);
 
-  const peak = period.buckets[period.peakIndex];
+  const valueFor = (bucket) =>
+    direction === "down"
+      ? bucket.downBytes
+      : direction === "up"
+        ? bucket.upBytes
+        : bucket.totalBytes;
+
+  let peakIndex = 0;
+  for (let index = 1; index < count; index += 1) {
+    if (valueFor(period.buckets[index]) > valueFor(period.buckets[peakIndex])) {
+      peakIndex = index;
+    }
+  }
+
+  const peak = period.buckets[peakIndex];
   const yMax = niceCeilBytes(
-    period.buckets.reduce((max, bucket) => Math.max(max, bucket.totalBytes), 0),
+    period.buckets.reduce((max, bucket) => Math.max(max, valueFor(bucket)), 0),
   );
+  const showReceived = direction !== "up";
+  const showSent = direction !== "down";
+  const directionLabel =
+    direction === "down" ? "received bytes" : direction === "up" ? "sent bytes" : "received and sent bytes";
 
   const xFor = (index) => PAD_LEFT + slot * (index + 0.5);
   const heightFor = (bytes) => (bytes / yMax) * plotHeight;
-  const topFor = (index) => baselineY - heightFor(period.buckets[index].totalBytes);
+  const topFor = (index) => baselineY - heightFor(valueFor(period.buckets[index]));
 
   const tickIndices =
     count > 1
@@ -199,18 +217,22 @@ export function TrafficHistoryChart({ period, focusIndex, onFocusIndex }) {
             Usage timeline <span className="chart-subtitle">{period.label}</span>
           </h2>
           <p className="traffic-chart-caption">
-            Received and sent bytes per {period.bucketLabel}
+            {direction === "down" ? "Received" : direction === "up" ? "Sent" : "Received and sent"} bytes per {period.bucketLabel}
             <span aria-hidden="true">·</span>
-            Peak {bucketRange(period.id, peak)} · {formatBytesString(peak.totalBytes)}
+            Peak {bucketRange(period.id, peak)} · {formatBytesString(valueFor(peak))}
           </p>
         </div>
         <div className="chart-legend">
-          <span className="legend-item">
-            <span className="legend-dot legend-dot-down"></span>Received
-          </span>
-          <span className="legend-item">
-            <span className="legend-dot legend-dot-up"></span>Sent
-          </span>
+          {showReceived && (
+            <span className="legend-item">
+              <span className="legend-dot legend-dot-down"></span>Received
+            </span>
+          )}
+          {showSent && (
+            <span className="legend-item">
+              <span className="legend-dot legend-dot-up"></span>Sent
+            </span>
+          )}
         </div>
       </header>
 
@@ -219,7 +241,7 @@ export function TrafficHistoryChart({ period, focusIndex, onFocusIndex }) {
         ref={plotRef}
         tabIndex={0}
         role="group"
-        aria-label={`Usage timeline for ${period.label}. Use the arrow keys to inspect an interval, Enter to focus it, Escape to clear.`}
+        aria-label={`Usage timeline of ${directionLabel} for ${period.label}. Use the arrow keys to inspect an interval, Enter to focus it, Escape to clear.`}
         onPointerMove={(event) => setHoverIndex(indexFromPointer(event.clientX))}
         onPointerLeave={() => setHoverIndex(null)}
         onClick={(event) => select(indexFromPointer(event.clientX))}
@@ -231,7 +253,7 @@ export function TrafficHistoryChart({ period, focusIndex, onFocusIndex }) {
           height={HEIGHT}
           viewBox={`0 0 ${width} ${HEIGHT}`}
           role="img"
-          aria-label={`Stacked received and sent bytes per ${period.bucketLabel} over ${period.label}`}
+          aria-label={`${directionLabel} per ${period.bucketLabel} over ${period.label}`}
         >
           {[0, 0.25, 0.5, 0.75, 1].map((fraction) => {
             const y = PAD_TOP + fraction * plotHeight;
@@ -271,8 +293,8 @@ export function TrafficHistoryChart({ period, focusIndex, onFocusIndex }) {
           ))}
 
           {period.buckets.map((bucket, index) => {
-            const downHeight = heightFor(bucket.downBytes);
-            const upHeight = heightFor(bucket.upBytes);
+            const downHeight = showReceived ? heightFor(bucket.downBytes) : 0;
+            const upHeight = showSent ? heightFor(bucket.upBytes) : 0;
             const downY = baselineY - downHeight;
             const upY = downY - upHeight;
             const highlighted = index === focusIndex || index === activeIndex;
@@ -291,7 +313,7 @@ export function TrafficHistoryChart({ period, focusIndex, onFocusIndex }) {
                     fillOpacity="0.25"
                   />
                 )}
-                {bucket.downBytes > 0 && (
+                {showReceived && bucket.downBytes > 0 && (
                   <rect
                     x={x}
                     y={downY}
@@ -302,7 +324,7 @@ export function TrafficHistoryChart({ period, focusIndex, onFocusIndex }) {
                     fillOpacity={highlighted ? 0.98 : 0.82}
                   />
                 )}
-                {bucket.upBytes > 0 && (
+                {showSent && bucket.upBytes > 0 && (
                   <rect
                     x={x}
                     y={upY}
@@ -319,16 +341,16 @@ export function TrafficHistoryChart({ period, focusIndex, onFocusIndex }) {
 
           <line
             x1={PAD_LEFT}
-            y1={topFor(period.peakIndex)}
+            y1={topFor(peakIndex)}
             x2={width - PAD_RIGHT}
-            y2={topFor(period.peakIndex)}
+            y2={topFor(peakIndex)}
             stroke="var(--border-strong)"
             strokeWidth="1"
             strokeDasharray="3 4"
           />
           <circle
-            cx={xFor(period.peakIndex)}
-            cy={topFor(period.peakIndex)}
+            cx={xFor(peakIndex)}
+            cy={topFor(peakIndex)}
             r="2.6"
             fill="var(--text-primary)"
             stroke="var(--bg-canvas)"
@@ -386,16 +408,21 @@ export function TrafficHistoryChart({ period, focusIndex, onFocusIndex }) {
         {activeBucket && (
           <div className="chart-tooltip traffic-tooltip" style={{ left: `${tooltipLeft}px` }} role="status">
             <span className="tooltip-time">{bucketRange(period.id, activeBucket)}</span>
-            <span className="traffic-tooltip-row">
-              <span>Received</span>
-              <strong className="tooltip-down">{formatBytesString(activeBucket.downBytes)}</strong>
-            </span>
-            <span className="traffic-tooltip-row">
-              <span>Sent</span>
-              <strong className="tooltip-up">{formatBytesString(activeBucket.upBytes)}</strong>
-            </span>
+            {showReceived && (
+              <span className="traffic-tooltip-row">
+                <span>Received</span>
+                <strong className="tooltip-down">{formatBytesString(activeBucket.downBytes)}</strong>
+              </span>
+            )}
+            {showSent && (
+              <span className="traffic-tooltip-row">
+                <span>Sent</span>
+                <strong className="tooltip-up">{formatBytesString(activeBucket.upBytes)}</strong>
+              </span>
+            )}
             <span className="traffic-tooltip-total">
-              {formatBytesString(activeBucket.totalBytes)} total
+              {formatBytesString(valueFor(activeBucket))}{" "}
+              {direction === "both" ? "total" : direction === "down" ? "received" : "sent"}
               {activeEvents.length > 0
                 ? ` · ${activeEvents.length} notable ${activeEvents.length === 1 ? "event" : "events"}`
                 : ""}

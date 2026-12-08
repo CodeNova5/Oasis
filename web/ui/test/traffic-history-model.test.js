@@ -48,6 +48,25 @@ for (const definition of TRAFFIC_PERIODS) {
     }
   });
 
+  test(`${definition.id} exposes a previous-period comparison`, () => {
+    assert.ok(period.previous.totalBytes > 0);
+    assert.equal(
+      period.previous.totalBytes,
+      period.previous.downBytes + period.previous.upBytes,
+    );
+    assert.ok(period.previousLabel);
+    assert.equal(
+      period.changePercent,
+      ((period.totals.totalBytes - period.previous.totalBytes) / period.previous.totalBytes) * 100,
+    );
+  });
+
+  test(`${definition.id} app rows carry a foreground or background state`, () => {
+    for (const app of period.apps) {
+      assert.ok(app.state, `missing state for ${app.id}`);
+    }
+  });
+
   test(`${definition.id} explanations carry a tier, limitation, and evidence context`, () => {
     for (const event of period.events) {
       assert.ok(TIER_LABELS[event.tier], `missing tier for ${event.id}`);

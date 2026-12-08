@@ -339,6 +339,345 @@ QJsonObject overviewStatus(ServiceHost *services)
     return result;
 }
 
+struct TrafficPeriodSpec
+{
+    QString token;
+    QString label;
+    QString resolution;
+    QString bucketLabel;
+    Activity::Range range = Activity::Range::Day;
+    bool calendar = false;
+    int calendarDays = 0;
+};
+
+bool trafficPeriodSpec(const QString &key, TrafficPeriodSpec *spec)
+{
+    if (!spec)
+        return false;
+
+    const QString normalized = key.trimmed().toLower();
+    if (normalized == QLatin1String("hour") || normalized == QLatin1String("1h")
+        || normalized == QLatin1String("1 hour")) {
+        *spec = { QStringLiteral("hour"), QStringLiteral("1 hour"),
+                  QStringLiteral("1-minute buckets"), QStringLiteral("1-minute interval"),
+                  Activity::Range::Hour, false, 0 };
+        return true;
+    }
+    if (normalized == QLatin1String("day") || normalized == QLatin1String("24h")
+        || normalized == QLatin1String("24 hours")) {
+        *spec = { QStringLiteral("day"), QStringLiteral("24 hours"),
+                  QStringLiteral("1-hour buckets"), QStringLiteral("1-hour interval"),
+                  Activity::Range::Day, false, 0 };
+        return true;
+    }
+    if (normalized == QLatin1String("week") || normalized == QLatin1String("7d")
+        || normalized == QLatin1String("7 days")) {
+        *spec = { QStringLiteral("week"), QStringLiteral("7 days"),
+                  QStringLiteral("Daily buckets"), QStringLiteral("Daily interval"),
+                  Activity::Range::Week, false, 0 };
+        return true;
+    }
+    if (normalized == QLatin1String("month") || normalized == QLatin1String("35d")
+        || normalized == QLatin1String("35 days")) {
+        *spec = { QStringLiteral("month"), QStringLiteral("35 days"),
+                  QStringLiteral("Daily buckets"), QStringLiteral("Daily interval"),
+                  Activity::Range::Week, true, 35 };
+        return true;
+    }
+    return false;
+}
+
+/// One period of recorded Activity history, shaped like the page's preview
+/// model. The page normalizes names, tiers, and icons; this only carries what
+/// the store actually knows plus the bucket each event belongs to.
+QJsonObject trafficHistory(const QJsonValue &id, const QJsonObject &params,
+                           ServiceHost *services)
+{
+    ActivityService *activity = services ? services->activity() : nullptr;
+    if (!activity) {
+        return errorReply(id, QStringLiteral("services_unavailable"),
+                          QStringLiteral("The Activity history service is not running."));
+    }
+
+    TrafficPeriodSpec spec;
+    if (!trafficPeriodSpec(params.value(QStringLiteral("period")).toString(), &spec)) {
+        return errorReply(id, QStringLiteral("invalid_params"),
+                          QStringLiteral("Traffic history needs a period of \"hour\", "
+                                         "\"day\", \"week\", or \"month\"."));
+    }
+
+    const QVector<Activity::SeriesPoint> points =
+        spec.calendar ? activity->calendarSeries(spec.calendarDays)
+                      : activity->series(spec.range);
+
+    QVector<qint64> startsMs;
+    QVector<qint64> endsMs;
+    startsMs.reserve(points.size());
+    endsMs.reserve(points.size());
+
+    const int stepSeconds = Activity::rangeBucketSeconds(spec.range);
+    quint64 totalRx = 0;
+    quint64 totalTx = 0;
+    int peakIndex = 0;
+    quint64 peakBytes = 0;
+
+    for (int index = 0; index < points.size(); ++index) {
+        const Activity::SeriesPoint &point = points.at(index);
+        const qint64 startMs = point.start.toMSecsSinceEpoch();
+        qint64 endMs = index + 1 < points.size()
+            ? points.at(index + 1).start.toMSecsSinceEpoch()
+            : (stepSeconds >= 86400
+                   ? point.start.addDays(1).toMSecsSinceEpoch()
+                   : startMs + static_cast<qint64>(stepSeconds) * 1000);
+        startsMs.append(startMs);
+        endsMs.append(endMs);
+
+        totalRx += point.rxBytes;
+        totalTx += point.txBytes;
+        if (point.totalBytes() > peakBytes) {
+            peakBytes = point.totalBytes();
+            peakIndex = index;
+        }
+    }
+
+    QVector<QStringList> eventIds(points.size());
+    QJsonArray events;
+    QHash<QString, QString> appAttribution;
+    QHash<QString, QString> appState;
+
+    if (!points.isEmpty()) {
+        const QDateTime from = QDateTime::fromMSecsSinceEpoch(startsMs.first());
+        const QDateTime to = QDateTime::fromMSecsSinceEpoch(endsMs.last());
+
+        for (const Activity::Event &event : activity->events()) {
+            if (!event.at.isValid() || event.at < from || event.at >= to)
+                continue;
+
+            const qint64 atMs = event.at.toMSecsSinceEpoch();
+            int bucketIndex = -1;
+            for (int index = 0; index < startsMs.size(); ++index) {
+                if (atMs >= startsMs.at(index) && atMs < endsMs.at(index)) {
+                    bucketIndex = index;
+                    break;
+                }
+            }
+            if (bucketIndex < 0)
+                continue;
+
+            bool foreground = false;
+            QString policyId;
+            QString outcome;
+            for (const Activity::MetaItem &item : event.extra) {
+                if (item.key == QLatin1String("Foreground")
+                    && item.value.compare(QLatin1String("Yes"), Qt::CaseInsensitive) == 0) {
+                    foreground = true;
+                } else if (item.key == QLatin1String("Policy")) {
+                    policyId = item.value;
+                } else if (item.key == QLatin1String("Outcome")) {
+                    outcome = item.value;
+                }
+            }
+
+            QString state = QStringLiteral("Not recorded");
+            if (event.category == Activity::Category::Background)
+                state = QStringLiteral("Background");
+            else if (foreground)
+                state = QStringLiteral("Foreground");
+
+            QString confidence = QStringLiteral("estimated");
+            const QString attribution = event.attribution.trimmed();
+            if (attribution.contains(QLatin1String("unknown"), Qt::CaseInsensitive))
+                confidence = QStringLiteral("unknown");
+            else if (attribution.contains(QLatin1String("confirmed"), Qt::CaseInsensitive))
+                confidence = QStringLiteral("high");
+
+            const QString appName = event.appName.trimmed();
+            const QString appKey = appName.toCaseFolded();
+            if (!appKey.isEmpty()) {
+                if (attribution.contains(QLatin1String("unknown"), Qt::CaseInsensitive)
+                    || appName.compare(QLatin1String("Unrecognized traffic"),
+                                       Qt::CaseInsensitive) == 0) {
+                    appAttribution.insert(appKey, QStringLiteral("unknown"));
+                } else if (attribution.contains(QLatin1String("confirmed"),
+                                                Qt::CaseInsensitive)
+                           && appAttribution.value(appKey) != QLatin1String("unknown")) {
+                    appAttribution.insert(appKey, QStringLiteral("exact"));
+                } else if (!appAttribution.contains(appKey)) {
+                    appAttribution.insert(appKey, QStringLiteral("estimated"));
+                }
+
+                if (state == QLatin1String("Background")) {
+                    appState.insert(appKey, state);
+                } else if (state == QLatin1String("Foreground")
+                           && !appState.contains(appKey)) {
+                    appState.insert(appKey, state);
+                }
+            }
+
+            QJsonObject value;
+            value.insert(QStringLiteral("id"), event.id);
+            value.insert(QStringLiteral("at"), QJsonValue(static_cast<qint64>(atMs)));
+            value.insert(QStringLiteral("bucketIndex"), bucketIndex);
+            value.insert(QStringLiteral("title"), event.title);
+            value.insert(QStringLiteral("evidence"), event.description);
+            value.insert(QStringLiteral("category"),
+                         event.badge.isEmpty()
+                             ? Activity::categoryBadge(event.category)
+                             : event.badge);
+            value.insert(QStringLiteral("severity"),
+                         event.severity.trimmed().isEmpty()
+                             ? QStringLiteral("info")
+                             : event.severity.trimmed());
+            value.insert(QStringLiteral("volumeBytes"),
+                         QJsonValue(static_cast<qint64>(event.volumeBytes)));
+            value.insert(QStringLiteral("destination"), event.destination);
+            value.insert(QStringLiteral("attribution"), attribution);
+            value.insert(QStringLiteral("confidence"), confidence);
+            value.insert(QStringLiteral("state"), state);
+            value.insert(QStringLiteral("control"),
+                         !policyId.isEmpty()
+                             ? QStringLiteral("Policy %1").arg(policyId)
+                             : (!outcome.isEmpty()
+                                    ? QStringLiteral("Outcome: %1").arg(outcome)
+                                    : QStringLiteral("No policy matched")));
+            value.insert(QStringLiteral("appName"), appName);
+            value.insert(QStringLiteral("appKey"), appKey);
+            events.append(value);
+            eventIds[bucketIndex].append(event.id);
+        }
+    }
+
+    const QDate firstDate = points.isEmpty() ? QDate() : points.first().start.date();
+    const QDate lastDate = points.isEmpty() ? QDate() : points.last().start.date();
+    const QStringList appNames = spec.calendar
+        ? activity->calendarApplications(firstDate, lastDate)
+        : activity->appNames(spec.range);
+
+    quint64 attributedRx = 0;
+    quint64 attributedTx = 0;
+    QJsonArray apps;
+    for (const QString &name : appNames) {
+        const Activity::SeriesTotals appTotals = spec.calendar
+            ? activity->partialCalendarTotals(firstDate, lastDate, name)
+            : activity->totals(spec.range, name);
+        if (appTotals.rxBytes + appTotals.txBytes == 0)
+            continue;
+
+        attributedRx += appTotals.rxBytes;
+        attributedTx += appTotals.txBytes;
+        const QString key = name.toCaseFolded();
+
+        QJsonObject app;
+        app.insert(QStringLiteral("id"), key);
+        app.insert(QStringLiteral("name"), name);
+        app.insert(QStringLiteral("executable"), name);
+        app.insert(QStringLiteral("attribution"),
+                   appAttribution.value(key, QStringLiteral("exact")));
+        app.insert(QStringLiteral("state"),
+                   appState.value(key, QStringLiteral("Not recorded")));
+        app.insert(QStringLiteral("downBytes"),
+                   QJsonValue(static_cast<qint64>(appTotals.rxBytes)));
+        app.insert(QStringLiteral("upBytes"),
+                   QJsonValue(static_cast<qint64>(appTotals.txBytes)));
+        apps.append(app);
+    }
+
+    // Whatever the named applications did not account for stays visible. The
+    // page never drops unknown traffic from the breakdown or the totals.
+    const quint64 unknownRx = totalRx > attributedRx ? totalRx - attributedRx : 0;
+    const quint64 unknownTx = totalTx > attributedTx ? totalTx - attributedTx : 0;
+    if (unknownRx + unknownTx > 0) {
+        QJsonObject app;
+        app.insert(QStringLiteral("id"), QStringLiteral("unattributed"));
+        app.insert(QStringLiteral("name"), QStringLiteral("Unattributed"));
+        app.insert(QStringLiteral("executable"), QStringLiteral("No process match"));
+        app.insert(QStringLiteral("attribution"), QStringLiteral("unknown"));
+        app.insert(QStringLiteral("state"), QStringLiteral("Not recorded"));
+        app.insert(QStringLiteral("downBytes"), QJsonValue(static_cast<qint64>(unknownRx)));
+        app.insert(QStringLiteral("upBytes"), QJsonValue(static_cast<qint64>(unknownTx)));
+        apps.append(app);
+    }
+
+    QJsonArray buckets;
+    for (int index = 0; index < points.size(); ++index) {
+        const Activity::SeriesPoint &point = points.at(index);
+        QJsonObject bucket;
+        bucket.insert(QStringLiteral("index"), index);
+        bucket.insert(QStringLiteral("start"), QJsonValue(static_cast<qint64>(startsMs.at(index))));
+        bucket.insert(QStringLiteral("end"), QJsonValue(static_cast<qint64>(endsMs.at(index))));
+        bucket.insert(QStringLiteral("downBytes"),
+                      QJsonValue(static_cast<qint64>(point.rxBytes)));
+        bucket.insert(QStringLiteral("upBytes"),
+                      QJsonValue(static_cast<qint64>(point.txBytes)));
+        bucket.insert(QStringLiteral("totalBytes"),
+                      QJsonValue(static_cast<qint64>(point.totalBytes())));
+        QJsonArray ids;
+        for (const QString &eventId : eventIds.at(index))
+            ids.append(eventId);
+        bucket.insert(QStringLiteral("eventIds"), ids);
+        buckets.append(bucket);
+    }
+
+    QJsonObject totals;
+    totals.insert(QStringLiteral("downBytes"), QJsonValue(static_cast<qint64>(totalRx)));
+    totals.insert(QStringLiteral("upBytes"), QJsonValue(static_cast<qint64>(totalTx)));
+    totals.insert(QStringLiteral("totalBytes"), QJsonValue(static_cast<qint64>(totalRx + totalTx)));
+
+    QJsonObject previous;
+    bool hasPrevious = false;
+    // The daily level stays bounded at 35 days, so a 35-day comparison would
+    // need history this store intentionally does not keep. The page hides the
+    // strip instead of inventing one.
+    if (spec.token != QLatin1String("month")) {
+        const Activity::SeriesTotals previousTotals = activity->previousTotals(spec.range);
+        if (previousTotals.available) {
+            previous.insert(QStringLiteral("downBytes"),
+                            QJsonValue(static_cast<qint64>(previousTotals.rxBytes)));
+            previous.insert(QStringLiteral("upBytes"),
+                            QJsonValue(static_cast<qint64>(previousTotals.txBytes)));
+            previous.insert(QStringLiteral("totalBytes"),
+                            QJsonValue(static_cast<qint64>(previousTotals.rxBytes
+                                                          + previousTotals.txBytes)));
+            hasPrevious = true;
+        }
+    }
+
+    QString previousLabel = QStringLiteral("previous period");
+    if (spec.token == QLatin1String("hour"))
+        previousLabel = QStringLiteral("previous hour");
+    else if (spec.token == QLatin1String("day"))
+        previousLabel = QStringLiteral("previous 24 hours");
+    else if (spec.token == QLatin1String("week"))
+        previousLabel = QStringLiteral("previous 7 days");
+    else if (spec.token == QLatin1String("month"))
+        previousLabel = QStringLiteral("previous 35 days");
+
+    QJsonObject result;
+    result.insert(QStringLiteral("schemaVersion"), 1);
+    result.insert(QStringLiteral("source"), QStringLiteral("native"));
+    result.insert(QStringLiteral("period"), spec.token);
+    result.insert(QStringLiteral("label"), spec.label);
+    result.insert(QStringLiteral("resolution"), spec.resolution);
+    result.insert(QStringLiteral("bucketLabel"), spec.bucketLabel);
+    result.insert(QStringLiteral("available"), !points.isEmpty());
+    result.insert(QStringLiteral("generatedAt"),
+                  QJsonValue(static_cast<qint64>(QDateTime::currentMSecsSinceEpoch())));
+    if (!points.isEmpty()) {
+        result.insert(QStringLiteral("start"),
+                      QJsonValue(static_cast<qint64>(startsMs.first())));
+        result.insert(QStringLiteral("end"),
+                      QJsonValue(static_cast<qint64>(endsMs.last())));
+    }
+    result.insert(QStringLiteral("buckets"), buckets);
+    result.insert(QStringLiteral("apps"), apps);
+    result.insert(QStringLiteral("events"), events);
+    result.insert(QStringLiteral("totals"), totals);
+    result.insert(QStringLiteral("peakIndex"), peakIndex);
+    result.insert(QStringLiteral("previousLabel"), previousLabel);
+    result.insert(QStringLiteral("previous"), hasPrevious ? QJsonValue(previous) : QJsonValue());
+    return okReply(id, result);
+}
+
 QJsonObject applicationsStatus(const QJsonValue &id, const QJsonObject &params,
                                ServiceHost *services)
 {
@@ -1226,6 +1565,8 @@ QJsonObject WebUiBridge::dispatch(const QJsonObject &request, ServiceHost *servi
         return okReply(id, overviewStatus(services));
     if (method == QStringLiteral("applications.status"))
         return applicationsStatus(id, paramsValue.toObject(), services);
+    if (method == QStringLiteral("traffic.history"))
+        return trafficHistory(id, paramsValue.toObject(), services);
     if (method == QStringLiteral("applications.detail"))
         return applicationDetailReply(id, paramsValue.toObject(), services);
     if (method == QStringLiteral("applications.rule"))

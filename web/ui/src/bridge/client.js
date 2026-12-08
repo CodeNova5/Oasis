@@ -139,6 +139,12 @@ export function applyApplicationRule({ executable, pid, name, rule } = {}) {
   return request('applications.rule', params, { timeoutMs: 120000 });
 }
 
+export function getTrafficHistory(period) {
+  // The history read walks the retained series and the event feed; give it a
+  // wider window than a one-shot UI read, but keep the page's fallback quick.
+  return request('traffic.history', { period }, { timeoutMs: 15000 });
+}
+
 export function getApplicationsStatus(from, to) {
   // The native side reads a missing range as today; sending explicit
   // "undefined" keys instead would fail its string validation. The status

@@ -27,6 +27,12 @@ constexpr int kDaySeconds = 86400;
 constexpr int kDayCount = 7;
 constexpr int kCalendarDayCount = 35;
 
+// The minute and hour levels keep one extra displayed window so Traffic
+// history can total the period before the current one. Nothing else reads the
+// extra buckets, and the daily level stays bounded at 35 days.
+constexpr int kMinuteRetention = kMinuteCount * 2;
+constexpr int kHourRetention = kHourCount * 2;
+
 } // namespace
 
 QString rangeKey(Range range)
@@ -193,8 +199,8 @@ void SeriesStore::addSample(const QDateTime &at, quint64 rxBytesPerSecond,
     };
     const Level levels[] = {
         { &m_live,   kLiveSeconds,   kLiveCount },
-        { &m_minute, kMinuteSeconds, kMinuteCount },
-        { &m_hour,   kHourSeconds,   kHourCount },
+        { &m_minute, kMinuteSeconds, kMinuteRetention },
+        { &m_hour,   kHourSeconds,   kHourRetention },
         { &m_day,    kDaySeconds,    kCalendarDayCount }
     };
 
@@ -323,6 +329,37 @@ SeriesTotals SeriesStore::calendarTotals(const QDate &from, const QDate &to,
     return totals;
 }
 
+SeriesTotals SeriesStore::partialCalendarTotals(const QDate &from, const QDate &to,
+                                                 const QString &app) const
+{
+    SeriesTotals totals;
+    totals.bucketSeconds = kDaySeconds;
+    if (!from.isValid() || !to.isValid() || from > to || m_day.isEmpty())
+        return totals;
+
+    const QString appKey = app.trimmed();
+    for (auto it = m_day.constBegin(); it != m_day.constEnd(); ++it) {
+        const QDate day = QDateTime::fromSecsSinceEpoch(it.key()).date();
+        if (day < from || day > to)
+            continue;
+
+        quint64 rxBytes = it->rxBytes;
+        quint64 txBytes = it->txBytes;
+        if (!appKey.isEmpty()) {
+            const auto appIt = it->apps.constFind(appKey);
+            rxBytes = appIt == it->apps.constEnd() ? 0 : appIt->first;
+            txBytes = appIt == it->apps.constEnd() ? 0 : appIt->second;
+        }
+        totals.available = true;
+        totals.rxBytes += rxBytes;
+        totals.txBytes += txBytes;
+        totals.peakBucketBytes = std::max(totals.peakBucketBytes, rxBytes + txBytes);
+    }
+    totals.from = QDateTime(from, QTime(0, 0), QTimeZone::systemTimeZone());
+    totals.to = QDateTime(to.addDays(1), QTime(0, 0), QTimeZone::systemTimeZone());
+    return totals;
+}
+
 QStringList SeriesStore::calendarAppNames(const QDate &from, const QDate &to) const
 {
     QStringList names;
@@ -345,6 +382,83 @@ QStringList SeriesStore::calendarAppNames(const QDate &from, const QDate &to) co
         return QString::compare(a, b, Qt::CaseInsensitive) < 0;
     });
     return names;
+}
+
+QVector<SeriesPoint> SeriesStore::calendarSeries(int days) const
+{
+    QVector<SeriesPoint> points;
+    if (days <= 0 || m_day.isEmpty())
+        return points;
+
+    points.reserve(days);
+    const QDate today = QDate::currentDate();
+    for (int offset = days - 1; offset >= 0; --offset) {
+        const QDate date = today.addDays(-offset);
+        const qint64 start = QDateTime(date, QTime(0, 0), QTimeZone::systemTimeZone())
+                                 .toSecsSinceEpoch();
+
+        SeriesPoint point;
+        point.start = QDateTime::fromSecsSinceEpoch(start);
+        const auto it = m_day.constFind(start);
+        if (it != m_day.constEnd()) {
+            point.rxBytes = it->rxBytes;
+            point.txBytes = it->txBytes;
+        }
+        points.append(point);
+    }
+    return points;
+}
+
+SeriesTotals SeriesStore::previousTotals(Range range) const
+{
+    SeriesTotals totals;
+    totals.bucketSeconds = rangeBucketSeconds(range);
+    const QMap<qint64, Bucket> *level = levelMap(range);
+    const int count = rangeBucketCount(range);
+    if (level->isEmpty() || count <= 0)
+        return totals;
+
+    if (totals.bucketSeconds >= kDaySeconds) {
+        // Day and week windows are date-based. Subtract whole dates instead of
+        // seconds so a DST change cannot land between two stored buckets.
+        const QDate today = QDate::currentDate();
+        const QDate fromDate = today.addDays(-(count * 2 - 1));
+        const QDate toDate = today.addDays(-(count - 1));
+        const qint64 from = QDateTime(fromDate, QTime(0, 0), QTimeZone::systemTimeZone())
+                                .toSecsSinceEpoch();
+        const qint64 to = QDateTime(toDate, QTime(0, 0), QTimeZone::systemTimeZone())
+                              .toSecsSinceEpoch();
+
+        totals.available = level->firstKey() <= from;
+        totals.from = QDateTime::fromSecsSinceEpoch(from);
+        totals.to = QDateTime::fromSecsSinceEpoch(to);
+        for (auto it = level->lowerBound(from);
+             it != level->constEnd() && it.key() < to; ++it) {
+            totals.rxBytes += it->rxBytes;
+            totals.txBytes += it->txBytes;
+            totals.peakBucketBytes = std::max(totals.peakBucketBytes,
+                                              it->rxBytes + it->txBytes);
+        }
+        return totals;
+    }
+
+    qint64 latest = bucketStartSecs(QDateTime::currentDateTime(), totals.bucketSeconds);
+    if (level->lastKey() > latest)
+        latest = level->lastKey();
+    const qint64 windowStart = latest - static_cast<qint64>(count - 1) * totals.bucketSeconds;
+    const qint64 previousStart = windowStart - static_cast<qint64>(count) * totals.bucketSeconds;
+
+    totals.available = level->firstKey() <= previousStart;
+    totals.from = QDateTime::fromSecsSinceEpoch(previousStart);
+    totals.to = QDateTime::fromSecsSinceEpoch(windowStart);
+    for (auto it = level->lowerBound(previousStart);
+         it != level->constEnd() && it.key() < windowStart; ++it) {
+        totals.rxBytes += it->rxBytes;
+        totals.txBytes += it->txBytes;
+        totals.peakBucketBytes = std::max(totals.peakBucketBytes,
+                                          it->rxBytes + it->txBytes);
+    }
+    return totals;
 }
 
 QStringList SeriesStore::appNames(Range range) const
@@ -417,8 +531,8 @@ bool SeriesStore::fromJson(const QJsonObject &object)
         int capacity;
     } levels[] = {
         { "live",   &m_live,   kLiveCount },
-        { "minute", &m_minute, kMinuteCount },
-        { "hour",   &m_hour,   kHourCount },
+        { "minute", &m_minute, kMinuteRetention },
+        { "hour",   &m_hour,   kHourRetention },
         { "day",    &m_day,    kCalendarDayCount }
     };
 

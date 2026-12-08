@@ -14,11 +14,13 @@
 - Screens served by the React entry today: Overview (KPI cards, traffic chart,
   process table), Data Saver (`datasaver` and `datasaver-decisions`, including
   the AI settings dialog and notice actions), Applications (list and
-  application detail), and Traffic history (period totals, interactive
-  timeline, application breakdown with an unattributed row, notable activity,
-  and a docked evidence inspector). Traffic history runs on the labelled
-  preview model until the Activity queries reach the bridge; the remaining
-  sidebar entries are disabled.
+  application detail), and Traffic history (period totals and comparison,
+  direction/activity filters, interactive timeline, searchable and sortable
+  application breakdown with an unattributed row, notable activity, and a
+  docked evidence inspector). Traffic history reads the Activity store through
+  `traffic.history`; the labelled preview model remains the fallback when the
+  bridge is absent or the read fails. The remaining sidebar entries are
+  disabled.
 - `cd web/ui && npm run build` writes the flat asset set
   `dist/index.html`, `dist/app.js`, `dist/app.css` and mirrors it to
   `bin/web/ui/dist`. qmake also copies `web/ui/dist` to
@@ -29,12 +31,15 @@
   events independently of any page.
 - The JSON bridge in `src/ui/webview2/webuibridge.cpp` exposes `app.status`,
   `overview.status`, `overview.icon`, `applications.status`,
-  `applications.detail`, `applications.rule`, `datasaver.status`,
-  `datasaver.mode.set`, `datasaver.ai.status`, `datasaver.ai.set`, and
-  `datasaver.notice.action`, and emits `datasaver.notice`,
-  `datasaver.notice.resolved`, and `datasaver.notice.inspect` events. There is
-  no Activity series/events query yet, so Traffic history cannot be backed by
-  real data until one is added.
+  `applications.detail`, `applications.rule`, `traffic.history`,
+  `datasaver.status`, `datasaver.mode.set`, `datasaver.ai.status`,
+  `datasaver.ai.set`, and `datasaver.notice.action`, and emits
+  `datasaver.notice`, `datasaver.notice.resolved`, and
+  `datasaver.notice.inspect` events. `traffic.history` accepts a period token
+  (`hour`, `day`, `week`, `month`) and returns buckets, app/service totals, and
+  the events mapped onto their bucket. The comparison strip appears only when
+  the store has retained the preceding window; the 35-day view intentionally
+  keeps no earlier window because daily retention is capped at 35 days.
 - There is no native-page fallback. If WebView2 cannot start, the host displays
   an error state while backend services remain independent.
 
@@ -136,19 +141,19 @@ and troubleshooting are documented in `docs/WEBVIEW2_RUNTIME_SETUP.md`.
    `web/ui/dist/index.html` from the executable directory.
 4. Exercise the bridge-backed flows: Overview polling and pause, Data Saver
    mode switch, AI settings dialog, notice actions, Applications list/detail and
-   rule changes.
+   rule changes, and Traffic history period switch, comparison, filters, and
+   evidence inspector against native history.
 5. Resize to the minimum window size and check 125%, 150%, and 200% Windows
    scaling.
 
 ## Remaining work
 
-1. Add Activity series/events query methods to `webuibridge.cpp` so Traffic
-   history can read real history instead of the preview model.
-2. Add the deferred Traffic history P1 features: period-over-period comparison,
-   filter toolbar with search and sort, drag-selection and zoom on the timeline,
-   and background/foreground classification.
-3. Verify the shipped assets inside a freshly built `Oasis.exe` with the live
+1. Add the remaining Traffic history chart interactions: drag-selection and
+   zoom on the timeline.
+2. Verify the shipped assets inside a freshly built `Oasis.exe` with the live
    WebView2 bridge, then run a full `bash run.sh` relink.
+3. Make Traffic history application rows open the Application Detail page once
+   the native history supplies a stable application identity.
 4. Continue adopting shadcn/ui primitives as remaining screens are ported.
 
 ## History

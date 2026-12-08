@@ -77,10 +77,31 @@ Activity::SeriesTotals ActivityService::calendarTotals(
     return m_series.calendarTotals(from, to, application);
 }
 
+Activity::SeriesTotals ActivityService::partialCalendarTotals(
+    const QDate &from, const QDate &to, const QString &application) const
+{
+    return m_series.partialCalendarTotals(from, to, application);
+}
+
 QStringList ActivityService::calendarApplications(const QDate &from,
                                                   const QDate &to) const
 {
     return m_series.calendarAppNames(from, to);
+}
+
+QStringList ActivityService::appNames(Activity::Range range) const
+{
+    return m_series.appNames(range);
+}
+
+QVector<Activity::SeriesPoint> ActivityService::calendarSeries(int days) const
+{
+    return m_series.calendarSeries(days);
+}
+
+Activity::SeriesTotals ActivityService::previousTotals(Activity::Range range) const
+{
+    return m_series.previousTotals(range);
 }
 
 void ActivityService::setProfile(Activity::DetectionProfile profile)

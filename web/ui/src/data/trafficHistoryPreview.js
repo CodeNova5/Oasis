@@ -206,6 +206,22 @@ const APP_BY_ID = new Map(APP_CATALOG.map((app) => [app.id, app]));
 
 const HOUR = 60 * 60 * 1000;
 
+/// Relative size of the preceding window, so the comparison strip has a
+/// period-over-period figure even before the native store exposes history.
+const PREVIOUS_SCALE = {
+  hour: 0.86,
+  day: 0.78,
+  week: 1.08,
+  month: 0.92,
+};
+
+const PREVIOUS_LABEL = {
+  hour: 'previous hour',
+  day: 'previous 24 hours',
+  week: 'previous 7 days',
+  month: 'previous 35 days',
+};
+
 const PERIOD_DEFINITIONS = [
   {
     id: 'hour',
@@ -669,6 +685,7 @@ function buildApps(definition) {
         ...identity,
         tier,
         tierLabel: TIER_LABELS[tier],
+        state: APP_STATES[app.id] || 'Not recorded',
         downBytes: downValues[index],
         upBytes: upValues[index],
         totalBytes: downValues[index] + upValues[index],
@@ -753,6 +770,18 @@ function buildPeriod(definition, now) {
     if (buckets[index].totalBytes > buckets[peakIndex].totalBytes) peakIndex = index;
   }
 
+  const scale = PREVIOUS_SCALE[definition.id] ?? 1;
+  const previous = {
+    downBytes: Math.round(totals.downBytes * scale),
+    upBytes: Math.round(totals.upBytes * scale),
+  };
+  previous.totalBytes = previous.downBytes + previous.upBytes;
+
+  const periodTotals = {
+    ...totals,
+    totalBytes: totals.downBytes + totals.upBytes,
+  };
+
   return {
     id: definition.id,
     label: definition.label,
@@ -764,10 +793,13 @@ function buildPeriod(definition, now) {
     apps,
     events,
     peakIndex,
-    totals: {
-      ...totals,
-      totalBytes: totals.downBytes + totals.upBytes,
-    },
+    totals: periodTotals,
+    previous,
+    previousLabel: PREVIOUS_LABEL[definition.id] || 'previous period',
+    changePercent:
+      previous.totalBytes > 0
+        ? ((periodTotals.totalBytes - previous.totalBytes) / previous.totalBytes) * 100
+        : 0,
   };
 }
 
