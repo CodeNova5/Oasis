@@ -19,9 +19,6 @@ ActivityService::ActivityService(NetworkWidget *network, QObject *parent)
     : QObject(parent)
     , m_network(network)
 {
-    m_profile = Activity::DetectionProfileStore().load();
-    m_detector.setSettings(Activity::detectionSettings(m_profile));
-
     QDir directory(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
     if (!directory.exists())
         directory.mkpath(QStringLiteral("."));
@@ -102,18 +99,6 @@ QVector<Activity::SeriesPoint> ActivityService::calendarSeries(int days) const
 Activity::SeriesTotals ActivityService::previousTotals(Activity::Range range) const
 {
     return m_series.previousTotals(range);
-}
-
-void ActivityService::setProfile(Activity::DetectionProfile profile)
-{
-    if (m_profile == profile)
-        return;
-
-    m_profile = profile;
-    Activity::DetectionProfileStore().save(profile);
-    m_detector.setSettings(Activity::detectionSettings(profile));
-    m_detector.clear();
-    emit updated();
 }
 
 void ActivityService::save()

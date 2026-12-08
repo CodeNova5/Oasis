@@ -53,11 +53,14 @@
 
 namespace Activity {
 
+/// The one set of thresholds Activity uses. There is no per-profile variant:
+/// these values are the single source of truth for what counts as notable, and
+/// every event type quotes its threshold from here.
 struct DetectorSettings
 {
     /// A spike is relative first, absolute second: turning this too far down
-    /// would flag every ordinary page load on a metered connection.
-    quint64 absoluteFloorBytesPerSecond = 1 * 1024 * 1024; // ~8 Mbit/s
+    /// would flag every ordinary page load.
+    quint64 absoluteFloorBytesPerSecond = 512 * 1024; // ~4 Mbit/s
     double  baselineMultiplier = 3.0;
     /// Qualifying one-second samples required inside the sampling window.
     int     sustainSeconds = 3;
@@ -68,10 +71,9 @@ struct DetectorSettings
     int     baselineSeconds = 60;
     int     cooldownSeconds = 90;
     /// A card about traffic nobody can name is only worth showing when enough
-    /// data moved to act on. 8 MiB used to qualify, which is ordinary Windows
-    /// background chatter; 16 MiB is a transfer the user would notice on a
-    /// metered connection.
-    quint64 unresolvedBytesThreshold = 16 * 1024 * 1024;
+    /// data moved to act on. 8 MiB would be ordinary Windows background
+    /// chatter; this is a transfer the user would notice on a limited plan.
+    quint64 unresolvedBytesThreshold = 8 * 1024 * 1024;
     int     unresolvedWindowSeconds = 300;
     int     unresolvedCooldownSeconds = 300;
     /// How far unresolved traffic has to rise above its own recent median rate
@@ -79,7 +81,7 @@ struct DetectorSettings
     /// than the per-application floor because unresolved traffic has no owner
     /// to compare itself against; the volume threshold above does the heavy
     /// lifting against false positives.
-    quint64 unresolvedFloorBytesPerSecond = 256 * 1024;
+    quint64 unresolvedFloorBytesPerSecond = 128 * 1024;
     /// Notable beats required inside the sampling window. Separate from
     /// sustainSeconds on purpose: this evidence is weaker (no owner, no
     /// baseline of its own beyond a few beats), so it must not get quieter just
@@ -90,7 +92,7 @@ struct DetectorSettings
     /// Steady, substantial consumption. Not relative to the app's own history:
     /// a launcher that always downloads at 15 MiB/s never spikes, and the user
     /// still needs to know where the data went.
-    quint64 highBandwidthFloorBytesPerSecond = 5 * 1024 * 1024; // ~40 Mbit/s
+    quint64 highBandwidthFloorBytesPerSecond = 2 * 1024 * 1024; // ~16 Mbit/s
     int     highBandwidthSustainSeconds = 10;
     int     highBandwidthCooldownSeconds = 15 * 60;
 
@@ -98,18 +100,18 @@ struct DetectorSettings
     /// Bytes moved while the application was not in front of the user, inside
     /// one rolling window. Volume rather than rate: what matters for a data
     /// allowance is how much moved, not how quickly it moved.
-    quint64 backgroundVolumeThreshold = 32 * 1024 * 1024; // 32 MiB
+    quint64 backgroundVolumeThreshold = 16 * 1024 * 1024; // 16 MiB
     int     backgroundWindowSeconds = 300;
     int     backgroundCooldownSeconds = 10 * 60;
 
     // ── Data consumption surge ─────────────────────────────────────────
-    /// Volume inside a rolling window, regardless of rate. 100 MiB in 90 s is
-    /// 9.3 Mbit/s on average, which neither the spike floor nor the high-
+    /// Volume inside a rolling window, regardless of rate. 50 MiB in 90 s is
+    /// 4.7 Mbit/s on average, which neither the spike floor nor the high-
     /// bandwidth floor asks about on its own, yet it is a real share of a data
     /// allowance. The warning level is the same measurement reported earlier,
     /// not a second stream.
-    quint64 consumptionWarningBytes = 50 * 1024 * 1024;   // 50 MiB
-    quint64 consumptionCriticalBytes = 100 * 1024 * 1024; // 100 MiB
+    quint64 consumptionWarningBytes = 25 * 1024 * 1024;  // 25 MiB
+    quint64 consumptionCriticalBytes = 50 * 1024 * 1024; // 50 MiB
     int     consumptionWindowSeconds = 90;
     /// Minimum gap between consumption cards for the same subject. Reaching a
     /// higher level is never delayed by it: an escalation is not a repeat.

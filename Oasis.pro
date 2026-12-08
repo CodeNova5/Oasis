@@ -31,7 +31,6 @@ SOURCES += \
     src/activity/activityseries.cpp \
     src/activity/activitydetector.cpp \
     src/activity/activityservice.cpp \
-    src/activity/detectionprofile.cpp \
     src/core/updatechecker.cpp \
     src/core/appinstaller.cpp \
     src/core/servicehost.cpp \
@@ -132,7 +131,6 @@ HEADERS += \
     src/activity/activityseries.h \
     src/activity/activitydetector.h \
     src/activity/activityservice.h \
-    src/activity/detectionprofile.h \
     src/core/updatechecker.h \
     src/core/appinstaller.h \
     src/core/servicehost.h \

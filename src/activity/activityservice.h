@@ -15,7 +15,6 @@
 #include "activity/activitydetector.h"
 #include "activity/activityevent.h"
 #include "activity/activityseries.h"
-#include "activity/detectionprofile.h"
 
 class NetworkWidget;
 
@@ -45,9 +44,7 @@ public:
     QList<Activity::Event> events() const { return m_events; }
     QStringList applications() const { return m_applications; }
     QDateTime lastUpdated() const { return m_lastBeat; }
-    Activity::DetectionProfile profile() const { return m_profile; }
 
-    void setProfile(Activity::DetectionProfile profile);
     void save();
 
 signals:
@@ -69,6 +66,5 @@ private:
     QString m_seriesFilePath;
     QDateTime m_lastBeat;
     QStringList m_applications;
-    Activity::DetectionProfile m_profile = Activity::DetectionProfile::Balanced;
     QTimer m_saveTimer;
 };
