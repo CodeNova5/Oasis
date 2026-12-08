@@ -27,8 +27,8 @@
   `$$DESTDIR/web/ui/dist` after linking, and `WebUiWindow` loads
   `applicationDirPath()/web/ui/dist/index.html`.
 - `ActivityService`, owned by `ServiceHost`, samples network summaries, applies
-  the saved detection profile, retains the time series, and aggregates audit
-  events independently of any page.
+  the Activity detection thresholds, retains the time series, and aggregates
+  audit events independently of any page.
 - The JSON bridge in `src/ui/webview2/webuibridge.cpp` exposes `app.status`,
   `overview.status`, `overview.icon`, `applications.status`,
   `applications.detail`, `applications.rule`, `traffic.history`,

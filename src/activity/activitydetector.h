@@ -53,9 +53,9 @@
 
 namespace Activity {
 
-/// The one set of thresholds Activity uses. There is no per-profile variant:
-/// these values are the single source of truth for what counts as notable, and
-/// every event type quotes its threshold from here.
+/// The one set of thresholds Activity uses. These values are the single source
+/// of truth for what counts as notable, and every event type quotes its
+/// threshold from here.
 struct DetectorSettings
 {
     /// A spike is relative first, absolute second: turning this too far down
@@ -210,7 +210,7 @@ private:
     quint64 m_unresolvedLastBytes = 0;
     // Machine-wide consumption is tracked alongside the per-application one:
     // several applications can each stay under every threshold and still add up
-    // to a transfer the user would notice on a metered connection.
+    // to a transfer the user would notice.
     QList<QPair<qint64, quint64>> m_consumptionSystemWindow; // (ms, bytes)
     int     m_consumptionSystemLevel = 0;
     qint64  m_consumptionSystemLastEventMs = 0;
