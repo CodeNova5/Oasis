@@ -136,6 +136,22 @@ export function payloadEvidence(payload) {
   return value;
 }
 
+/**
+ * Classifies a bridge failure into a notice state. The native side uses
+ * `notice_unavailable` when the retained evidence has been dropped, and
+ * `services_unavailable` when the Data Saver services are not running; a
+ * request that never reached the bridge (timeout, no transport) is equally a
+ * bridge outage. Everything else is an action failure the user can retry.
+ */
+export function noticeFailurePhase(error) {
+  const code = typeof error?.code === 'string' ? error.code : '';
+  if (code === 'notice_unavailable') return 'expired';
+  if (code === 'services_unavailable') return 'bridge-unavailable';
+  const message = typeof error?.message === 'string' ? error.message : '';
+  if (/timed out|bridge is only available/i.test(message)) return 'bridge-unavailable';
+  return 'failed';
+}
+
 /** Activity category label for audit rows, which do not carry evidence. */
 export function activityCategoryLabel(token) {
   return categoryFor(token).label;

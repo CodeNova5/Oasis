@@ -1,12 +1,13 @@
 import { useState } from "react";
-import { CheckCircle2, Info, ShieldAlert } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Info, ShieldAlert } from "lucide-react";
 import { Button } from "./ui/button.jsx";
 import { normalizeIntervention } from "../../state/interventionModel.js";
 
 /**
  * The rich, live Data Saver intervention. One component renders every category
- * and every state (pending evidence, ready, unavailable, resolved) so the shell
- * has a single place where a notice is explained and answered.
+ * and every state (pending evidence, ready, missing, expired, resolved, failed,
+ * bridge-unavailable) so the shell has a single place where a notice is
+ * explained and answered.
  *
  * It applies nothing itself: `onAction` receives the native action token and the
  * caller owns the bridge call, mirroring how the tray and the page stay in sync.
@@ -27,6 +28,34 @@ function resolutionMessage(resolution, allowOnceTtlMinutes) {
   return `Allowed for ${allowOnceTtlMinutes} minutes. This flow is paused; other transfers are still checked.`;
 }
 
+const EVIDENCE_MESSAGES = {
+  missing:
+    "The native service did not report evidence for this notice. The notice and its actions are still current.",
+  expired:
+    "The evidence for this notice is no longer retained by the native service, so it cannot be shown.",
+  "bridge-unavailable":
+    "The native Data Saver service is unavailable, so the evidence could not be read.",
+  unavailable:
+    "The native service did not report evidence for this notice. The notice and its actions are still current.",
+};
+
+const ACTION_STATES = {
+  failed: {
+    title: "The action was not applied.",
+    message: "Nothing changed. You can try again or dismiss this notice.",
+  },
+  expired: {
+    title: "This notice has expired.",
+    message:
+      "The native service no longer holds this notice, so it cannot be acted on. Dismiss it to clear the card.",
+  },
+  "bridge-unavailable": {
+    title: "The native service is unavailable.",
+    message:
+      "The action never reached Data Saver. Try again once the service is running.",
+  },
+};
+
 export function DataSaverIntervention({
   notice,
   evidence,
@@ -35,17 +64,27 @@ export function DataSaverIntervention({
   onAction,
   onDismiss,
   onInspect,
+  onRetryEvidence,
 }) {
   const [pendingToken, setPendingToken] = useState("");
+  const [lastToken, setLastToken] = useState("");
   const [confirmingAlwaysAllow, setConfirmingAlwaysAllow] = useState(false);
   const [error, setError] = useState("");
 
   const model = normalizeIntervention({ notice, evidence });
   if (!model) return null;
 
-  const resolved = resolution?.phase === "resolved";
+  const actionState = resolution?.phase || "";
+  const resolved = actionState === "resolved";
+  const expired = actionState === "expired";
   const busy = Boolean(pendingToken);
   const tokens = model.actions.filter((token) => actionLabel(token, model.allowOnceTtlMinutes));
+  const evidenceNeedsAttention =
+    evidenceState !== "ready" && evidenceState !== "loading";
+  const retryToken =
+    actionState === "failed" || actionState === "bridge-unavailable"
+      ? resolution?.action || lastToken
+      : "";
 
   const run = async (token) => {
     // Inspect is a read-only lookup; the shell opens the application evidence
@@ -62,6 +101,7 @@ export function DataSaverIntervention({
       return;
     }
 
+    setLastToken(token);
     setPendingToken(token);
     setError("");
     try {
@@ -84,9 +124,10 @@ export function DataSaverIntervention({
     <article
       className={`intervention-card is-${model.category.tone}${
         resolved ? " is-resolved" : ""
-      }`}
+      }${expired ? " is-expired" : ""}`}
       role={model.priority === "critical" ? "alert" : "group"}
       aria-label="Data Saver intervention"
+      aria-busy={busy}
       data-notice-key={model.key}
     >
       <header className="intervention-head">
@@ -132,12 +173,31 @@ export function DataSaverIntervention({
         </div>
 
         {evidenceState === "loading" ? (
-          <p className="intervention-note">Reading the native evidence…</p>
-        ) : evidenceState === "unavailable" ? (
-          <p className="intervention-note">
-            The native evidence for this notice is no longer available. The notice
-            and its actions below are still current.
+          <p className="intervention-note" role="status">
+            Reading the native evidence…
           </p>
+        ) : evidenceNeedsAttention ? (
+          <>
+            <p
+              className={`intervention-note${
+                evidenceState === "bridge-unavailable" ? " is-failure" : ""
+              }`}
+              role={evidenceState === "missing" ? "status" : "alert"}
+            >
+              {EVIDENCE_MESSAGES[evidenceState] || EVIDENCE_MESSAGES.missing}
+            </p>
+            <div className="intervention-actions">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => onRetryEvidence?.(model.key)}
+              >
+                Check evidence again
+              </Button>
+            </div>
+          </>
         ) : model.evidence.length > 0 ? (
           <div className="intervention-pills">
             {model.evidence.map((item) => (
@@ -187,6 +247,35 @@ export function DataSaverIntervention({
           <CheckCircle2 size={16} strokeWidth={1.8} aria-hidden="true" />
           <span>{resolutionMessage(resolution, model.allowOnceTtlMinutes)}</span>
         </p>
+      ) : ACTION_STATES[actionState] ? (
+        <div
+          className={`intervention-state is-${actionState}`}
+          role={actionState === "bridge-unavailable" ? "status" : "alert"}
+        >
+          <span className="intervention-state-icon" aria-hidden="true">
+            {actionState === "expired" ? (
+              <Clock size={16} strokeWidth={1.8} />
+            ) : (
+              <AlertTriangle size={16} strokeWidth={1.8} />
+            )}
+          </span>
+          <div className="intervention-state-copy">
+            <strong>{ACTION_STATES[actionState].title}</strong>
+            <p>{resolution?.message || ACTION_STATES[actionState].message}</p>
+            {retryToken ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="intervention-retry"
+                disabled={busy}
+                onClick={() => run(retryToken)}
+              >
+                {busy ? "Trying…" : "Try again"}
+              </Button>
+            ) : null}
+          </div>
+        </div>
       ) : confirmingAlwaysAllow ? (
         <div className="intervention-confirm" role="group" aria-label="Confirm always allow">
           <p>
@@ -232,12 +321,17 @@ export function DataSaverIntervention({
         </div>
       ) : null}
 
-      {error ? (
+      {busy ? (
+        <p className="intervention-note" role="status">
+          Applying the action…
+        </p>
+      ) : null}
+
+      {error && !actionState ? (
         <p className="notice-error" role="alert">
           {error}
         </p>
       ) : null}
-
     </article>
   );
 }
@@ -250,6 +344,7 @@ export function InterventionStack({
   onAction,
   onDismiss,
   onInspect,
+  onRetryEvidence,
 }) {
   if (!notices || notices.length === 0) return null;
   return (
@@ -264,6 +359,7 @@ export function InterventionStack({
           onAction={onAction}
           onDismiss={onDismiss}
           onInspect={onInspect}
+          onRetryEvidence={onRetryEvidence}
         />
       ))}
     </section>

@@ -2138,3 +2138,79 @@
     align-items: flex-start;
   }
 }
+
+/* Action and evidence states stay visually distinct: an expired notice has no
+   recovery, a bridge outage is retryable once the service returns, and a refused
+   action is a plain retryable failure. */
+.intervention-state {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-subtle);
+}
+
+.intervention-state.is-failed {
+  border-color: var(--status-danger);
+}
+
+.intervention-state.is-expired {
+  border-color: var(--border-strong);
+}
+
+.intervention-state.is-bridge-unavailable {
+  border-color: var(--status-warning);
+}
+
+.intervention-state-icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--text-muted);
+}
+
+.intervention-state.is-failed .intervention-state-icon {
+  color: var(--status-danger);
+}
+
+.intervention-state.is-bridge-unavailable .intervention-state-icon {
+  color: var(--status-warning);
+}
+
+.intervention-state-copy {
+  min-width: 0;
+}
+
+.intervention-state-copy strong {
+  display: block;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.intervention-state-copy p {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.intervention-retry {
+  margin-top: var(--space-2);
+}
+
+.intervention-card.is-expired {
+  border-left-color: var(--border-strong);
+}
+
+/* A production window with no native service says so instead of showing a mode
+   it cannot read. The dev-only fixture is loaded behind import.meta.env.DEV. */
+.saver-bridge-note {
+  padding: var(--space-3) var(--space-4);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}

@@ -7,138 +7,22 @@ import { allowOnceMinutes } from "../../utils/formatters.js";
 import { InterventionStack } from "./DataSaverIntervention.jsx";
 import { activityCategoryLabel, normalizeIntervention } from "../../state/interventionModel.js";
 
-// Shown only when the page runs outside the desktop app (a plain browser or
-// the design preview), the same way Overview falls back to generated traffic.
-// It is labelled as preview data on the page so it is never mistaken for live
-// enforcement state.
-const PREVIEW_STATUS = {
-  schemaVersion: 1,
-  allowOnceTtlMinutes: 60,
-  servicesAvailable: true,
-  mode: { token: "enforce", label: "enforce", value: 2 },
-  enforcing: true,
-  throttledExecutables: [
-    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-    "C:\\Users\\Public\\Downloads\\GameSetup.exe",
-  ],
-  auditEvents: 128,
-  capture: { running: true, adapter: "Wi-Fi" },
-  // Mirrors the native `decisions` rows: one committed record per notable
-  // Activity event, with its evidence and the real enforcement result.
-  decisions: [
-    {
-      timestamp: "2026-11-29T09:41:12Z",
-      decisionId: "dec_51c0a9e2",
-      observationId: "obs_9f82a1c4",
-      flowId: "flow_3ab19d0e",
-      origin: "profile",
-      tier: 3,
-      action: "throttle",
-      scope: "executable",
-      direction: "download",
-      rateBitsPerSecond: 512000,
-      until: "next_notable_event",
-      confidence: 0.94,
-      targetExecutable: "code.exe",
-      identityId: "id_code",
-      domain: "update.code.visualstudio.com",
-      matchedRuleId: "profile:app_update+deferrable",
-      reason: "Background updater reported by the Activity detector.",
-      activity: { category: "background", eventId: "evt_2f19c7a4" },
-      evidence: {
-        foregroundState: "foreground_idle",
-        uxProfile: "deferrable",
-        domainConfidence: "strong_inference",
-        multiplexed: false,
-        shared: false,
-      },
-      enforcement: {
-        status: "applied",
-        changed: true,
-        policyId: "dsauto_0123456789ab",
-        channels: "WinDivert download",
-        message: "Receive rate cap active",
-      },
-      nextSteps: [
-        "Let the update finish when the network is quiet.",
-        "Pin an allow rule if this update is urgent.",
-      ],
-    },
-    {
-      timestamp: "2026-11-29T09:38:04Z",
-      decisionId: "dec_7b21f0d3",
-      observationId: "obs_1c4e77aa",
-      flowId: "flow_8d2f11b0",
-      origin: "pinned",
-      tier: 1,
-      action: "allow",
-      scope: "domain",
-      direction: "both",
-      rateBitsPerSecond: 0,
-      until: "next_notable_event",
-      confidence: 1,
-      targetExecutable: "chrome.exe",
-      identityId: "id_chrome",
-      domain: "meet.google.com",
-      matchedRuleId: "pin_1111111111111111",
-      reason: "A pinned allow rule covers this destination.",
-      activity: { category: "high-bandwidth", eventId: "evt_71aa02dd" },
-      evidence: {
-        foregroundState: "foreground_active",
-        uxProfile: "interactive",
-        domainConfidence: "confirmed",
-        multiplexed: false,
-        shared: false,
-      },
-      enforcement: {
-        status: "not_applied",
-        changed: false,
-        policyId: "",
-        channels: "",
-        message: "",
-      },
-      nextSteps: ["No action needed; the pinned rule stays in effect."],
-    },
-    {
-      timestamp: "2026-11-29T09:31:47Z",
-      decisionId: "dec_c0de4a19",
-      observationId: "obs_58b2d001",
-      flowId: "flow_44c9af02",
-      origin: "fallback",
-      tier: 5,
-      action: "notify",
-      scope: "executable",
-      direction: "upload",
-      rateBitsPerSecond: 0,
-      until: "foreground_change",
-      confidence: 0,
-      targetExecutable: "backup-agent.exe",
-      identityId: "id_backup",
-      domain: "",
-      matchedRuleId: "",
-      reason: "Unknown background activity passed the safety checks.",
-      activity: { category: "background", eventId: "evt_5c0b9e31" },
-      evidence: {
-        foregroundState: "background",
-        uxProfile: "unclassified",
-        domainConfidence: "unknown",
-        multiplexed: false,
-        shared: false,
-      },
-      enforcement: {
-        status: "not_applied",
-        changed: false,
-        policyId: "",
-        channels: "",
-        message: "",
-      },
-      nextSteps: [
-        "Allow it once to finish this upload without a limit.",
-        "Always allow it if this backup should never be shaped.",
-      ],
-    },
-  ],
-};
+/**
+ * Data Saver surfaces, phase one.
+ *
+ * What this owns: the live notice the native coordinator emits (a summary on the
+ * overview, the full card on the Interventions page) and the bounded audit list
+ * from `datasaver.status.decisions`, rendered as factual outcomes only.
+ *
+ * Deliberately absent until the engine schema supports it:
+ *  - consumption warning/critical episode merging; only the currently emitted
+ *    notice is shown;
+ *  - Spike baseline ratios or three-of-five sample copy;
+ *  - prototype fixtures in a production build: `dataSaverPreview.js` is loaded
+ *    only under `import.meta.env.DEV`, so it is not shipped.
+ *
+ * Out of scope here: Activity thresholds, `datasaveraudit.cpp`, and policy rules.
+ */
 
 // The same icon roles as the original page, drawn with the lucide set that
 // shadcn/ui components use.
@@ -314,7 +198,7 @@ function ModeSwitch({ enforcing, busy, disabled, onChange }) {
   );
 }
 
-function ModeHero({ status, preview, busy, onChange }) {
+function ModeHero({ status, disabled, busy, onChange }) {
   const enforcing = status.enforcing;
   const captureState = !status.servicesAvailable
     ? "Unavailable"
@@ -354,7 +238,7 @@ function ModeHero({ status, preview, busy, onChange }) {
           <ModeSwitch
             enforcing={enforcing}
             busy={busy}
-            disabled={preview}
+            disabled={disabled}
             onChange={onChange}
           />
           <span className="saver-mode-caption">
@@ -459,6 +343,7 @@ function InterventionsPanel({ interventions, onNavigate }) {
           onAction={interventions?.onAction}
           onDismiss={interventions?.onDismiss}
           onInspect={interventions?.onInspect}
+          onRetryEvidence={interventions?.onRetryEvidence}
         />
       ) : (
         <div className="saver-empty">
@@ -655,10 +540,8 @@ function RecentOutcomesPanel({ decisions, onViewAll }) {
 }
 
 export function DataSaverPage({ view = "overview", onNavigate, interventions }) {
-  const preview = !isAvailable();
-  const [status, setStatus] = useState(() =>
-    normalizeStatus(preview ? PREVIEW_STATUS : {}),
-  );
+  const bridgeAvailable = isAvailable();
+  const [status, setStatus] = useState(() => normalizeStatus({}));
   const [error, setError] = useState("");
   const [commandError, setCommandError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -666,8 +549,29 @@ export function DataSaverPage({ view = "overview", onNavigate, interventions }) 
   // snapshot with the pre-change one when it lands afterwards.
   const commandSeq = useRef(0);
 
+  // Development-only fixtures for the plain-browser design preview. The import
+  // sits behind `import.meta.env.DEV`, which Vite replaces with false in a
+  // production build, so the fixture module is not even emitted as a chunk.
+  // Without a bridge in production the page keeps its honest empty state.
   useEffect(() => {
-    if (preview) return undefined;
+    if (bridgeAvailable || !import.meta.env.DEV) return undefined;
+
+    let cancelled = false;
+    import("../../data/dataSaverPreview.js")
+      .then(({ PREVIEW_STATUS }) => {
+        if (!cancelled) setStatus(normalizeStatus(PREVIEW_STATUS));
+      })
+      .catch(() => {
+        // A failed preview load leaves the empty state, never a fabricated one.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [bridgeAvailable]);
+
+  useEffect(() => {
+    if (!bridgeAvailable) return undefined;
 
     let cancelled = false;
     let inFlight = false;
@@ -699,10 +603,10 @@ export function DataSaverPage({ view = "overview", onNavigate, interventions }) 
       cancelled = true;
       clearInterval(timer);
     };
-  }, [preview]);
+  }, [bridgeAvailable]);
 
   const changeMode = async (next) => {
-    if (preview || busy || next === status.mode) return;
+    if (!bridgeAvailable || busy || next === status.mode) return;
 
     setBusy(true);
     setCommandError("");
@@ -721,11 +625,23 @@ export function DataSaverPage({ view = "overview", onNavigate, interventions }) 
 
   return (
     <div className="saver-view">
+      {!bridgeAvailable && !import.meta.env.DEV ? (
+        <p className="saver-bridge-note" role="status">
+          The native Data Saver service is unavailable in this window. Status and
+          controls cannot be read or changed here.
+        </p>
+      ) : null}
+
       {view === "decisions" ? (
         <InterventionsPanel interventions={interventions} onNavigate={onNavigate} />
       ) : (
         <>
-          <ModeHero status={status} preview={preview} busy={busy} onChange={changeMode} />
+          <ModeHero
+            status={status}
+            disabled={!bridgeAvailable}
+            busy={busy}
+            onChange={changeMode}
+          />
 
           {commandError ? (
             <p className="saver-error" role="alert">

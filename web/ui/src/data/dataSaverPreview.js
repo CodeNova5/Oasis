@@ -1,0 +1,137 @@
+/**
+ * Development-only sample state for the Data Saver page.
+ *
+ * A plain browser has no native Data Saver service, so this fixture shapes the
+ * page for design review. It is never loaded in a packaged build: the page
+ * imports it dynamically under `import.meta.env.DEV`, which Vite replaces with
+ * `false` for production, so neither this module nor its strings reach the
+ * shipped bundle. Live surfaces never render a value from here.
+ */
+export const PREVIEW_STATUS = {
+  schemaVersion: 1,
+  allowOnceTtlMinutes: 60,
+  servicesAvailable: true,
+  mode: { token: "enforce", label: "enforce", value: 2 },
+  enforcing: true,
+  throttledExecutables: [
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Users\\Public\\Downloads\\GameSetup.exe",
+  ],
+  auditEvents: 128,
+  capture: { running: true, adapter: "Wi-Fi" },
+  // Mirrors the native `decisions` rows: one committed record per notable
+  // Activity event, with its evidence and the real enforcement result.
+  decisions: [
+    {
+      timestamp: "2026-11-29T09:41:12Z",
+      decisionId: "dec_51c0a9e2",
+      observationId: "obs_9f82a1c4",
+      flowId: "flow_3ab19d0e",
+      origin: "profile",
+      tier: 3,
+      action: "throttle",
+      scope: "executable",
+      direction: "download",
+      rateBitsPerSecond: 409600,
+      until: "next_notable_event",
+      confidence: 0.94,
+      targetExecutable: "code.exe",
+      identityId: "id_code",
+      domain: "update.code.visualstudio.com",
+      matchedRuleId: "profile:app_update+deferrable",
+      reason: "Background updater reported by the Activity detector.",
+      activity: { category: "background", eventId: "evt_2f19c7a4" },
+      evidence: {
+        foregroundState: "foreground_idle",
+        uxProfile: "deferrable",
+        domainConfidence: "strong_inference",
+        multiplexed: false,
+        shared: false,
+      },
+      enforcement: {
+        status: "applied",
+        changed: true,
+        policyId: "dsauto_0123456789ab",
+        channels: "WinDivert download",
+        message: "Receive rate cap active",
+      },
+      nextSteps: [
+        "Let the update finish when the network is quiet.",
+        "Pin an allow rule if this update is urgent.",
+      ],
+    },
+    {
+      timestamp: "2026-11-29T09:38:04Z",
+      decisionId: "dec_7b21f0d3",
+      observationId: "obs_1c4e77aa",
+      flowId: "flow_8d2f11b0",
+      origin: "pinned",
+      tier: 1,
+      action: "allow",
+      scope: "domain",
+      direction: "both",
+      rateBitsPerSecond: 0,
+      until: "next_notable_event",
+      confidence: 1,
+      targetExecutable: "chrome.exe",
+      identityId: "id_chrome",
+      domain: "meet.google.com",
+      matchedRuleId: "pin_1111111111111111",
+      reason: "A pinned allow rule covers this destination.",
+      activity: { category: "high-bandwidth", eventId: "evt_71aa02dd" },
+      evidence: {
+        foregroundState: "foreground_active",
+        uxProfile: "interactive",
+        domainConfidence: "confirmed",
+        multiplexed: false,
+        shared: false,
+      },
+      enforcement: {
+        status: "not_applied",
+        changed: false,
+        policyId: "",
+        channels: "",
+        message: "",
+      },
+      nextSteps: ["No action needed; the pinned rule stays in effect."],
+    },
+    {
+      timestamp: "2026-11-29T09:31:47Z",
+      decisionId: "dec_c0de4a19",
+      observationId: "obs_58b2d001",
+      flowId: "flow_44c9af02",
+      origin: "fallback",
+      tier: 5,
+      action: "notify",
+      scope: "executable",
+      direction: "upload",
+      rateBitsPerSecond: 0,
+      until: "foreground_change",
+      confidence: 0,
+      targetExecutable: "backup-agent.exe",
+      identityId: "id_backup",
+      domain: "",
+      matchedRuleId: "",
+      reason: "Unknown background activity passed the safety checks.",
+      activity: { category: "background", eventId: "evt_5c0b9e31" },
+      evidence: {
+        foregroundState: "background",
+        uxProfile: "unclassified",
+        domainConfidence: "unknown",
+        multiplexed: false,
+        shared: false,
+      },
+      enforcement: {
+        status: "not_applied",
+        changed: false,
+        policyId: "",
+        channels: "",
+        message: "",
+      },
+      nextSteps: [
+        "Allow it once to finish this upload without a limit.",
+        "Always allow it if this backup should never be shaped.",
+      ],
+    },
+  ],
+};

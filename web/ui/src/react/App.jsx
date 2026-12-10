@@ -18,7 +18,7 @@ import {
   createInitialTelemetry,
 } from "../state/overviewStore.js";
 import { isAvailable, onEvent, performNoticeAction, request } from "../bridge/client.js";
-import { payloadEvidence } from "../state/interventionModel.js";
+import { noticeFailurePhase, payloadEvidence } from "../state/interventionModel.js";
 import { allowOnceMinutes, formatBytes } from "../utils/formatters.js";
 
 /**
@@ -219,12 +219,15 @@ export default function App() {
       }));
       return result;
     } catch (error) {
+      // Expired and unavailable states are different from a refused action:
+      // the first has no recovery, the second can be retried once the service is
+      // back, and only a plain failure is a retryable action error.
       setResolutions((previous) => ({
         ...previous,
         [key]: {
-          phase: "failed",
+          phase: noticeFailurePhase(error),
           action: token,
-          message: error.message || "The action could not be applied.",
+          message: error.message || "",
         },
       }));
       throw error;
@@ -233,16 +236,29 @@ export default function App() {
 
   const loadNoticeEvidence = useCallback(async (key) => {
     if (!key) return;
+    // A retry re-enters the loading state, so the card never sits on a stale
+    // "unavailable" message while a fresh read is in flight.
+    setEvidenceStates((previous) => ({ ...previous, [key]: "loading" }));
     try {
       const result = await performNoticeAction(key, "inspect");
       const summary = result?.notice ?? null;
-      setEvidenceByKey((previous) => ({ ...previous, [key]: summary }));
+      if (summary) {
+        setEvidenceByKey((previous) => ({ ...previous, [key]: summary }));
+        setEvidenceStates((previous) => ({ ...previous, [key]: "ready" }));
+      } else {
+        setEvidenceStates((previous) => ({ ...previous, [key]: "missing" }));
+      }
+    } catch (error) {
+      const phase = noticeFailurePhase(error);
       setEvidenceStates((previous) => ({
         ...previous,
-        [key]: summary ? "ready" : "unavailable",
+        [key]:
+          phase === "expired"
+            ? "expired"
+            : phase === "bridge-unavailable"
+              ? "bridge-unavailable"
+              : "missing",
       }));
-    } catch {
-      setEvidenceStates((previous) => ({ ...previous, [key]: "unavailable" }));
     }
   }, []);
 
@@ -292,6 +308,14 @@ export default function App() {
 
       if (event !== "datasaver.notice") return;
       setNoticeStatus("");
+      // A repeat of the same key is a fresh notice, as in the native ledger:
+      // drop an older result so the card cannot stay stuck in a resolved state.
+      setResolutions((previous) => {
+        if (!(payload.key in previous)) return previous;
+        const next = { ...previous };
+        delete next[payload.key];
+        return next;
+      });
       // Newer native builds put the evidence summary in the push itself. An
       // older build omits it, so the card reads it once through Inspect.
       const inlineEvidence = payloadEvidence(payload);
@@ -417,6 +441,7 @@ export default function App() {
                     onAction={applyNoticeAction}
                     onDismiss={dismissNotice}
                     onInspect={openNoticeApplication}
+                    onRetryEvidence={loadNoticeEvidence}
                   />
                 ) : null
               }
@@ -445,6 +470,7 @@ export default function App() {
                     onAction: applyNoticeAction,
                     onDismiss: dismissNotice,
                     onInspect: openNoticeApplication,
+                    onRetryEvidence: loadNoticeEvidence,
                   }}
                 />
               ) : route.section === "traffic" ? (

@@ -6,6 +6,7 @@ import {
   formatThroughput,
   formatVolume,
   normalizeIntervention,
+  noticeFailurePhase,
   payloadEvidence,
 } from '../src/state/interventionModel.js';
 
@@ -140,6 +141,30 @@ test('unknown action tokens are dropped and the TTL falls back safely', () => {
   });
   assert.deepEqual(model.actions, ['allow_once', 'inspect']);
   assert.equal(model.allowOnceTtlMinutes, 60);
+});
+
+test('bridge failures classify into distinct notice states', () => {
+  assert.equal(
+    noticeFailurePhase({ code: 'notice_unavailable', message: 'gone' }),
+    'expired',
+  );
+  assert.equal(
+    noticeFailurePhase({ code: 'services_unavailable', message: 'offline' }),
+    'bridge-unavailable',
+  );
+  assert.equal(
+    noticeFailurePhase({ message: 'Bridge request "x" timed out after 10000 ms.' }),
+    'bridge-unavailable',
+  );
+  assert.equal(
+    noticeFailurePhase({ message: 'The Oasis bridge is only available in the desktop app.' }),
+    'bridge-unavailable',
+  );
+  assert.equal(
+    noticeFailurePhase({ code: 'notice_action_failed', message: 'refused' }),
+    'failed',
+  );
+  assert.equal(noticeFailurePhase(null), 'failed');
 });
 
 test('failed enforcement is marked as a failure', () => {
