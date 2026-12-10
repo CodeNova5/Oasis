@@ -1773,3 +1773,280 @@
     font-size: .62rem;
   }
 }
+
+/* ==========================================================================
+   12. LIVE INTERVENTION (replaces the compact notice cards)
+   One card per live notice, fed by the notice push plus the read-only
+   evidence summary. Unknown categories and unavailable evidence keep an
+   explicit neutral state instead of inventing detail.
+   ========================================================================== */
+.intervention-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent-primary);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+
+.intervention-card.is-warning {
+  border-left-color: var(--status-warning);
+}
+
+.intervention-card.is-accent {
+  border-left-color: var(--accent-secondary);
+}
+
+.intervention-card.is-muted,
+.intervention-card.is-neutral {
+  border-left-color: var(--border-strong);
+}
+
+.intervention-card.is-resolved {
+  border-left-color: var(--status-active);
+}
+
+.intervention-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.intervention-identity {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.intervention-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  flex: none;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-subtle);
+  color: var(--accent-primary);
+}
+
+.intervention-card.is-warning .intervention-mark {
+  color: var(--status-warning);
+}
+
+.intervention-card.is-muted .intervention-mark,
+.intervention-card.is-neutral .intervention-mark {
+  color: var(--text-muted);
+}
+
+.intervention-identity-copy {
+  min-width: 0;
+}
+
+.intervention-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.intervention-title {
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.intervention-status {
+  padding: 1px var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+
+.intervention-status.is-warning {
+  border-color: var(--status-warning);
+  color: var(--status-warning);
+}
+
+.intervention-status.is-accent {
+  border-color: var(--accent-secondary);
+  color: var(--accent-secondary);
+}
+
+.intervention-subtitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+}
+
+.intervention-category {
+  color: var(--text-secondary);
+  font-weight: var(--weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0;
+}
+
+.intervention-category.is-warning {
+  color: var(--status-warning);
+}
+
+.intervention-category.is-accent {
+  color: var(--accent-secondary);
+}
+
+.intervention-domain {
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.intervention-message {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  white-space: pre-line;
+}
+
+.intervention-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.intervention-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.intervention-section-head h3 {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.intervention-pills {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--space-2);
+}
+
+.intervention-pill {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  min-width: 0;
+}
+
+.intervention-pill-label {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.intervention-pill-value {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.intervention-explanation {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+
+.intervention-explanation svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent-primary);
+}
+
+.intervention-explanation.is-neutral svg {
+  color: var(--text-muted);
+}
+
+.intervention-reason {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.intervention-note {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.intervention-note.is-failure {
+  color: var(--status-danger);
+}
+
+.intervention-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.intervention-confirm {
+  padding: var(--space-3);
+  border: 1px dashed var(--border-accent);
+  border-radius: var(--radius-sm);
+}
+
+.intervention-confirm p {
+  margin-bottom: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+
+.intervention-result {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--status-active);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.intervention-result svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+@media (max-width: 520px) {
+  .intervention-card {
+    padding: var(--space-3);
+  }
+
+  .intervention-mark {
+    display: none;
+  }
+}

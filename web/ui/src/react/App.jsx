@@ -3,7 +3,7 @@ import { Sidebar } from "./components/Sidebar.jsx";
 import { ApplicationDetail } from "./components/ApplicationDetail.jsx";
 import { ApplicationsPage } from "./components/ApplicationsPage.jsx";
 import { DataSaverPage } from "./components/DataSaverPage.jsx";
-import { NoticeStack } from "./components/NoticeCard.jsx";
+import { InterventionStack } from "./components/DataSaverIntervention.jsx";
 import { ProcessTable } from "./components/ProcessTable.jsx";
 import { StagePlaceholder } from "./components/StagePlaceholder.jsx";
 import { SummaryCard } from "./components/SummaryCard.jsx";
@@ -161,6 +161,12 @@ export default function App() {
   // kept: the coordinator already folds repeats, so this is a small stack of
   // distinct decisions rather than a feed.
   const [notices, setNotices] = useState([]);
+  // The rich screen needs the evidence summary, which the push does not carry.
+  // Each notice resolves it once through the read-only Inspect action; until
+  // then the card shows a loading state, and a missing reply is explicit.
+  const [evidenceByKey, setEvidenceByKey] = useState({});
+  const [evidenceStates, setEvidenceStates] = useState({});
+  const [resolutions, setResolutions] = useState({});
   const [noticeStatus, setNoticeStatus] = useState("");
   const [noticeError, setNoticeError] = useState("");
   // The application evidence the Inspect action opens. Null means the shell
@@ -179,20 +185,65 @@ export default function App() {
   }, [applicationView, route.section, route.title, selectedApplication]);
 
   const dismissNotice = (key) => {
+    // Keep a small result line after the card goes away, so a resolved
+    // intervention does not disappear without a trace.
+    const resolution = resolutions[key];
+    if (resolution?.phase === "resolved") {
+      const notice = notices.find((entry) => entry.key === key);
+      const fallback =
+        resolution.action === "allow_once"
+          ? `Allowed for ${allowOnceMinutes(notice?.allowOnceTtlMinutes)} minutes. This flow is paused; other transfers are still checked.`
+          : "Always allowed. A pinned rule now covers this application.";
+      setNoticeStatus(resolution.message || fallback);
+    }
     setNotices((previous) => previous.filter((notice) => notice.key !== key));
   };
 
-  const resolveNotice = (key, action, result) => {
-    // Read the window off the notice before retiring it, so this fallback copy
-    // cannot drift from the native label if the constant changes.
-    const notice = notices.find((entry) => entry.key === key);
-    dismissNotice(key);
-    const fallback =
-      action === "allow_once"
-        ? `Allowed for ${allowOnceMinutes(notice?.allowOnceTtlMinutes)} minutes. This flow is paused; other transfers are still checked.`
-        : "Always allowed. A pinned rule now covers this application.";
-    setNoticeStatus(result?.message || fallback);
-  };
+  // Applies one action and records its outcome against the notice key. The
+  // component keeps the pending/confirmation state; this owns the bridge call
+  // so a tray-applied action and a page-applied action land in the same place.
+  const applyNoticeAction = useCallback(async (key, token, options = {}) => {
+    setNoticeError("");
+    try {
+      const result = await performNoticeAction(key, token, {
+        confirmed: Boolean(options.confirmed),
+      });
+      setResolutions((previous) => ({
+        ...previous,
+        [key]: {
+          phase: "resolved",
+          action: token,
+          message: result?.message || "",
+        },
+      }));
+      return result;
+    } catch (error) {
+      setResolutions((previous) => ({
+        ...previous,
+        [key]: {
+          phase: "failed",
+          action: token,
+          message: error.message || "The action could not be applied.",
+        },
+      }));
+      throw error;
+    }
+  }, []);
+
+  const loadNoticeEvidence = useCallback(async (key) => {
+    if (!key) return;
+    try {
+      const result = await performNoticeAction(key, "inspect");
+      const summary = result?.notice ?? null;
+      setEvidenceByKey((previous) => ({ ...previous, [key]: summary }));
+      setEvidenceStates((previous) => ({
+        ...previous,
+        [key]: summary ? "ready" : "unavailable",
+      }));
+    } catch {
+      setEvidenceStates((previous) => ({ ...previous, [key]: "unavailable" }));
+    }
+  }, []);
 
   // Inspect is a read: the native side returns the retained decision and the
   // application metadata the evidence view renders. It applies nothing.
@@ -217,10 +268,18 @@ export default function App() {
     return onEvent((event, payload) => {
       if (!payload || !payload.key) return;
 
-      // The tray applied an action for this notice; retire the card here too,
-      // because the notice is resolved on both surfaces.
+      // The tray applied an action for this notice. The action is resolved on
+      // both surfaces, but the card stays until dismissed so its result state
+      // is visible instead of the intervention vanishing mid-read.
       if (event === "datasaver.notice.resolved") {
-        setNotices((previous) => previous.filter((notice) => notice.key !== payload.key));
+        setResolutions((previous) => ({
+          ...previous,
+          [payload.key]: {
+            phase: "resolved",
+            action: payload.action || "allow_once",
+            message: payload.message || "",
+          },
+        }));
         return;
       }
 
@@ -232,14 +291,35 @@ export default function App() {
 
       if (event !== "datasaver.notice") return;
       setNoticeStatus("");
+      setEvidenceStates((previous) => ({
+        ...previous,
+        [payload.key]: "loading",
+      }));
       setNotices((previous) => {
         // The same key replaces its older card and moves to the top.
         const next = previous.filter((notice) => notice.key !== payload.key);
         next.unshift(payload);
         return next.slice(0, 3);
       });
+      loadNoticeEvidence(payload.key);
     });
-  }, [nativeAvailable, openNoticeApplication]);
+  }, [nativeAvailable, openNoticeApplication, loadNoticeEvidence]);
+
+  // Evidence and resolution maps are keyed by notice; a notice that is
+  // dismissed or pushed out of the stack must not leave its entry behind for
+  // the rest of a long-running session.
+  useEffect(() => {
+    const live = new Set(notices.map((notice) => notice.key));
+    const prune = (map) => {
+      const entries = Object.entries(map);
+      const kept = entries.filter(([key]) => live.has(key));
+      if (kept.length === entries.length) return map;
+      return Object.fromEntries(kept);
+    };
+    setEvidenceByKey(prune);
+    setEvidenceStates(prune);
+    setResolutions(prune);
+  }, [notices]);
 
   const navigateTo = (nextPage) => {
     if (!APP_ROUTES[nextPage]) return;
@@ -318,10 +398,13 @@ export default function App() {
             />
           ) : (
             <>
-              <NoticeStack
+              <InterventionStack
                 notices={notices}
+                evidenceByKey={evidenceByKey}
+                evidenceStates={evidenceStates}
+                resolutions={resolutions}
+                onAction={applyNoticeAction}
                 onDismiss={dismissNotice}
-                onResolved={resolveNotice}
                 onInspect={openNoticeApplication}
               />
               {noticeStatus ? (

@@ -1,0 +1,1188 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NetGuard - Application Intervention</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --surface: #181b20;
+      --surface-2: #13161b;
+      --surface-3: #1d222b;
+      --border: #262a32;
+      --border-light: #353b46;
+      --text: #f3f4f6;
+      --muted: #9aa3b2;
+      --blue: #60a5fa;
+      --blue-strong: #2563eb;
+      --amber: #f59e0b;
+      --green: #34d399;
+      --red: #fb7185;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #0f1115;
+      color: var(--text);
+      font-family: "Segoe UI Variable", "Segoe UI", Inter, system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button {
+      font: inherit;
+    }
+
+    .topbar {
+      height: 74px;
+      padding: 0 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      background: rgba(20, 23, 29, .82);
+      backdrop-filter: blur(24px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .breadcrumb {
+      color: var(--muted);
+      font-size: 12px;
+      margin-bottom: 5px;
+    }
+
+    .breadcrumb strong {
+      color: #e5e7eb;
+      font-weight: 600;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 20px;
+      letter-spacing: -0.35px;
+    }
+
+    .top-actions {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .status-chip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 34px;
+      padding: 0 12px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: #181b20;
+      color: #cbd5e1;
+      font-size: 12px;
+    }
+
+    .status-chip i {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 10px rgba(52, 211, 153, .55);
+    }
+
+    .icon-button {
+      width: 36px;
+      height: 36px;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: var(--surface);
+      color: #cbd5e1;
+      cursor: pointer;
+    }
+
+    main {
+      width: min(1180px, calc(100% - 48px));
+      margin: 28px auto 48px;
+    }
+
+    .intervention-card {
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, .28), 0 0 0 1px rgba(255, 255, 255, .018);
+    }
+
+    .identity {
+      min-height: 104px;
+      padding: 22px 26px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(90deg, #1a1e25, #181b20 65%, #171a20);
+    }
+
+    .identity-left {
+      display: flex;
+      align-items: center;
+      gap: 15px;
+      min-width: 0;
+    }
+
+    .app-icon {
+      width: 52px;
+      height: 52px;
+      flex: none;
+      display: grid;
+      place-items: center;
+      border-radius: 12px;
+      border: 1px solid rgba(96, 165, 250, .28);
+      background: linear-gradient(135deg, rgba(14, 165, 233, .18), rgba(37, 99, 235, .16));
+      color: #38bdf8;
+    }
+
+    .app-icon svg {
+      width: 27px;
+      height: 27px;
+    }
+
+    .title-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 20px;
+      letter-spacing: -0.25px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 27px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: 1px solid rgba(245, 158, 11, .28);
+      background: rgba(245, 158, 11, .12);
+      color: #fcd34d;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .status-pill i {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--amber);
+    }
+
+    .process {
+      margin-top: 6px;
+      color: var(--muted);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      overflow-wrap: anywhere;
+    }
+
+    .impact {
+      min-width: 180px;
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      background: #12151a;
+    }
+
+    .impact-icon {
+      width: 34px;
+      height: 34px;
+      display: grid;
+      place-items: center;
+      border-radius: 9px;
+      color: var(--green);
+      background: rgba(52, 211, 153, .08);
+      border: 1px solid rgba(52, 211, 153, .16);
+    }
+
+    .impact-label {
+      color: #7f8998;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .7px;
+    }
+
+    .impact-value {
+      margin-top: 2px;
+      color: var(--green);
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .body {
+      padding: 24px 26px 26px;
+    }
+
+    .explanation,
+    .resolution,
+    .timeline {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface-2);
+    }
+
+    .adaptive-evidence {
+      display: grid;
+      gap: 11px;
+    }
+
+    .evidence-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .evidence-title {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .evidence-title h3 {
+      margin: 0;
+      font-size: 12px;
+      font-weight: 600;
+      color: #d1d5db;
+    }
+
+    .event-category {
+      padding: 4px 8px;
+      border: 1px solid rgba(96, 165, 250, .2);
+      border-radius: 999px;
+      background: rgba(59, 130, 246, .08);
+      color: #93c5fd;
+      font-size: 10px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .scenario-picker {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #737e8e;
+      font-size: 10px;
+      white-space: nowrap;
+    }
+
+    .scenario-picker select {
+      max-width: 190px;
+      height: 32px;
+      padding: 0 9px;
+      border: 1px solid var(--border-light);
+      border-radius: 8px;
+      background: #13161b;
+      color: #d1d5db;
+      font: inherit;
+      font-size: 11px;
+    }
+
+    .evidence-pills {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .evidence-pill {
+      min-width: 0;
+      min-height: 72px;
+      padding: 11px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface-2);
+    }
+
+    .evidence-label {
+      display: block;
+      color: var(--muted);
+      font-size: 10px;
+      line-height: 1.3;
+    }
+
+    .evidence-value {
+      display: block;
+      margin-top: 7px;
+      color: #f3f4f6;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 14px;
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+
+    .evidence-value.severity-warning {
+      color: #fbbf24;
+    }
+
+    .evidence-value.severity-critical {
+      color: #fb923c;
+    }
+
+    .trigger-summary {
+      min-height: 48px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 11px 13px;
+      border: 1px solid var(--border-light);
+      border-radius: 10px;
+      background: linear-gradient(110deg, #1d222b, #171a20);
+    }
+
+    .trigger-summary svg {
+      flex: none;
+      color: var(--blue);
+    }
+
+    .trigger-summary p {
+      margin: 0;
+      color: #cbd5e1;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .explanation {
+      margin-top: 14px;
+      padding: 18px;
+      display: flex;
+      gap: 14px;
+      background: linear-gradient(135deg, #1d222b, #161920);
+      border-color: var(--border-light);
+    }
+
+    .explanation-icon {
+      width: 38px;
+      height: 38px;
+      flex: none;
+      display: grid;
+      place-items: center;
+      border-radius: 9px;
+      color: var(--blue);
+      background: rgba(59, 130, 246, .13);
+      border: 1px solid rgba(59, 130, 246, .22);
+    }
+
+    .explanation h3 {
+      margin: 1px 0 8px;
+      font-size: 14px;
+    }
+
+    .explanation p {
+      margin: 0;
+      color: #cbd5e1;
+      font-size: 13px;
+      line-height: 1.65;
+    }
+
+    .destination-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin: 7px 0 2px;
+    }
+
+    .destination {
+      color: #e5eefb;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+
+    .confidence {
+      height: 22px;
+      display: inline-flex;
+      align-items: center;
+      padding: 0 7px;
+      border: 1px solid rgba(96, 165, 250, .22);
+      border-radius: 999px;
+      color: #93c5fd;
+      background: rgba(59, 130, 246, .08);
+      font-size: 10px;
+    }
+
+    .action-taken {
+      margin-top: 8px;
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+      color: #93c5fd;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .action-taken svg {
+      flex: none;
+      margin-top: 1px;
+    }
+
+    .decision-section {
+      margin-top: 22px;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+
+    .section-head h3 {
+      margin: 0;
+      color: #aab3c1;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+
+    .section-head span {
+      color: #737e8e;
+      font-size: 11px;
+    }
+
+    .decisions {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .decision {
+      min-height: 118px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      text-align: left;
+      color: var(--text);
+      cursor: pointer;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: #14171d;
+      transition: .18s cubic-bezier(.16, 1, .3, 1);
+    }
+
+    .decision:hover {
+      transform: translateY(-2px);
+      background: #21252d;
+      border-color: #3e4552;
+    }
+
+    .decision:active {
+      transform: translateY(0) scale(.992);
+    }
+
+    .decision-primary {
+      border-color: rgba(59, 130, 246, .42);
+      background: rgba(37, 99, 235, .08);
+    }
+
+    .decision-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .decision-icon {
+      width: 32px;
+      height: 32px;
+      display: grid;
+      place-items: center;
+      border-radius: 8px;
+    }
+
+    .decision-icon.blue {
+      color: #60a5fa;
+      background: rgba(59, 130, 246, .13);
+    }
+
+    .decision-icon.green {
+      color: #34d399;
+      background: rgba(52, 211, 153, .12);
+    }
+
+    .decision-icon.amber {
+      color: #fbbf24;
+      background: rgba(245, 158, 11, .12);
+    }
+
+    .decision-state {
+      color: #737e8e;
+      font-size: 10px;
+    }
+
+    .decision-title {
+      margin-top: 12px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .decision-copy {
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.45;
+    }
+
+    .support-grid {
+      display: grid;
+      grid-template-columns: 7fr 5fr;
+      gap: 14px;
+      margin-top: 18px;
+    }
+
+    .resolution,
+    .timeline {
+      padding: 16px;
+    }
+
+    .support-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 11px;
+      color: #aab3c1;
+    }
+
+    .support-head h3 {
+      margin: 0;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+
+    .resolution-list {
+      display: grid;
+      gap: 8px;
+    }
+
+    .resolution-item {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      padding: 11px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #11141a;
+    }
+
+    .resolution-number {
+      width: 21px;
+      height: 21px;
+      flex: none;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, .06);
+      color: #d1d5db;
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .resolution-item b {
+      display: block;
+      color: #e5e7eb;
+      font-size: 11px;
+    }
+
+    .resolution-item p {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.5;
+    }
+
+    .history {
+      margin: 0 0 0 8px;
+      padding: 0 0 0 14px;
+      list-style: none;
+      border-left: 1px solid #374151;
+    }
+
+    .history li {
+      position: relative;
+      padding: 0 0 12px;
+    }
+
+    .history li:last-child {
+      padding-bottom: 0;
+    }
+
+    .history-dot {
+      position: absolute;
+      left: -19px;
+      top: 4px;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--blue);
+    }
+
+    .history li.warning .history-dot {
+      background: var(--amber);
+    }
+
+    .history li.intervention .history-dot {
+      background: #fb923c;
+      box-shadow: 0 0 0 4px rgba(251, 146, 60, .12);
+    }
+
+    .history-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .history-row b {
+      color: #e5e7eb;
+      font-size: 11px;
+    }
+
+    .history-row time {
+      color: #737e8e;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10px;
+    }
+
+    .history li p {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 10px;
+      line-height: 1.45;
+    }
+
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 50;
+      width: min(360px, calc(100vw - 40px));
+      transform: translateY(16px);
+      opacity: 0;
+      pointer-events: none;
+      border: 1px solid rgba(255, 255, 255, .12);
+      border-radius: 12px;
+      background: rgba(28, 32, 39, .96);
+      backdrop-filter: blur(24px);
+      box-shadow: 0 16px 36px rgba(0, 0, 0, .65);
+      padding: 14px 16px;
+      transition: .25s;
+    }
+
+    .toast.show {
+      transform: translateY(0);
+      opacity: 1;
+    }
+
+    .toast b {
+      display: block;
+      font-size: 12px;
+    }
+
+    .toast p {
+      margin: 5px 0 0;
+      color: #aab3c1;
+      font-size: 11px;
+      line-height: 1.45;
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      display: none;
+      place-items: center;
+      padding: 20px;
+      background: rgba(5, 8, 13, .72);
+      backdrop-filter: blur(5px);
+    }
+
+    .modal-backdrop.open {
+      display: grid;
+    }
+
+    .modal {
+      width: min(440px, 100%);
+      border: 1px solid #3a4c61;
+      border-radius: 14px;
+      background: #151f2d;
+      box-shadow: 0 25px 90px rgba(0, 0, 0, .7);
+      padding: 22px;
+    }
+
+    .modal h2 {
+      font-size: 17px;
+      margin-bottom: 7px;
+    }
+
+    .modal p {
+      margin: 0 0 18px;
+      color: #aab8c9;
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 9px;
+    }
+
+    .modal button {
+      min-height: 38px;
+      padding: 0 13px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: #202c3a;
+      color: #eaf2fb;
+      cursor: pointer;
+    }
+
+    .modal .confirm {
+      background: #2563eb;
+      border-color: #438fe5;
+    }
+
+    @media (max-width: 900px) {
+      main {
+        width: min(760px, calc(100% - 32px));
+      }
+
+      .evidence-pills {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .support-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .decisions {
+        grid-template-columns: 1fr;
+      }
+
+      .decision {
+        min-height: 94px;
+      }
+    }
+
+    @media (max-width: 620px) {
+      .topbar {
+        height: 66px;
+        padding: 0 16px;
+      }
+
+      .top-actions .status-chip {
+        display: none;
+      }
+
+      h1 {
+        font-size: 16px;
+      }
+
+      main {
+        width: calc(100% - 24px);
+        margin-top: 16px;
+      }
+
+      .identity {
+        padding: 16px;
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .impact {
+        width: 100%;
+      }
+
+      .body {
+        padding: 16px;
+      }
+
+      .evidence-head {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .scenario-picker {
+        width: 100%;
+        justify-content: space-between;
+      }
+
+      .scenario-picker select {
+        max-width: none;
+        flex: 1;
+      }
+
+      .evidence-value {
+        font-size: 12px;
+      }
+
+      .explanation {
+        padding: 14px;
+      }
+
+      .section-head span {
+        display: none;
+      }
+
+      .support-grid {
+        gap: 10px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header class="topbar">
+    <div>
+      <div class="breadcrumb">NetGuard <span>/</span> <strong>Intervention Center</strong></div>
+      <h1>Application Intervention &amp; Traffic Resolution</h1>
+    </div>
+    <div class="top-actions">
+      <div class="status-chip"><i></i> Metered Wi-Fi protected</div>
+      <button class="icon-button" aria-label="Notifications" id="notificationButton"><svg data-lucide="bell" width="16"
+          height="16"></svg></button>
+    </div>
+  </header>
+
+  <main>
+    <article class="intervention-card">
+      <header class="identity">
+        <div class="identity-left">
+          <div class="app-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M17.5 2L8.9 10.1 4.2 6.5 2 7.6v8.8l2.2 1.1 4.7-3.6L17.5 22l4.5-2.1V4.1L17.5 2z" />
+              <path d="M17.5 6.4v11.2l-6.2-5.6z" />
+            </svg></div>
+          <div>
+            <div class="title-row">
+              <h2>Visual Studio Code</h2>
+              <span class="status-pill" id="statusPill"><i></i><span id="statusText">Throttled - capped at 50
+                  KiB/s</span></span>
+            </div>
+            <div class="process">Code.exe - PID 14820</div>
+          </div>
+        </div>
+        <div class="impact">
+          <div class="impact-icon"><svg data-lucide="shield-check" width="18" height="18"></svg></div>
+          <div>
+            <div class="impact-label">Protection impact</div>
+            <div class="impact-value">286 MiB saved</div>
+          </div>
+        </div>
+      </header>
+
+      <div class="body">
+        <section class="adaptive-evidence" aria-label="Adaptive detection evidence">
+          <div class="evidence-head">
+            <div class="evidence-title">
+              <h3>Detection evidence</h3><span class="event-category" id="eventCategory">Spike</span>
+            </div>
+            <label class="scenario-picker" for="eventTypeSelector">Preview scenario
+              <select id="eventTypeSelector">
+                <option value="spike">Spike</option>
+                <option value="highBandwidth">High Bandwidth</option>
+                <option value="background">Background Usage</option>
+                <option value="consumption">Data Consumption</option>
+              </select>
+            </label>
+          </div>
+          <div class="evidence-pills" id="evidencePills" aria-live="polite"></div>
+          <div class="trigger-summary" role="status">
+            <svg data-lucide="info" width="16" height="16"></svg>
+            <p id="triggerSummary"></p>
+          </div>
+        </section>
+
+        <section class="explanation">
+          <div class="explanation-icon"><svg data-lucide="info" width="20" height="20"></svg></div>
+          <div>
+            <h3>Why did NetGuard intervene?</h3>
+            <p id="explanationBody"></p>
+            <div class="destination-row"><span class="destination">update.code.visualstudio.com</span><span
+                class="confidence">Strong inference</span></div>
+            <div class="action-taken"><svg data-lucide="check-circle-2" width="14" height="14"></svg><span
+                id="actionTaken">NetGuard applied the throttle. Your files and application settings were not
+                changed.</span></div>
+          </div>
+        </section>
+
+        <section class="decision-section">
+          <div class="section-head">
+            <h3>What would you like to do?</h3><span>Choose how NetGuard should handle this app</span>
+          </div>
+          <div class="decisions">
+            <button class="decision" data-action="allow-updates">
+              <div class="decision-head"><span class="decision-icon green"><svg data-lucide="download-cloud" width="17"
+                    height="17"></svg></span><span class="decision-state">Persistent</span></div>
+              <div>
+                <div class="decision-title">Allow updates</div>
+                <div class="decision-copy">Let the update finish, then resume normal monitoring.</div>
+              </div>
+            </button>
+            <button class="decision decision-primary" data-action="allow-temporary">
+              <div class="decision-head"><span class="decision-icon blue"><svg data-lucide="clock" width="17"
+                    height="17"></svg></span><span class="decision-state">60 minutes</span></div>
+              <div>
+                <div class="decision-title">Allow for 60 minutes</div>
+                <div class="decision-copy">Pause this flow only. Other transfers remain checked.</div>
+              </div>
+            </button>
+            <button class="decision" data-action="keep-throttled">
+              <div class="decision-head"><span class="decision-icon amber"><svg data-lucide="shield-ban" width="17"
+                    height="17"></svg></span><span class="decision-state">Enforced</span></div>
+              <div>
+                <div class="decision-title">Keep throttled</div>
+                <div class="decision-copy">Maintain the 50 KiB/s cap while you investigate.</div>
+              </div>
+            </button>
+          </div>
+        </section>
+
+        <section class="support-grid">
+          <div class="resolution">
+            <div class="support-head"><svg data-lucide="wrench" width="15" height="15"></svg>
+              <h3>Recommended resolution steps</h3>
+            </div>
+            <div class="resolution-list">
+              <div class="resolution-item"><span class="resolution-number">1</span>
+                <div><b>Review automatic updates</b>
+                  <p>Check VS Code settings and disable core or extension updates while on metered Wi-Fi.</p>
+                </div>
+              </div>
+              <div class="resolution-item"><span class="resolution-number">2</span>
+                <div><b>Inspect active extensions</b>
+                  <p>Open the Extensions panel and check for active installs or recently updated extensions.</p>
+                </div>
+              </div>
+              <div class="resolution-item"><span class="resolution-number">3</span>
+                <div><b>Inspect background workers</b>
+                  <p>Open Process Explorer if downloads appear stuck or a helper process remains active.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="timeline">
+            <div class="support-head"><svg data-lucide="history" width="15" height="15"></svg>
+              <h3>Engine decision timeline</h3>
+            </div>
+            <ol class="history">
+              <li><span class="history-dot"></span>
+                <div class="history-row"><b>Baseline traffic established</b><time>10:42:08</time></div>
+                <p>Idle background traffic remained low.</p>
+              </li>
+              <li class="warning"><span class="history-dot"></span>
+                <div class="history-row"><b>Bandwidth spike detected</b><time>10:42:12</time></div>
+                <p>A notable Activity event was submitted for evaluation.</p>
+              </li>
+              <li class="intervention"><span class="history-dot"></span>
+                <div class="history-row"><b>50 KiB/s throttle applied</b><time>10:42:13</time></div>
+                <p>The profile decision completed and enforcement was applied.</p>
+              </li>
+              <li><span class="history-dot"></span>
+                <div class="history-row"><b>Waiting for user decision</b><time>Now</time></div>
+                <p>Choose a temporary allowance, persistent rule, or maintained limit.</p>
+              </li>
+            </ol>
+          </div>
+        </section>
+      </div>
+    </article>
+  </main>
+
+  <div class="toast" id="toast" role="status"><b id="toastTitle"></b>
+    <p id="toastText"></p>
+  </div>
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <h2 id="modalTitle">Confirm action</h2>
+      <p id="modalText"></p>
+      <div class="modal-actions"><button id="cancelModal">Cancel</button><button class="confirm"
+          id="confirmModal">Confirm</button></div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const evidenceScenarios = {
+        spike: {
+          category: 'Spike',
+          pills: [
+            { label: 'Peak rate', value: '1.8 MiB/s' },
+            { label: 'Transferred', value: '18.4 MiB' },
+            { label: 'App state', value: 'Foreground Surge' }
+          ],
+          explanation: 'Visual Studio Code produced a short burst well above its recent rate while in the foreground. This is unusual for the app, but bursts can be normal downloads and are not evidence of malicious activity.',
+          summary: 'Peak rate reached 1.8 MiB/s and stayed well above this app’s recent rate for a few seconds. A foreground surge is unusual for the app, not evidence of malicious activity.'
+        },
+        highBandwidth: {
+          category: 'High Bandwidth',
+          pills: [
+            { label: 'Sustained floor', value: '≥ 2.0 MiB/s' },
+            { label: 'Peak rate', value: '6.4 MiB/s' },
+            { label: 'Duration · volume', value: '42 s · 194 MiB' },
+            { label: 'App state', value: 'Background' }
+          ],
+          explanation: 'Visual Studio Code sustained a heavy transfer above the high-bandwidth floor. Large downloads can be normal; the event is surfaced because sustained throughput can matter on a metered connection.',
+          summary: 'Throughput stayed at or above 2.0 MiB/s for 42 seconds. Heavy downloads can be normal, but are worth noticing on a metered connection.'
+        },
+        background: {
+          category: 'Background Usage',
+          pills: [
+            { label: 'Background volume', value: '34.2 MiB' },
+            { label: 'Background share', value: '94%' },
+            { label: 'Peak rate', value: '1.1 MiB/s' },
+            { label: 'Window', value: '5 minutes' }
+          ],
+          explanation: 'Visual Studio Code moved a notable amount of data while it was not in the foreground. Background sync and updates can be expected, but this use is easy to miss on a limited data plan.',
+          summary: 'Transferred 34.2 MiB over a 5-minute window while unfocused; 94% of the observed app traffic was in the background.'
+        },
+        consumption: {
+          category: 'Data Consumption',
+          pills: [
+            { label: 'Consumed', value: '54.8 MiB' },
+            { label: 'Window', value: '90 seconds' },
+            { label: 'Peak rate', value: '1.4 MiB/s' },
+            { label: 'Severity', value: 'Critical · from 25 MiB warning', tone: 'severity-critical' }
+          ],
+          explanation: 'Visual Studio Code crossed the app-level critical data-volume threshold within the rolling window. This event is about total data consumed, even when throughput is not continuously high.',
+          summary: 'Crossed the 50 MiB critical volume threshold within 90 seconds, escalating from the 25 MiB warning. This measures data volume, not whether the traffic is harmful.'
+        }
+      };
+
+      const messages = {
+        'allow-updates': {
+          title: 'Allow Visual Studio Code updates?',
+          text: 'Create an application allow rule so the update or download can finish. The pinned rule remains until you remove it.',
+          confirm: 'Always allow',
+          status: 'Always allowed',
+          stateText: 'Allowed - persistent rule',
+          rate: 'Unrestricted',
+          action: 'A persistent allow rule is active. NetGuard will continue to monitor for other data decisions.'
+        },
+        'allow-temporary': {
+          title: 'Allow this flow for 60 minutes?',
+          text: 'This flow will pause the restriction for 60 minutes. Other transfers for this application remain checked.',
+          confirm: 'Allow for 60 minutes',
+          status: 'Temporary allowance',
+          stateText: 'Allowed for 60 minutes',
+          rate: 'Unrestricted',
+          action: 'This flow is allowed for 60 minutes. The 50 KiB/s limit will return if the flow remains notable.'
+        },
+        'keep-throttled': {
+          title: 'Keep Visual Studio Code throttled?',
+          text: 'The current 50 KiB/s bandwidth restriction will remain in place while you investigate.',
+          confirm: 'Keep throttled',
+          status: 'Throttled',
+          stateText: 'Throttled - capped at 50 KiB/s',
+          rate: '50 KiB/s',
+          action: 'NetGuard kept the throttle. Your files and application settings were not changed.'
+        }
+      };
+
+      let pendingAction = null;
+      let toastTimer;
+      const backdrop = document.getElementById('modalBackdrop');
+      const toast = document.getElementById('toast');
+
+      function renderEvidence(category) {
+        const scenario = evidenceScenarios[category];
+        const pills = document.getElementById('evidencePills');
+        document.getElementById('eventCategory').textContent = scenario.category;
+        document.getElementById('triggerSummary').textContent = scenario.summary;
+        document.getElementById('explanationBody').textContent = scenario.explanation;
+        pills.replaceChildren(...scenario.pills.map(item => {
+          const pill = document.createElement('div');
+          pill.className = 'evidence-pill';
+          const label = document.createElement('span');
+          label.className = 'evidence-label';
+          label.textContent = item.label;
+          const value = document.createElement('strong');
+          value.className = `evidence-value${item.tone ? ` ${item.tone}` : ''}`;
+          value.textContent = item.value;
+          pill.append(label, value);
+          return pill;
+        }));
+      }
+
+      function openModal(action) {
+        pendingAction = action;
+        const item = messages[action];
+        document.getElementById('modalTitle').textContent = item.title;
+        document.getElementById('modalText').textContent = item.text;
+        document.getElementById('confirmModal').textContent = item.confirm;
+        backdrop.classList.add('open');
+        document.getElementById('confirmModal').focus();
+      }
+
+      function closeModal() {
+        backdrop.classList.remove('open');
+        pendingAction = null;
+      }
+
+      function showToast(title, text) {
+        document.getElementById('toastTitle').textContent = title;
+        document.getElementById('toastText').textContent = text;
+        toast.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove('show'), 4200);
+      }
+
+      function applyAction(action) {
+        const item = messages[action];
+        document.getElementById('statusText').textContent = item.stateText;
+        document.getElementById('actionTaken').textContent = item.action;
+        const pill = document.getElementById('statusPill');
+        pill.style.borderColor = action === 'keep-throttled' ? 'rgba(245,158,11,.28)' : 'rgba(52,211,153,.28)';
+        pill.style.background = action === 'keep-throttled' ? 'rgba(245,158,11,.12)' : 'rgba(52,211,153,.10)';
+        pill.style.color = action === 'keep-throttled' ? '#fcd34d' : '#6ee7b7';
+        showToast(item.status, item.action);
+      }
+
+      document.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', () => openModal(button.dataset.action)));
+      document.getElementById('eventTypeSelector').addEventListener('change', event => renderEvidence(event.target.value));
+      document.getElementById('cancelModal').addEventListener('click', closeModal);
+      document.getElementById('confirmModal').addEventListener('click', () => { if (pendingAction) applyAction(pendingAction); closeModal(); });
+      backdrop.addEventListener('click', event => { if (event.target === backdrop) closeModal(); });
+      document.addEventListener('keydown', event => { if (event.key === 'Escape') closeModal(); });
+      document.getElementById('notificationButton').addEventListener('click', () => showToast('NetGuard intervention', 'Visual Studio Code is using background bandwidth and is currently throttled.'));
+
+      renderEvidence('spike');
+      if (window.lucide) lucide.createIcons();
+    })();
+  </script>
+</body>
+
+</html>
