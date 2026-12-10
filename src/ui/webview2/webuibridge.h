@@ -32,6 +32,10 @@
 
 class ServiceHost;
 
+namespace DataSaverNotifications {
+struct DecisionNotice;
+}
+
 class WebUiBridge final : public QObject
 {
     Q_OBJECT
@@ -62,8 +66,11 @@ public:
     // the card the tray just acted on (and the reverse).
     static QString noticeResolvedEventName();
     // Full event message: { "event": <name>, "payload": <eventPayload> }.
-    static QJsonObject noticeEvent(const AppNotification &notification,
-                                   int suppressedCount);
+    // `evidence` is optional; when present the payload carries the same summary
+    // the Inspect action returns, so the live card needs no second round-trip.
+    static QJsonObject noticeEvent(
+        const AppNotification &notification, int suppressedCount,
+        const DataSaverNotifications::DecisionNotice *evidence = nullptr);
 
     // Entry point for the WebView2 completion handler.
     void handleMessageJson(const QString &json);

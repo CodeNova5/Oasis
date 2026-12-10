@@ -18,6 +18,7 @@ import {
   createInitialTelemetry,
 } from "../state/overviewStore.js";
 import { isAvailable, onEvent, performNoticeAction, request } from "../bridge/client.js";
+import { payloadEvidence } from "../state/interventionModel.js";
 import { allowOnceMinutes, formatBytes } from "../utils/formatters.js";
 
 /**
@@ -291,17 +292,22 @@ export default function App() {
 
       if (event !== "datasaver.notice") return;
       setNoticeStatus("");
-      setEvidenceStates((previous) => ({
-        ...previous,
-        [payload.key]: "loading",
-      }));
+      // Newer native builds put the evidence summary in the push itself. An
+      // older build omits it, so the card reads it once through Inspect.
+      const inlineEvidence = payloadEvidence(payload);
+      if (inlineEvidence) {
+        setEvidenceByKey((previous) => ({ ...previous, [payload.key]: inlineEvidence }));
+        setEvidenceStates((previous) => ({ ...previous, [payload.key]: "ready" }));
+      } else {
+        setEvidenceStates((previous) => ({ ...previous, [payload.key]: "loading" }));
+      }
       setNotices((previous) => {
         // The same key replaces its older card and moves to the top.
         const next = previous.filter((notice) => notice.key !== payload.key);
         next.unshift(payload);
         return next.slice(0, 3);
       });
-      loadNoticeEvidence(payload.key);
+      if (!inlineEvidence) loadNoticeEvidence(payload.key);
     });
   }, [nativeAvailable, openNoticeApplication, loadNoticeEvidence]);
 

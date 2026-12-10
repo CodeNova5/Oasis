@@ -116,7 +116,13 @@ AppNotification forDecision(const DecisionNotice &notice);
 /// Payload a surface receives for one delivered notice. Carries the key, copy,
 /// priority token, action tokens, folded count, and the evidence links; it never
 /// adds anything the notice body does not already carry.
-QJsonObject eventPayload(const AppNotification &notification, int suppressedCount);
+///
+/// When `evidence` is supplied, the payload also carries the same summary the
+/// Inspect action returns under `evidence`, so a live surface can render the
+/// full intervention without a second round-trip. The key is additive and
+/// optional: a reader that does not know it keeps working unchanged.
+QJsonObject eventPayload(const AppNotification &notification, int suppressedCount,
+                         const DecisionNotice *evidence = nullptr);
 
 /// Evidence behind a notice, for the Inspect action: the application, the
 /// attributed domain only when it may be named, the Activity trigger, the decision's

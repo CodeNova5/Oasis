@@ -124,6 +124,18 @@ function categoryFor(token) {
   return { token: key, tone: view.tone, known: true, ...view };
 }
 
+/**
+ * Evidence carried by the notice push itself. Newer native builds include the
+ * same summary the Inspect action returns, so the live card needs no second
+ * round-trip; older builds omit the key and return null here, which tells the
+ * caller to fall back to the read-only lookup.
+ */
+export function payloadEvidence(payload) {
+  const value = payload && typeof payload === 'object' ? payload.evidence : null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  return value;
+}
+
 /** Activity category label for audit rows, which do not carry evidence. */
 export function activityCategoryLabel(token) {
   return categoryFor(token).label;

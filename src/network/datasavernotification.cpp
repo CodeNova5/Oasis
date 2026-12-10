@@ -338,7 +338,8 @@ AppNotification forDecision(const DecisionNotice &notice)
     return notification;
 }
 
-QJsonObject eventPayload(const AppNotification &notification, int suppressedCount)
+QJsonObject eventPayload(const AppNotification &notification, int suppressedCount,
+                         const DecisionNotice *evidence)
 {
     QJsonObject payload;
     payload.insert(QStringLiteral("key"), notification.key);
@@ -359,6 +360,11 @@ QJsonObject eventPayload(const AppNotification &notification, int suppressedCoun
         payload.insert(QStringLiteral("identityId"), notification.identityId);
     if (!notification.policyId.isEmpty())
         payload.insert(QStringLiteral("policyId"), notification.policyId);
+    // Reuse the Inspect summary rather than recomputing category, volume, peak,
+    // rate, or domain naming here. The key is additive, so an older page ignores
+    // it and still resolves the evidence through Inspect.
+    if (evidence)
+        payload.insert(QStringLiteral("evidence"), evidenceSummary(*evidence));
     return payload;
 }
 

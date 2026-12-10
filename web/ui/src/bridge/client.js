@@ -10,6 +10,10 @@
  * A surface subscribes with `onEvent()`; nothing is replayed, so an event that
  * arrives while no page is open is simply not shown.
  *
+ * A Data Saver notice payload may also carry `evidence`, the same summary the
+ * Inspect action returns. It is optional: an older native build omits the key,
+ * and the page then reads the evidence once through Inspect instead.
+ *
  * Outside the desktop app (a plain browser, the Node test harness) there is no
  * transport; `isAvailable()` reports that and every request rejects instead of
  * hanging.

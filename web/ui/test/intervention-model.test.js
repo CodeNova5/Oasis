@@ -6,6 +6,7 @@ import {
   formatThroughput,
   formatVolume,
   normalizeIntervention,
+  payloadEvidence,
 } from '../src/state/interventionModel.js';
 
 const MIB = 1024 * 1024;
@@ -113,6 +114,18 @@ test('missing evidence is explicit rather than guessed', () => {
   assert.equal(model.volume.label, '');
   assert.equal(model.peak.label, '');
   assert.equal(model.statusLabel, 'Status not reported');
+});
+
+test('the push evidence is used when present and absent safely', () => {
+  assert.equal(payloadEvidence({}), null);
+  assert.equal(payloadEvidence({ evidence: 'nope' }), null);
+  assert.equal(payloadEvidence({ evidence: [] }), null);
+
+  const inline = summary();
+  assert.equal(payloadEvidence({ evidence: inline }), inline);
+  const model = normalizeIntervention({ notice: notice(), evidence: inline });
+  assert.equal(model.category.label, 'Spike');
+  assert.equal(model.volume.label, '18 MiB');
 });
 
 test('a payload without a key is not an intervention', () => {

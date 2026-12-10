@@ -2530,6 +2530,32 @@ void testDataSaverNotifications()
               && payloadActions.at(1).toString() == alwaysAllowActionToken()
               && payloadActions.at(2).toString() == inspectActionToken(),
           QStringLiteral("the event payload carries the action tokens"));
+    // The live push may carry the Inspect summary directly, so the page needs no
+    // second round-trip. The two-argument form stays evidence-free, which is what
+    // an older page and the existing tests expect.
+    check(!payload.contains(QStringLiteral("evidence")),
+          QStringLiteral("a payload without retained evidence adds no evidence key"));
+    const QJsonObject inlinePayload = eventPayload(applied, 2, &appliedNotice);
+    const QJsonObject inlineEvidence =
+        inlinePayload.value(QStringLiteral("evidence")).toObject();
+    checkEqual(inlineEvidence.value(QStringLiteral("executable")).toString(),
+               QStringLiteral("chromeupdate.exe"),
+               QStringLiteral("the pushed evidence names the application"));
+    checkEqual(inlineEvidence.value(QStringLiteral("activityCategory")).toString(),
+               QStringLiteral("background"),
+               QStringLiteral("the pushed evidence carries the Activity trigger"));
+    checkEqual(inlineEvidence.value(QStringLiteral("status")).toString(),
+               QStringLiteral("applied"),
+               QStringLiteral("the pushed evidence carries the enforcement status"));
+    checkEqual(inlineEvidence.value(QStringLiteral("decisionId")).toString(),
+               decision.decisionId,
+               QStringLiteral("the pushed evidence links the decision"));
+    check(!inlineEvidence.contains(QStringLiteral("exePath"))
+              && !inlineEvidence.contains(QStringLiteral("endpoint")),
+          QStringLiteral("the pushed evidence carries no path or endpoint"));
+    checkEqual(inlinePayload.value(QStringLiteral("key")).toString(), applied.key,
+               QStringLiteral("the pushed evidence does not change the notice key"));
+
     checkEqual(actionLabel(allowOnceActionToken()),
                QStringLiteral("Allow for 60 minutes"),
                QStringLiteral("the Allow once action label names its time window"));

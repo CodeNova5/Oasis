@@ -1296,7 +1296,16 @@ WebUiBridge::WebUiBridge(ICoreWebView2 *webView, ServiceHost *services, QObject 
     if (m_services) {
         connect(m_services, &ServiceHost::notificationPosted, this,
                 [this](const AppNotification &notification, int suppressedCount) {
-                    postToPage(WebUiBridge::noticeEvent(notification, suppressedCount));
+                    // The evidence is retained before the notice is announced, so
+                    // the same push can carry the Inspect summary. A notice with
+                    // no retained evidence (another producer's alert) stays
+                    // payload-only and the page falls back to Inspect.
+                    NetworkWidget *network = m_services->network();
+                    DataSaverNotifications::DecisionNotice evidence;
+                    const bool hasEvidence =
+                        network && network->noticeEvidence(notification.effectiveKey(), &evidence);
+                    postToPage(WebUiBridge::noticeEvent(
+                        notification, suppressedCount, hasEvidence ? &evidence : nullptr));
                 });
 
         // The tray's Inspect brings the window forward and asks the page to open
@@ -1402,12 +1411,15 @@ QString WebUiBridge::noticeResolvedEventName()
     return QStringLiteral("datasaver.notice.resolved");
 }
 
-QJsonObject WebUiBridge::noticeEvent(const AppNotification &notification, int suppressedCount)
+QJsonObject WebUiBridge::noticeEvent(
+    const AppNotification &notification, int suppressedCount,
+    const DataSaverNotifications::DecisionNotice *evidence)
 {
     QJsonObject message;
     message.insert(QStringLiteral("event"), noticeEventName());
     message.insert(QStringLiteral("payload"),
-                   DataSaverNotifications::eventPayload(notification, suppressedCount));
+                   DataSaverNotifications::eventPayload(notification, suppressedCount,
+                                                        evidence));
     return message;
 }
 
