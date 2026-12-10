@@ -801,22 +801,22 @@
 
 .saver-recent-table th:first-child,
 .saver-recent-table td:first-child {
-  width: 28%;
+  width: 30%;
 }
 
 .saver-recent-table th:nth-child(2),
 .saver-recent-table td:nth-child(2) {
-  width: 14%;
+  width: 30%;
 }
 
 .saver-recent-table th:nth-child(3),
 .saver-recent-table td:nth-child(3) {
-  width: 22%;
+  width: 18%;
 }
 
 .saver-recent-table th:nth-child(4),
 .saver-recent-table td:nth-child(4) {
-  width: 16%;
+  width: 22%;
 }
 
 .saver-recent-target {
@@ -836,6 +836,13 @@
 
 .saver-recent-target small,
 .saver-recent-time {
+  color: var(--text-muted);
+  font-size: 0.68rem;
+}
+
+.saver-recent-category {
+  display: block;
+  margin-top: 2px;
   color: var(--text-muted);
   font-size: 0.68rem;
 }
@@ -2048,5 +2055,86 @@
 
   .intervention-mark {
     display: none;
+  }
+}
+
+/* The Interventions page owns the live cards, so its inner stack does not need
+   the shell's bottom margin, and the empty-state link gets its own spacing. */
+.saver-interventions .notice-stack {
+  margin-bottom: 0;
+}
+
+.saver-empty .saver-empty-action {
+  margin-top: var(--space-3);
+}
+
+/* Overview: the primary live-intervention entry. Summary only; the full
+   evidence layout lives on the intervention itself. */
+.saver-current-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.saver-current-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.saver-current-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.saver-current-identity strong {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.saver-current-category {
+  padding: 1px var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}
+
+.saver-current-category.is-warning {
+  border-color: var(--status-warning);
+  color: var(--status-warning);
+}
+
+.saver-current-category.is-accent {
+  border-color: var(--accent-secondary);
+  color: var(--accent-secondary);
+}
+
+.saver-current-status {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.saver-current-evidence {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.saver-current-open {
+  flex: none;
+}
+
+@media (max-width: 560px) {
+  .saver-current-body {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }

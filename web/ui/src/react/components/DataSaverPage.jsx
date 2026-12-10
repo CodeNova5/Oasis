@@ -2,14 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Activity, Gauge, ScrollText, ShieldAlert, ShieldCheck } from "lucide-react";
 import { Button } from "./ui/button.jsx";
 import { Switch } from "./ui/switch.jsx";
-import {
-  getDataSaverStatus,
-  isAvailable,
-  onEvent,
-  performNoticeAction,
-  setDataSaverMode,
-} from "../../bridge/client.js";
+import { getDataSaverStatus, isAvailable, setDataSaverMode } from "../../bridge/client.js";
 import { allowOnceMinutes } from "../../utils/formatters.js";
+import { InterventionStack } from "./DataSaverIntervention.jsx";
+import { activityCategoryLabel, normalizeIntervention } from "../../state/interventionModel.js";
 
 // Shown only when the page runs outside the desktop app (a plain browser or
 // the design preview), the same way Overview falls back to generated traffic.
@@ -164,61 +160,12 @@ const ACTION_LABELS = {
   no_action: "No action",
 };
 
-const ORIGIN_LABELS = {
-  pinned: "Pinned rule",
-  session: "Session override",
-  profile: "Profile match",
-  cache: "Cache hit",
-  fallback: "Fallback",
-};
-
-const TRIGGER_LABELS = {
-  spike: "Bandwidth spike",
-  "high-bandwidth": "High bandwidth",
-  background: "Background usage",
-  consumption: "Data consumption",
-};
-
-const SCOPE_LABELS = {
-  executable: "Executable",
-  domain: "Domain",
-  flow: "Flow",
-  group: "Group",
-};
-
-const DIRECTION_LABELS = {
-  download: "Download",
-  upload: "Upload",
-  both: "Both directions",
-};
-
 const ENFORCEMENT_LABELS = {
   not_applied: "Not applied",
   requested: "Requested",
   applied: "Applied",
   partial: "Partial",
   failed: "Failed",
-};
-
-const FOREGROUND_LABELS = {
-  foreground_active: "Foreground active",
-  foreground_idle: "Foreground idle",
-  background: "Background",
-  unknown: "Unknown",
-};
-
-const DOMAIN_CONFIDENCE_LABELS = {
-  confirmed: "Confirmed",
-  strong_inference: "Strong inference",
-  weak_inference: "Weak inference",
-  unknown: "Unknown",
-};
-
-const UNTIL_LABELS = {
-  next_notable_event: "Next notable event",
-  foreground_change: "Foreground change",
-  session_end: "Session end",
-  manual_override: "Manual override",
 };
 
 function cleanText(value) {
@@ -228,28 +175,6 @@ function cleanText(value) {
 function finiteNumber(value) {
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
-}
-
-function formatBytes(bytes) {
-  const value = Number(bytes) || 0;
-  if (value <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let scaled = value;
-  let unit = 0;
-  while (scaled >= 1024 && unit < units.length - 1) {
-    scaled /= 1024;
-    unit += 1;
-  }
-  const digits = unit === 0 || scaled >= 100 ? 0 : 1;
-  return `${scaled.toFixed(digits)} ${units[unit]}`;
-}
-
-function formatRate(bits) {
-  const value = Number(bits) || 0;
-  if (value <= 0) return "No limit";
-  if (value >= 1e6) return `${(value / 1e6).toFixed(2)} Mbps`;
-  if (value >= 1e3) return `${Math.round(value / 1e3)} kbps`;
-  return `${Math.round(value)} bps`;
 }
 
 function formatDecisionTime(timestamp) {
@@ -405,7 +330,6 @@ function ModeHero({ status, preview, busy, onChange }) {
     },
     { label: "Adapter", value: status.capture.adapter || "No adapter", icon: "capture" },
     { label: "Active throttles", value: status.throttled.length, icon: "controls" },
-    { label: "Audit events", value: status.auditEvents, icon: "audit" },
   ];
 
   return (
@@ -479,9 +403,6 @@ function ControlsPanel({ status }) {
             Executables currently limited by Data Saver enforcement.
           </p>
         </div>
-        <div className="saver-panel-actions">
-          <span className="saver-count">{controls.length} active</span>
-        </div>
       </div>
 
       {controls.length > 0 ? (
@@ -512,459 +433,131 @@ function ControlsPanel({ status }) {
   );
 }
 
-function decisionNoticeStateLabel(noticeState, allowOnceTtlMinutes) {
-  if (!noticeState) return "";
-  const pinned = noticeState.action === "always_allow";
-  if (noticeState.phase === "pending") return pinned ? "Pinning…" : "Allowing…";
-  if (noticeState.phase === "resolved")
-    return pinned ? "Pinned" : `Allowed · ${allowOnceTtlMinutes} min`;
-  if (noticeState.phase === "failed") return "Action failed";
-  return "";
-}
-
-function DecisionRow({ decision, selected, onSelect, noticeState, allowOnceTtlMinutes }) {
-  const action = ACTION_LABELS[decision.action] || decision.action || "Decision";
-  const origin = ORIGIN_LABELS[decision.origin] || decision.origin;
-  const enforcement = ENFORCEMENT_LABELS[decision.enforcement.status] || "Not applied";
-  const failing =
-    decision.enforcement.status === "failed" ||
-    decision.enforcement.status === "partial";
-  const flag = decisionNoticeStateLabel(noticeState, allowOnceTtlMinutes);
-  const meta = [
-    origin,
-    decision.tier === null ? "" : `tier ${decision.tier}`,
-    decision.domain,
-    formatDecisionTime(decision.timestamp),
-  ].filter(Boolean);
+function InterventionsPanel({ interventions, onNavigate }) {
+  const notices = interventions?.notices ?? [];
 
   return (
-    <li>
-      <button
-        type="button"
-        className={`saver-decision${selected ? " is-selected" : ""}`}
-        aria-pressed={selected}
-        aria-busy={noticeState?.phase === "pending"}
-        data-decision-key={decision.key}
-        onClick={() => onSelect(decision.key)}
-      >
-        <span
-          className={`saver-decision-action saver-decision-action--${decision.action || "unknown"}`}
-        >
-          {action}
-        </span>
-        <span className="saver-decision-main">
-          <strong>{decision.executable || decision.domain || "Unknown target"}</strong>
-          <small>{meta.join(" · ")}</small>
-        </span>
-        <span className="saver-decision-flags">
-          {flag ? (
-            <span className={`saver-decision-flag is-${noticeState.phase}`}>{flag}</span>
-          ) : null}
-          <span className={`saver-decision-status${failing ? " is-failure" : ""}`}>
-            {enforcement}
-          </span>
-        </span>
-      </button>
-    </li>
-  );
-}
-
-function DecisionActions({ decision, noticeState, onApply, allowOnceTtlMinutes }) {
-  const [confirming, setConfirming] = useState("");
-  const busy = noticeState?.phase === "pending";
-  const outcome = noticeState?.phase === "resolved" ? noticeState.action : "";
-  const error = noticeState?.phase === "failed" ? noticeState.message : "";
-
-  const labels = {
-    allow_once: `Allow for ${allowOnceTtlMinutes} minutes`,
-    always_allow: "Always allow",
-  };
-
-  const questions = {
-    allow_once: `Allow this flow for ${allowOnceTtlMinutes} minutes? The session allowance covers only this flow, expires on its own, and other transfers are still checked.`,
-    always_allow:
-      "Pin an allow rule for this application? The rule stays until you remove it and takes priority over every automatic decision.",
-  };
-
-  const apply = (action) => onApply(decision, action);
-
-  // A resolved or failed action closes the confirmation block, including one
-  // applied from the tray while it was open.
-  useEffect(() => {
-    if (noticeState?.phase === "resolved" || noticeState?.phase === "failed")
-      setConfirming("");
-  }, [noticeState?.phase]);
-
-  // Nothing left to offer: the notice was evicted and no action was applied
-  // here. A recorded outcome stays visible while this decision is selected.
-  if (!decision.noticeKey && !outcome && !error) return null;
-
-  return (
-    <div className="saver-inspector-block">
-      <h4>Decision actions</h4>
-      {outcome ? (
-        <p className="saver-action-success" role="status">
-          {outcome === "always_allow"
-            ? "Always Allow saved. The pinned rule applies at the next notable event."
-            : `Allowed for ${allowOnceTtlMinutes} minutes. This flow only; the allowance expires on its own.`}
-        </p>
-      ) : !decision.noticeKey ? null : confirming ? (
-        <div
-          className="saver-action-confirm"
-          role="group"
-          aria-label={`Confirm ${labels[confirming].toLowerCase()}`}
-        >
-          <p>{questions[confirming]}</p>
-                        <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => apply(confirming)}
-                >
-                  {busy ? "Applying…" : `Confirm ${labels[confirming].toLowerCase()}`}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => setConfirming("")}
-                >
-                  Cancel
-                </Button>
-              </div>
+    <section className="saver-panel saver-interventions" aria-labelledby="saver-interventions-title">
+      <div className="saver-panel-head">
+        <div>
+          <h2 id="saver-interventions-title">Interventions</h2>
+          <p className="saver-panel-caption">
+            Live Data Saver interventions and the result of the action you chose.
+            Past decisions stay a bounded audit list; they are not replayed here as
+            adaptive evidence.
+          </p>
         </div>
+        <span className="saver-count">{notices.length} live</span>
+      </div>
+
+      {notices.length > 0 ? (
+        <InterventionStack
+          notices={notices}
+          evidenceByKey={interventions?.evidenceByKey}
+          evidenceStates={interventions?.evidenceStates}
+          resolutions={interventions?.resolutions}
+          onAction={interventions?.onAction}
+          onDismiss={interventions?.onDismiss}
+          onInspect={interventions?.onInspect}
+        />
       ) : (
-        <div className="flex flex-wrap gap-2">
+        <div className="saver-empty">
+          <strong>No live intervention.</strong>
+          <p>
+            A Data Saver notice appears here while it is current, with the evidence
+            behind it and the action you chose. Once it is dismissed, only its
+            outcome remains on the overview.
+          </p>
           <Button
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => setConfirming("allow_once")}
+            className="saver-empty-action"
+            onClick={() => onNavigate?.("datasaver")}
           >
-            {labels.allow_once}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setConfirming("always_allow")}
-          >
-            Always allow
+            Back to Data Saver overview
           </Button>
         </div>
       )}
-      {error ? (
-        <p className="saver-error" role="alert">
-          {error}
-        </p>
-      ) : null}
-      {decision.noticeKey ? (
-        <p className="saver-ai-note">
-          These actions appear only while the live notice for this decision is
-          still available. Each writes a policy for later decisions; nothing is
-          enforced directly from this page.
-        </p>
-      ) : null}
-    </div>
+    </section>
   );
 }
 
-function DecisionInspector({ decision, noticeState, onApply, allowOnceTtlMinutes }) {
-  if (!decision) {
-    return (
-      <aside className="saver-inspector" aria-label="Decision inspector">
-        <p className="saver-ai-note">Select a decision to inspect its evidence.</p>
-      </aside>
-    );
+function CurrentInterventionPanel({ interventions, onOpen }) {
+  const notices = interventions?.notices ?? [];
+  const current = notices[0] ?? null;
+  const resolution = current ? interventions?.resolutions?.[current.key] : null;
+  const model = current
+    ? normalizeIntervention({
+        notice: current,
+        evidence: interventions?.evidenceByKey?.[current.key] ?? null,
+      })
+    : null;
+  const others = Math.max(0, notices.length - 1);
+
+  let statusText = model?.statusLabel || "";
+  if (resolution?.phase === "resolved") {
+    statusText =
+      resolution.action === "always_allow"
+        ? "Resolved · Pinned rule"
+        : `Resolved · Allowed for ${model?.allowOnceTtlMinutes ?? 60} minutes`;
   }
 
-  const action = ACTION_LABELS[decision.action] || decision.action || "Unknown action";
-  const origin = ORIGIN_LABELS[decision.origin] || decision.origin || "Unknown precedence";
-  const enforcement =
-    ENFORCEMENT_LABELS[decision.enforcement.status] ||
-    decision.enforcement.status ||
-    "Not reported";
-  const failing =
-    decision.enforcement.status === "failed" ||
-    decision.enforcement.status === "partial";
-  const isThrottle = decision.action === "throttle" && decision.rateBitsPerSecond > 0;
-  const precedence = [
-    origin,
-    decision.tier === null ? "" : `tier ${decision.tier}`,
-  ]
-    .filter(Boolean)
+  // The overview shows a summary only; the full evidence layout stays on the
+  // intervention itself so the two surfaces cannot drift apart.
+  const evidenceText = (model?.evidence ?? [])
+    .filter((item) => item.label !== "App state")
+    .slice(0, 2)
+    .map((item) => `${item.label}: ${item.value}`)
     .join(" · ");
 
   return (
-    <aside className="saver-inspector" aria-label="Decision inspector" aria-live="polite">
-      <header className="saver-inspector-head">
-        <div>
-          <span className="saver-eyebrow">Inspector</span>
-          <h3>{decision.executable || decision.domain || "Unknown target"}</h3>
-        </div>
-        <span className={`saver-decision-status${failing ? " is-failure" : ""}`}>
-          {enforcement}
-        </span>
-      </header>
-
-      <dl className="saver-fields saver-inspector-fields">
-        <div className="saver-field">
-          <dt>Decision</dt>
-          <dd>
-            {action} · {SCOPE_LABELS[decision.scope] || decision.scope || "Unknown scope"}
-            · {DIRECTION_LABELS[decision.direction] || decision.direction || "Unknown direction"}
-          </dd>
-        </div>
-        <div className="saver-field">
-          <dt>Precedence</dt>
-          <dd>
-            {precedence}
-            {decision.matchedRuleId ? ` · ${decision.matchedRuleId}` : ""}
-          </dd>
-        </div>
-        <div className="saver-field">
-          <dt>Confidence</dt>
-          <dd>
-            {decision.confidence === null
-              ? "Not reported"
-              : `${Math.round(decision.confidence * 100)}%`}
-          </dd>
-        </div>
-        <div className="saver-field">
-          <dt>Trigger</dt>
-          <dd>
-            {TRIGGER_LABELS[decision.activityCategory] || decision.activityCategory || "Not reported"}
-          </dd>
-        </div>
-        {isThrottle ? (
-          <div className="saver-field">
-            <dt>Limit</dt>
-            <dd>
-              {formatRate(decision.rateBitsPerSecond)} · until{" "}
-              {(UNTIL_LABELS[decision.until] || decision.until || "unknown").toLowerCase()}
-            </dd>
-          </div>
-        ) : null}
-        <div className="saver-field">
-          <dt>Destination</dt>
-          <dd>{decision.domain || "Not named for this decision"}</dd>
-        </div>
-      </dl>
-
-      <div className="saver-inspector-block">
-        <h4>Evidence</h4>
-        <dl className="saver-fields saver-inspector-fields">
-          <div className="saver-field">
-            <dt>Foreground</dt>
-            <dd>
-              {FOREGROUND_LABELS[decision.evidence.foregroundState] ||
-                decision.evidence.foregroundState ||
-                "Unknown"}
-            </dd>
-          </div>
-          <div className="saver-field">
-            <dt>UX profile</dt>
-            <dd>{decision.evidence.uxProfile || "Unclassified"}</dd>
-          </div>
-          <div className="saver-field">
-            <dt>Destination confidence</dt>
-            <dd>
-              {DOMAIN_CONFIDENCE_LABELS[decision.evidence.domainConfidence] ||
-                decision.evidence.domainConfidence ||
-                "Unknown"}
-            </dd>
-          </div>
-          <div className="saver-field">
-            <dt>Flow shape</dt>
-            <dd>{decision.evidence.shared ? "Shared flow" : "Dedicated flow"}</dd>
-          </div>
-        </dl>
-        {decision.evidence.multiplexed ? (
-          <p className="saver-ai-note">
-            This destination multiplexes several services, so attribution stays
-            conservative.
-          </p>
-        ) : null}
-      </div>
-
-      <div className="saver-inspector-block">
-        <h4>Enforcement result</h4>
-        <dl className="saver-fields saver-inspector-fields">
-          <div className="saver-field">
-            <dt>Status</dt>
-            <dd>{enforcement}</dd>
-          </div>
-          <div className="saver-field">
-            <dt>Channels</dt>
-            <dd>{decision.enforcement.channels || "No channel changed a control"}</dd>
-          </div>
-          {decision.enforcement.policyId ? (
-            <div className="saver-field">
-              <dt>Policy</dt>
-              <dd className="tabular-nums">{decision.enforcement.policyId}</dd>
-            </div>
-          ) : null}
-        </dl>
-        {decision.enforcement.message ? (
-          <p className="saver-ai-note">{decision.enforcement.message}</p>
-        ) : null}
-      </div>
-
-      {decision.reason ? (
-        <p className="saver-inspector-reason">{decision.reason}</p>
-      ) : null}
-      {decision.conflict ? (
-        <p className="saver-ai-note">
-          Tier {decision.conflict.tier} disagreed;{" "}
-          {decision.conflict.detail || "the higher-precedence decision was kept"}.
-        </p>
-      ) : null}
-
-      <div className="saver-inspector-block">
-        <h4>Safe next steps</h4>
-        {decision.nextSteps.length > 0 ? (
-          <ol className="saver-inspector-steps">
-            {decision.nextSteps.map((step, index) => (
-              <li key={index}>{step}</li>
-            ))}
-          </ol>
-        ) : (
-          <p className="saver-ai-note">No next step was recorded for this decision.</p>
-        )}
-      </div>
-
-      <DecisionActions
-        key={decision.key}
-        decision={decision}
-        noticeState={noticeState}
-        onApply={onApply}
-        allowOnceTtlMinutes={allowOnceTtlMinutes}
-      />
-
-      <p className="saver-inspector-ids">
-        <span>{decision.decisionId}</span>
-        {decision.observationId ? <span>{decision.observationId}</span> : null}
-        {formatDecisionTime(decision.timestamp) ? (
-          <span>{formatDecisionTime(decision.timestamp)}</span>
-        ) : null}
-      </p>
-    </aside>
-  );
-}
-
-function DecisionFlowPanel({ status }) {
-  const decisions = status.decisions;
-  const [selectedKey, setSelectedKey] = useState("");
-  // Action state is per decision, so a row keeps showing what happened even when
-  // its live notice key disappears on the next status poll.
-  const [noticeStates, setNoticeStates] = useState({});
-  const listRef = useRef(null);
-
-  const markNotice = (decisionKey, state) =>
-    setNoticeStates((current) => ({ ...current, [decisionKey]: state }));
-
-  const applyNoticeAction = async (decision, action) => {
-    if (!decision.noticeKey) return;
-    markNotice(decision.key, { phase: "pending", action });
-    try {
-      await performNoticeAction(decision.noticeKey, action, { confirmed: true });
-      markNotice(decision.key, { phase: "resolved", action });
-    } catch (failure) {
-      markNotice(decision.key, {
-        phase: "failed",
-        action,
-        message: failure.message || "The action could not be applied.",
-      });
-    }
-  };
-
-  // A tray action resolves the same notice; the push carries the applied token,
-  // and the decision is found by the notice key it still advertises.
-  useEffect(() => {
-    return onEvent((event, payload) => {
-      if (event !== "datasaver.notice.resolved" || !payload || !payload.key) return;
-      const match = decisions.find((decision) => decision.noticeKey === payload.key);
-      if (!match) return;
-      markNotice(match.key, {
-        phase: "resolved",
-        action: payload.action || "allow_once",
-      });
-    });
-  }, [decisions]);
-
-  // The newest decision is shown until the user picks one; a selection that
-  // leaves the bounded history falls back to the newest instead of blanking.
-  const selected =
-    decisions.find((decision) => decision.key === selectedKey) ||
-    decisions[0] ||
-    null;
-
-  const onKeyDown = (event) => {
-    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-    const buttons = Array.from(
-      listRef.current ? listRef.current.querySelectorAll("button[data-decision-key]") : [],
-    );
-    if (buttons.length === 0) return;
-
-    const current = buttons.indexOf(document.activeElement);
-    let next = current;
-    if (event.key === "ArrowDown") next = current < 0 ? 0 : (current + 1) % buttons.length;
-    if (event.key === "ArrowUp") next = current <= 0 ? buttons.length - 1 : current - 1;
-    if (event.key === "Home") next = 0;
-    if (event.key === "End") next = buttons.length - 1;
-
-    event.preventDefault();
-    buttons[next].focus();
-  };
-
-  return (
-    <section className="saver-panel saver-flow" aria-labelledby="saver-flow-title">
+    <section className="saver-panel saver-current" aria-labelledby="saver-current-title">
       <div className="saver-panel-head">
         <div>
-          <h2 id="saver-flow-title">Recent decisions</h2>
+          <h2 id="saver-current-title">Current intervention</h2>
           <p className="saver-panel-caption">
-            Each committed decision for a notable Activity event, with the evidence
-            that produced it and what enforcement actually did.
+            The live Data Saver notice that still needs a decision, if any.
           </p>
         </div>
-        <span className="saver-count">{decisions.length} recent</span>
+        {others > 0 ? (
+          <span className="saver-count">
+            {others} more live intervention{others === 1 ? "" : "s"}
+          </span>
+        ) : null}
       </div>
 
-      {decisions.length > 0 ? (
-        <div className="saver-flow-grid">
-          <ul
-            className="saver-decision-list"
-            aria-label="Recent Data Saver decisions"
-            ref={listRef}
-            onKeyDown={onKeyDown}
+      {model ? (
+        <div className="saver-current-body">
+          <div className="saver-current-main">
+            <div className="saver-current-identity">
+              <strong>{model.identity.executable || "Unknown application"}</strong>
+              <span className={`saver-current-category is-${model.category.tone}`}>
+                {model.category.label}
+              </span>
+            </div>
+            <p className="saver-current-status">{statusText}</p>
+            <p className="saver-current-evidence">
+              {evidenceText || "Evidence is not available for this notice."}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="saver-current-open"
+            onClick={() => onOpen?.("datasaver-decisions")}
           >
-            {decisions.map((decision) => (
-              <DecisionRow
-                key={decision.key}
-                decision={decision}
-                selected={selected !== null && decision.key === selected.key}
-                noticeState={noticeStates[decision.key]}
-                allowOnceTtlMinutes={status.allowOnceTtlMinutes}
-                onSelect={setSelectedKey}
-              />
-            ))}
-          </ul>
-          <DecisionInspector
-            decision={selected}
-            noticeState={selected ? noticeStates[selected.key] : null}
-            onApply={applyNoticeAction}
-            allowOnceTtlMinutes={status.allowOnceTtlMinutes}
-          />
+            Open intervention
+          </Button>
         </div>
       ) : (
         <div className="saver-empty">
-          <strong>No decision has been committed yet.</strong>
+          <strong>No current intervention.</strong>
           <p>
-            The first notable Activity event for an application appears here,
-            with the tier that decided it and the enforcement result. Pinned
-            rules and one-off allowances always appear as their own decisions.
+            When a notable Activity event needs a decision, the application,
+            category, and evidence summary appear here. Past outcomes stay in the
+            table below.
           </p>
         </div>
       )}
@@ -972,20 +565,21 @@ function DecisionFlowPanel({ status }) {
   );
 }
 
-function RecentDecisionsPanel({ decisions, onViewAll }) {
+function RecentOutcomesPanel({ decisions, onViewAll }) {
   const recent = decisions.slice(0, 5);
 
   return (
-    <section className="saver-panel saver-recent" aria-labelledby="saver-recent-title">
+    <section className="saver-panel saver-recent" aria-labelledby="saver-outcomes-title">
       <div className="saver-panel-head">
         <div>
-          <h2 id="saver-recent-title">Recent decisions</h2>
+          <h2 id="saver-outcomes-title">Recent outcomes</h2>
           <p className="saver-panel-caption">
-            Latest committed outcomes and enforcement results.
+            Latest committed decisions and what enforcement reported. These are
+            audit records, not replayable interventions.
           </p>
         </div>
         <Button type="button" variant="outline" size="sm" onClick={onViewAll}>
-          View all decisions
+          View interventions
         </Button>
       </div>
 
@@ -994,9 +588,8 @@ function RecentDecisionsPanel({ decisions, onViewAll }) {
           <table className="saver-recent-table">
             <thead>
               <tr>
-                <th scope="col">Target</th>
-                <th scope="col">Action</th>
-                <th scope="col">Source</th>
+                <th scope="col">Application</th>
+                <th scope="col">Category / action</th>
                 <th scope="col">Time</th>
                 <th scope="col">Enforcement</th>
               </tr>
@@ -1005,8 +598,7 @@ function RecentDecisionsPanel({ decisions, onViewAll }) {
               {recent.map((decision) => {
                 const action =
                   ACTION_LABELS[decision.action] || decision.action || "Unknown";
-                const origin =
-                  ORIGIN_LABELS[decision.origin] || decision.origin || "Unknown";
+                const category = activityCategoryLabel(decision.activityCategory);
                 const enforcement =
                   ENFORCEMENT_LABELS[decision.enforcement.status] || "Not reported";
                 const failed =
@@ -1028,8 +620,8 @@ function RecentDecisionsPanel({ decisions, onViewAll }) {
                       >
                         {action}
                       </span>
+                      <small className="saver-recent-category">{category}</small>
                     </td>
-                    <td>{origin}</td>
                     <td className="saver-recent-time">
                       {formatDecisionTime(decision.timestamp) || "—"}
                     </td>
@@ -1054,7 +646,7 @@ function RecentDecisionsPanel({ decisions, onViewAll }) {
         </div>
       ) : (
         <div className="saver-empty">
-          <strong>No decisions yet.</strong>
+          <strong>No outcomes yet.</strong>
           <p>Committed decisions will appear here with their enforcement result.</p>
         </div>
       )}
@@ -1062,7 +654,7 @@ function RecentDecisionsPanel({ decisions, onViewAll }) {
   );
 }
 
-export function DataSaverPage({ view = "overview", onNavigate }) {
+export function DataSaverPage({ view = "overview", onNavigate, interventions }) {
   const preview = !isAvailable();
   const [status, setStatus] = useState(() =>
     normalizeStatus(preview ? PREVIEW_STATUS : {}),
@@ -1130,7 +722,7 @@ export function DataSaverPage({ view = "overview", onNavigate }) {
   return (
     <div className="saver-view">
       {view === "decisions" ? (
-        <DecisionFlowPanel status={status} />
+        <InterventionsPanel interventions={interventions} onNavigate={onNavigate} />
       ) : (
         <>
           <ModeHero status={status} preview={preview} busy={busy} onChange={changeMode} />
@@ -1146,9 +738,11 @@ export function DataSaverPage({ view = "overview", onNavigate }) {
             </p>
           ) : null}
 
+          <CurrentInterventionPanel interventions={interventions} onOpen={onNavigate} />
+
           <ControlsPanel status={status} />
 
-          <RecentDecisionsPanel
+          <RecentOutcomesPanel
             decisions={status.decisions}
             onViewAll={() => onNavigate?.("datasaver-decisions")}
           />

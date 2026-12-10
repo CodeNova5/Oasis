@@ -398,15 +398,22 @@ export default function App() {
             />
           ) : (
             <>
-              <InterventionStack
-                notices={notices}
-                evidenceByKey={evidenceByKey}
-                evidenceStates={evidenceStates}
-                resolutions={resolutions}
-                onAction={applyNoticeAction}
-                onDismiss={dismissNotice}
-                onInspect={openNoticeApplication}
-              />
+              {
+                // Both Data Saver pages surface live notices themselves: the
+                // overview as a summary and the Interventions page in full. The
+                // shell stack would otherwise show the same notice twice.
+                route.section !== "datasaver" ? (
+                  <InterventionStack
+                    notices={notices}
+                    evidenceByKey={evidenceByKey}
+                    evidenceStates={evidenceStates}
+                    resolutions={resolutions}
+                    onAction={applyNoticeAction}
+                    onDismiss={dismissNotice}
+                    onInspect={openNoticeApplication}
+                  />
+                ) : null
+              }
               {noticeStatus ? (
                 <p className="notice-status" role="status">
                   {noticeStatus}
@@ -421,7 +428,19 @@ export default function App() {
               {route.section === "overview" ? (
                 <OverviewPage telemetry={telemetry} icons={icons} />
               ) : route.section === "datasaver" ? (
-                <DataSaverPage view={route.view} onNavigate={navigateTo} />
+                <DataSaverPage
+                  view={route.view}
+                  onNavigate={navigateTo}
+                  interventions={{
+                    notices,
+                    evidenceByKey,
+                    evidenceStates,
+                    resolutions,
+                    onAction: applyNoticeAction,
+                    onDismiss: dismissNotice,
+                    onInspect: openNoticeApplication,
+                  }}
+                />
               ) : route.section === "traffic" ? (
                 <TrafficHistoryPage />
               ) : route.section === "applications" ? (

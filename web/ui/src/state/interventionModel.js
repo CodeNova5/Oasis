@@ -124,6 +124,11 @@ function categoryFor(token) {
   return { token: key, tone: view.tone, known: true, ...view };
 }
 
+/** Activity category label for audit rows, which do not carry evidence. */
+export function activityCategoryLabel(token) {
+  return categoryFor(token).label;
+}
+
 function statusLabel(action, enforcementStatus, throttleLabel) {
   if (enforcementStatus === 'failed') return 'Enforcement failed';
   if (enforcementStatus === 'partial') return 'Partially applied';
