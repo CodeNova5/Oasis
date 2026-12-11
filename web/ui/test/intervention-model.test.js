@@ -9,6 +9,7 @@ import {
   noticeFailurePhase,
   payloadEvidence,
 } from '../src/state/interventionModel.js';
+import { PREVIEW_INTERVENTIONS } from '../src/data/dataSaverPreview.js';
 
 const MIB = 1024 * 1024;
 
@@ -115,6 +116,18 @@ test('missing evidence is explicit rather than guessed', () => {
   assert.equal(model.volume.label, '');
   assert.equal(model.peak.label, '');
   assert.equal(model.statusLabel, 'Status not reported');
+});
+
+test('the dev preview interventions normalize into complete cards', () => {
+  for (const previewNotice of PREVIEW_INTERVENTIONS.notices) {
+    const evidence = PREVIEW_INTERVENTIONS.evidenceByKey[previewNotice.key];
+    assert.ok(evidence, `missing preview evidence for ${previewNotice.key}`);
+    const model = normalizeIntervention({ notice: previewNotice, evidence });
+    assert.ok(model, `preview notice ${previewNotice.key} did not normalize`);
+    assert.equal(model.category.known, true);
+    assert.ok(model.evidence.length > 0);
+    assert.ok(model.actions.length > 0);
+  }
 });
 
 test('the push evidence is used when present and absent safely', () => {

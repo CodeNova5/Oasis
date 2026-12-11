@@ -2,10 +2,12 @@
  * Development-only sample state for the Data Saver page.
  *
  * A plain browser has no native Data Saver service, so this fixture shapes the
- * page for design review. It is never loaded in a packaged build: the page
- * imports it dynamically under `import.meta.env.DEV`, which Vite replaces with
- * `false` for production, so neither this module nor its strings reach the
- * shipped bundle. Live surfaces never render a value from here.
+ * page for design review: status, the live interventions on the Interventions
+ * page, and the overview's current-intervention summary. It is never loaded in
+ * a packaged build: the page imports it dynamically under `import.meta.env.DEV`,
+ * which Vite replaces with `false` for production, so neither this module nor
+ * its strings reach the shipped bundle. Live surfaces never render a value
+ * from here.
  */
 export const PREVIEW_STATUS = {
   schemaVersion: 1,
@@ -134,4 +136,240 @@ export const PREVIEW_STATUS = {
       ],
     },
   ],
+};
+
+const MB = 1024 * 1024;
+
+/**
+ * Live interventions for the design preview. Inspect is omitted because it
+ * needs native application detail; every other action resolves locally so the
+ * preview can show the pending and result states without a bridge.
+ */
+export const PREVIEW_INTERVENTIONS = {
+  notices: [
+    {
+      key: "preview:spike:code.exe",
+      title: "Data Saver limited code.exe",
+      message:
+        "Data Saver limited code.exe to 50 KiB/s for download.\nTrigger: Spike (18.4 MiB)",
+      priority: "warning",
+      actions: ["allow_once", "always_allow"],
+      allowOnceTtlMinutes: 60,
+      suppressedCount: 2,
+      identityId: "preview_id_code",
+      policyId: "preview_dsauto_01",
+    },
+    {
+      key: "preview:background:backup-agent.exe",
+      title: "Data Saver notice: backup-agent.exe",
+      message:
+        "Data Saver noticed a background upload from backup-agent.exe and asked before limiting it.\nTrigger: Background Usage (34.2 MiB)",
+      priority: "info",
+      actions: ["allow_once", "always_allow"],
+      allowOnceTtlMinutes: 60,
+      suppressedCount: 0,
+      identityId: "preview_id_backup",
+      policyId: "",
+    },
+    {
+      key: "preview:high-bandwidth:chrome.exe",
+      title: "Data Saver notice: chrome.exe",
+      message:
+        "Data Saver noticed a sustained transfer from chrome.exe.\nTrigger: High Bandwidth (194 MiB)",
+      priority: "info",
+      actions: ["allow_once", "always_allow"],
+      allowOnceTtlMinutes: 60,
+      suppressedCount: 0,
+      identityId: "preview_id_chrome",
+      policyId: "",
+    },
+  ],
+  evidenceByKey: {
+    "preview:spike:code.exe": {
+      executable: "code.exe",
+      domain: "update.code.visualstudio.com",
+      activityCategory: "spike",
+      activityEventId: "preview_evt_spike",
+      activityVolumeBytes: Math.round(18.4 * MB),
+      activityPeakBytesPerSecond: Math.round(1.8 * MB),
+      action: "throttle",
+      direction: "download",
+      rateBitsPerSecond: 409600,
+      reason: "A short burst stood out from this application's recent rate.",
+      status: "applied",
+      enforcementMessage: "Receive rate cap active",
+      enforcementChannels: "WinDivert download",
+      policyId: "preview_dsauto_01",
+      identityId: "preview_id_code",
+      decisionId: "preview_dec_spike",
+      observationId: "preview_obs_spike",
+      flowId: "preview_flow_spike",
+      nextSteps: [
+        "Let the update finish when the network is quiet.",
+        "Pin an allow rule if this update is urgent.",
+      ],
+    },
+    "preview:background:backup-agent.exe": {
+      executable: "backup-agent.exe",
+      activityCategory: "background",
+      activityEventId: "preview_evt_background",
+      activityVolumeBytes: Math.round(34.2 * MB),
+      activityPeakBytesPerSecond: Math.round(1.1 * MB),
+      action: "notify",
+      direction: "upload",
+      rateBitsPerSecond: 0,
+      reason: "A background upload matched the Data Saver profile.",
+      status: "not_applied",
+      identityId: "preview_id_backup",
+      decisionId: "preview_dec_background",
+      observationId: "preview_obs_background",
+      flowId: "preview_flow_background",
+      nextSteps: [
+        "Allow it once to finish this upload without a limit.",
+        "Always allow it if this backup should never be shaped.",
+      ],
+    },
+    "preview:high-bandwidth:chrome.exe": {
+      executable: "chrome.exe",
+      domain: "meet.google.com",
+      activityCategory: "high-bandwidth",
+      activityEventId: "preview_evt_high_bandwidth",
+      activityVolumeBytes: Math.round(194 * MB),
+      activityPeakBytesPerSecond: Math.round(6.4 * MB),
+      action: "notify",
+      direction: "both",
+      rateBitsPerSecond: 0,
+      reason: "Sustained throughput stayed above the high-bandwidth floor.",
+      status: "not_applied",
+      identityId: "preview_id_chrome",
+      decisionId: "preview_dec_high_bandwidth",
+      observationId: "preview_obs_high_bandwidth",
+      flowId: "preview_flow_high_bandwidth",
+      nextSteps: ["Allow it once for this call, or keep monitoring."],
+    },
+  },
+  resolutions: {
+    "preview:high-bandwidth:chrome.exe": {
+      phase: "resolved",
+      action: "allow_once",
+      message:
+        "Allowed for 60 minutes. This flow is paused; other transfers are still checked.",
+    },
+  },
+};
+
+function scenarioEvidence({ id, category, volumeMib, peakMib, action, direction, rate, status, reason, enforcementMessage = "", enforcementChannels = "", nextSteps }) {
+  return {
+    executable: "code.exe",
+    domain: "update.code.visualstudio.com",
+    identityId: "preview_id_code",
+    decisionId: `preview_dec_${id}`,
+    observationId: `preview_obs_${id}`,
+    flowId: `preview_flow_${id}`,
+    activityEventId: `preview_evt_${id}`,
+    activityCategory: category,
+    activityVolumeBytes: Math.round(volumeMib * MB),
+    activityPeakBytesPerSecond: Math.round(peakMib * MB),
+    action,
+    direction,
+    rateBitsPerSecond: rate,
+    reason,
+    status,
+    enforcementMessage,
+    enforcementChannels,
+    nextSteps,
+  };
+}
+
+/**
+ * The four Activity categories at one application, so the single-application
+ * intervention page can be reviewed without waiting for each event to occur.
+ * This is the only source of the preview scenario picker and is never shipped.
+ */
+export const PREVIEW_SCENARIOS = {
+  spike: {
+    label: "Spike",
+    message:
+      "Data Saver limited code.exe to 50 KiB/s for download.\nTrigger: Spike (18.4 MiB)",
+    evidence: scenarioEvidence({
+      id: "spike",
+      category: "spike",
+      volumeMib: 18.4,
+      peakMib: 1.8,
+      action: "throttle",
+      direction: "download",
+      rate: 409600,
+      status: "applied",
+      reason: "A short burst stood out from this application's recent rate.",
+      enforcementMessage: "Receive rate cap active",
+      enforcementChannels: "WinDivert download",
+      nextSteps: [
+        "Review automatic updates in the application.",
+        "Let the update finish when the network is quiet.",
+        "Pin an allow rule if this update is urgent.",
+      ],
+    }),
+  },
+  highBandwidth: {
+    label: "High Bandwidth",
+    message:
+      "Data Saver noticed a sustained transfer from code.exe.\nTrigger: High Bandwidth (194 MiB)",
+    evidence: scenarioEvidence({
+      id: "high_bandwidth",
+      category: "high-bandwidth",
+      volumeMib: 194,
+      peakMib: 6.4,
+      action: "notify",
+      direction: "both",
+      rate: 0,
+      status: "not_applied",
+      reason: "Sustained throughput stayed above the high-bandwidth floor.",
+      nextSteps: [
+        "Check for a large update or extension download.",
+        "Allow it once if the transfer should continue unrestricted.",
+      ],
+    }),
+  },
+  background: {
+    label: "Background Usage",
+    message:
+      "Data Saver noticed a background transfer from code.exe and asked before limiting it.\nTrigger: Background Usage (34.2 MiB)",
+    evidence: scenarioEvidence({
+      id: "background",
+      category: "background",
+      volumeMib: 34.2,
+      peakMib: 1.1,
+      action: "notify",
+      direction: "upload",
+      rate: 0,
+      status: "not_applied",
+      reason: "A background transfer matched the Data Saver profile.",
+      nextSteps: [
+        "Allow it once to finish this upload without a limit.",
+        "Always allow it if this transfer should never be shaped.",
+      ],
+    }),
+  },
+  consumption: {
+    label: "Data Consumption",
+    message:
+      "Data Saver limited code.exe to 50 KiB/s for download.\nTrigger: Data Consumption (54.8 MiB)",
+    evidence: scenarioEvidence({
+      id: "consumption",
+      category: "consumption",
+      volumeMib: 54.8,
+      peakMib: 1.4,
+      action: "throttle",
+      direction: "download",
+      rate: 409600,
+      status: "applied",
+      reason: "The application crossed a data-volume threshold within the rolling window.",
+      enforcementMessage: "Receive rate cap active",
+      enforcementChannels: "WinDivert download",
+      nextSteps: [
+        "Review what this application is downloading.",
+        "Allow it for an hour if the transfer is expected.",
+      ],
+    }),
+  },
 };

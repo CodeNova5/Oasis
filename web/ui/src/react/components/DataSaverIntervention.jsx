@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, Clock, Info, ShieldAlert } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Info,
+  ShieldAlert,
+} from "lucide-react";
 import { Button } from "./ui/button.jsx";
 import { normalizeIntervention } from "../../state/interventionModel.js";
 
@@ -65,6 +72,7 @@ export function DataSaverIntervention({
   onDismiss,
   onInspect,
   onRetryEvidence,
+  onOpen,
 }) {
   const [pendingToken, setPendingToken] = useState("");
   const [lastToken, setLastToken] = useState("");
@@ -332,6 +340,19 @@ export function DataSaverIntervention({
           {error}
         </p>
       ) : null}
+
+      {onOpen ? (
+        <div className="intervention-footer">
+          <button
+            type="button"
+            className="intervention-open"
+            onClick={() => onOpen(model.key)}
+          >
+            Open full intervention
+            <ChevronRight size={14} strokeWidth={1.8} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
     </article>
   );
 }
@@ -345,6 +366,7 @@ export function InterventionStack({
   onDismiss,
   onInspect,
   onRetryEvidence,
+  onOpen,
 }) {
   if (!notices || notices.length === 0) return null;
   return (
@@ -360,6 +382,7 @@ export function InterventionStack({
           onDismiss={onDismiss}
           onInspect={onInspect}
           onRetryEvidence={onRetryEvidence}
+          onOpen={onOpen}
         />
       ))}
     </section>

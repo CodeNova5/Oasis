@@ -16,6 +16,12 @@ export const APP_ROUTES = {
     view: 'decisions',
     breadcrumbs: ['Protection', 'Data Saver', 'Interventions'],
   },
+  'datasaver-intervention': {
+    title: 'Intervention',
+    section: 'datasaver',
+    view: 'intervention',
+    breadcrumbs: ['Protection', 'Data Saver', 'Interventions'],
+  },
   traffic: {
     title: 'Traffic history',
     section: 'traffic',

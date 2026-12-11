@@ -5,6 +5,7 @@ import { Switch } from "./ui/switch.jsx";
 import { getDataSaverStatus, isAvailable, setDataSaverMode } from "../../bridge/client.js";
 import { allowOnceMinutes } from "../../utils/formatters.js";
 import { InterventionStack } from "./DataSaverIntervention.jsx";
+import { DataSaverInterventionDetail } from "./DataSaverInterventionDetail.jsx";
 import { activityCategoryLabel, normalizeIntervention } from "../../state/interventionModel.js";
 
 /**
@@ -317,7 +318,7 @@ function ControlsPanel({ status }) {
   );
 }
 
-function InterventionsPanel({ interventions, onNavigate }) {
+function InterventionsPanel({ interventions, onNavigate, onOpenIntervention }) {
   const notices = interventions?.notices ?? [];
 
   return (
@@ -327,8 +328,8 @@ function InterventionsPanel({ interventions, onNavigate }) {
           <h2 id="saver-interventions-title">Interventions</h2>
           <p className="saver-panel-caption">
             Live Data Saver interventions and the result of the action you chose.
-            Past decisions stay a bounded audit list; they are not replayed here as
-            adaptive evidence.
+            Open one for the full single-application view. Past decisions stay a
+            bounded audit list; they are not replayed here as adaptive evidence.
           </p>
         </div>
         <span className="saver-count">{notices.length} live</span>
@@ -344,6 +345,7 @@ function InterventionsPanel({ interventions, onNavigate }) {
           onDismiss={interventions?.onDismiss}
           onInspect={interventions?.onInspect}
           onRetryEvidence={interventions?.onRetryEvidence}
+          onOpen={onOpenIntervention}
         />
       ) : (
         <div className="saver-empty">
@@ -431,7 +433,7 @@ function CurrentInterventionPanel({ interventions, onOpen }) {
             variant="outline"
             size="sm"
             className="saver-current-open"
-            onClick={() => onOpen?.("datasaver-decisions")}
+            onClick={() => onOpen?.(current.key)}
           >
             Open intervention
           </Button>
@@ -539,7 +541,66 @@ function RecentOutcomesPanel({ decisions, onViewAll }) {
   );
 }
 
-export function DataSaverPage({ view = "overview", onNavigate, interventions }) {
+function InterventionDetailView({ interventions, interventionKey, onNavigate }) {
+  const notices = interventions?.notices ?? [];
+  const notice = notices.find((item) => item.key === interventionKey) ?? null;
+
+  if (!notice) {
+    return (
+      <section className="saver-panel" aria-labelledby="intervention-missing-title">
+        <div className="saver-panel-head">
+          <div>
+            <h2 id="intervention-missing-title">Intervention no longer live</h2>
+            <p className="saver-panel-caption">
+              Only the live or retained notice can open in full. Its outcome, if
+              any, remains in the recent outcomes audit list.
+            </p>
+          </div>
+        </div>
+        <div className="saver-empty">
+          <strong>This intervention is no longer retained.</strong>
+          <p>
+            It was dismissed or replaced before it opened. Choose another live
+            intervention or return to the overview.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="saver-empty-action"
+            onClick={() => onNavigate?.("datasaver-decisions")}
+          >
+            Back to interventions
+          </Button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <DataSaverInterventionDetail
+      notice={notice}
+      evidence={interventions?.evidenceByKey?.[notice.key] ?? null}
+      evidenceState={interventions?.evidenceStates?.[notice.key] ?? "ready"}
+      resolution={interventions?.resolutions?.[notice.key] ?? null}
+      onAction={interventions?.onAction}
+      onDismiss={(key) => {
+        interventions?.onDismiss?.(key);
+        onNavigate?.("datasaver-decisions");
+      }}
+      onRetryEvidence={interventions?.onRetryEvidence}
+      onBack={() => onNavigate?.("datasaver-decisions")}
+    />
+  );
+}
+
+export function DataSaverPage({
+  view = "overview",
+  onNavigate,
+  onOpenIntervention,
+  interventionKey = "",
+  interventions,
+}) {
   const bridgeAvailable = isAvailable();
   const [status, setStatus] = useState(() => normalizeStatus({}));
   const [error, setError] = useState("");
@@ -632,8 +693,18 @@ export function DataSaverPage({ view = "overview", onNavigate, interventions }) 
         </p>
       ) : null}
 
-      {view === "decisions" ? (
-        <InterventionsPanel interventions={interventions} onNavigate={onNavigate} />
+      {view === "intervention" ? (
+        <InterventionDetailView
+          interventions={interventions}
+          interventionKey={interventionKey}
+          onNavigate={onNavigate}
+        />
+      ) : view === "decisions" ? (
+        <InterventionsPanel
+          interventions={interventions}
+          onNavigate={onNavigate}
+          onOpenIntervention={onOpenIntervention}
+        />
       ) : (
         <>
           <ModeHero
@@ -654,7 +725,7 @@ export function DataSaverPage({ view = "overview", onNavigate, interventions }) 
             </p>
           ) : null}
 
-          <CurrentInterventionPanel interventions={interventions} onOpen={onNavigate} />
+          <CurrentInterventionPanel interventions={interventions} onOpen={onOpenIntervention} />
 
           <ControlsPanel status={status} />
 

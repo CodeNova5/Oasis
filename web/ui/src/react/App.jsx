@@ -174,16 +174,64 @@ export default function App() {
   // shows the selected section; the window itself keeps hosting the same page.
   const [selectedApplication, setSelectedApplication] = useState(null);
   const [applicationView, setApplicationView] = useState(null);
+  // The one live notice shown on the single-application intervention page.
+  const [interventionKey, setInterventionKey] = useState("");
+  // Development-only notices, loaded so the plain-browser preview can open the
+  // full intervention page. A packaged build has the native bridge instead.
+  const [previewActive, setPreviewActive] = useState(false);
   const route = APP_ROUTES[page] || APP_ROUTES.overview;
 
+  const interventionName = interventionKey
+    ? evidenceByKey[interventionKey]?.executable || "Intervention"
+    : "";
+
   useEffect(() => {
-    const title = applicationView
-      ? "Application"
-      : route.section === "application-detail"
-        ? selectedApplication?.name || route.title
-        : route.title;
+    const title =
+      page === "datasaver-intervention" && interventionName
+        ? interventionName
+        : applicationView
+          ? "Application"
+          : route.section === "application-detail"
+            ? selectedApplication?.name || route.title
+            : route.title;
     document.title = `${title} | Oasis`;
-  }, [applicationView, route.section, route.title, selectedApplication]);
+  }, [
+    applicationView,
+    interventionName,
+    page,
+    route.section,
+    route.title,
+    selectedApplication,
+  ]);
+
+  useEffect(() => {
+    if (nativeAvailable || !import.meta.env.DEV) return undefined;
+
+    let cancelled = false;
+    import("../data/dataSaverPreview.js")
+      .then(({ PREVIEW_INTERVENTIONS }) => {
+        if (cancelled) return;
+        setNotices(PREVIEW_INTERVENTIONS.notices);
+        setEvidenceByKey(PREVIEW_INTERVENTIONS.evidenceByKey);
+        setEvidenceStates(
+          Object.fromEntries(
+            PREVIEW_INTERVENTIONS.notices.map((notice) => [
+              notice.key,
+              PREVIEW_INTERVENTIONS.evidenceByKey[notice.key] ? "ready" : "missing",
+            ]),
+          ),
+        );
+        setResolutions(PREVIEW_INTERVENTIONS.resolutions);
+        setPreviewActive(true);
+      })
+      .catch(() => {
+        // A failed fixture load leaves the honest empty state.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [nativeAvailable]);
 
   const dismissNotice = (key) => {
     // Keep a small result line after the card goes away, so a resolved
@@ -205,6 +253,18 @@ export default function App() {
   // so a tray-applied action and a page-applied action land in the same place.
   const applyNoticeAction = useCallback(async (key, token, options = {}) => {
     setNoticeError("");
+    // In the browser preview nothing is applied; the result is display state.
+    if (previewActive) {
+      const message =
+        token === "always_allow"
+          ? "Always allowed. A pinned rule now covers this application."
+          : "Allowed for 60 minutes. This flow is paused; other transfers are still checked.";
+      setResolutions((previous) => ({
+        ...previous,
+        [key]: { phase: "resolved", action: token, message },
+      }));
+      return { message };
+    }
     try {
       const result = await performNoticeAction(key, token, {
         confirmed: Boolean(options.confirmed),
@@ -232,7 +292,7 @@ export default function App() {
       }));
       throw error;
     }
-  }, []);
+  }, [previewActive]);
 
   const loadNoticeEvidence = useCallback(async (key) => {
     if (!key) return;
@@ -355,7 +415,18 @@ export default function App() {
     if (!APP_ROUTES[nextPage]) return;
     setApplicationView(null);
     setSelectedApplication(null);
+    setInterventionKey("");
     setPage(nextPage);
+  };
+
+  // Opens the dedicated page for one application's live intervention. The
+  // notice stays in the stack, so navigating back shows it unchanged.
+  const openIntervention = (key) => {
+    if (!key) return;
+    setApplicationView(null);
+    setSelectedApplication(null);
+    setInterventionKey(key);
+    setPage("datasaver-intervention");
   };
 
   // The Applications list opens one row in the same window; the shell keeps
@@ -382,6 +453,7 @@ export default function App() {
               <ol>
                 {[
                   ...route.breadcrumbs,
+                  ...(interventionName ? [interventionName] : []),
                   ...(applicationView
                     ? ["Application"]
                     : route.section === "application-detail"
@@ -432,7 +504,7 @@ export default function App() {
                 // Both Data Saver pages surface live notices themselves: the
                 // overview as a summary and the Interventions page in full. The
                 // shell stack would otherwise show the same notice twice.
-                route.section !== "datasaver" ? (
+                route.section !== "datasaver" && !previewActive ? (
                   <InterventionStack
                     notices={notices}
                     evidenceByKey={evidenceByKey}
@@ -442,6 +514,7 @@ export default function App() {
                     onDismiss={dismissNotice}
                     onInspect={openNoticeApplication}
                     onRetryEvidence={loadNoticeEvidence}
+                    onOpen={openIntervention}
                   />
                 ) : null
               }
@@ -462,6 +535,8 @@ export default function App() {
                 <DataSaverPage
                   view={route.view}
                   onNavigate={navigateTo}
+                  onOpenIntervention={openIntervention}
+                  interventionKey={interventionKey}
                   interventions={{
                     notices,
                     evidenceByKey,
