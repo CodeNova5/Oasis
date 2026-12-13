@@ -19,6 +19,17 @@ export const PREVIEW_STATUS = {
     "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
     "C:\\Users\\Public\\Downloads\\GameSetup.exe",
   ],
+  // DS-016: bytes measured since each active limit began.
+  throttleUsage: [
+    {
+      path: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      bytesSinceLimit: 194 * 1024 * 1024,
+    },
+    {
+      path: "C:\\Users\\Public\\Downloads\\GameSetup.exe",
+      bytesSinceLimit: 286 * 1024 * 1024,
+    },
+  ],
   auditEvents: 128,
   capture: { running: true, adapter: "Wi-Fi" },
   // Mirrors the native `decisions` rows: one committed record per notable
@@ -252,6 +263,10 @@ export const PREVIEW_INTERVENTIONS = {
     "preview:high-bandwidth:chrome.exe": {
       phase: "resolved",
       action: "allow_once",
+      // Lets the preview show the allowance row with a running countdown.
+      decidedAt: Date.now() - 12 * 60 * 1000,
+      ttlMinutes: 60,
+      label: "chrome.exe",
       message:
         "Allowed for 60 minutes. This flow is paused; other transfers are still checked.",
     },

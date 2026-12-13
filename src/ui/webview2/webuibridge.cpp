@@ -971,10 +971,23 @@ QJsonObject dataSaverStatus(ServiceHost *services)
     modeObject.insert(QStringLiteral("label"), dataSaverModeLabel(mode));
 
     QJsonArray throttled;
+    QJsonArray throttleUsage;
     if (network) {
         const QStringList paths = network->throttledPaths();
-        for (const QString &path : paths)
+        const QHash<QString, quint64> since = network->throttleBytesSinceLimit();
+        for (const QString &path : paths) {
             throttled.append(path);
+            // DS-016: only a path whose baseline has been measured gets a row.
+            // A limit that appeared after the last beat has no delta yet, and
+            // the page shows "not reported" rather than a guess.
+            const auto measured = since.constFind(path);
+            if (measured == since.constEnd()) continue;
+            QJsonObject usage;
+            usage.insert(QStringLiteral("path"), path);
+            usage.insert(QStringLiteral("bytesSinceLimit"),
+                         QJsonValue(static_cast<qint64>(measured.value())));
+            throttleUsage.append(usage);
+        }
     }
 
     AuditEventStore *audit = services ? services->auditStore() : nullptr;
@@ -990,6 +1003,8 @@ QJsonObject dataSaverStatus(ServiceHost *services)
     result.insert(QStringLiteral("mode"), modeObject);
     result.insert(QStringLiteral("enforcing"), enforcing);
     result.insert(QStringLiteral("throttledExecutables"), throttled);
+    // DS-016: measured traffic since each active limit began, keyed by path.
+    result.insert(QStringLiteral("throttleUsage"), throttleUsage);
     result.insert(QStringLiteral("auditEvents"), audit ? audit->count() : 0);
     // DS-011: the page formats the Allow once label and confirmation from this
     // window instead of repeating the duration in its own copy.

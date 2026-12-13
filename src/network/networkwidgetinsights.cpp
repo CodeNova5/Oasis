@@ -109,7 +109,79 @@ void NetworkWidget::refreshDashboard()
 
     m_dashboard->setSummary(summary);
     m_dashboardSummary = summary;
+    updateThrottleBytes();
     emit dashboardUpdated(summary);
+}
+
+void NetworkWidget::updateThrottleBytes()
+{
+    const QStringList paths = throttledPaths();
+    if (paths.isEmpty()) {
+        m_throttleBaselineBytes.clear();
+        m_throttleBytesSinceLimit.clear();
+        return;
+    }
+
+    // One executable can run as several processes, so sum every consumer that
+    // reports the same path or, when the path is unresolved, the same name.
+    QHash<QString, quint64> bytesByPath;
+    QHash<QString, quint64> bytesByName;
+    for (const TopConsumers::Consumer &consumer : m_dashboardSummary.consumers) {
+        const quint64 total = consumer.totalBytes();
+        if (!consumer.path.trimmed().isEmpty()) {
+            bytesByPath[ThrottlePolicyManager::normalizePath(consumer.path)] += total;
+        }
+        if (!consumer.name.trimmed().isEmpty()) {
+            bytesByName[consumer.name.trimmed().toLower()] += total;
+        }
+    }
+
+    QHash<QString, quint64> baselines;
+    QHash<QString, quint64> since;
+    for (const QString &path : paths) {
+        const QString normalized = ThrottlePolicyManager::normalizePath(path);
+
+        bool matched = false;
+        quint64 current = 0;
+        const auto byPath = bytesByPath.constFind(normalized);
+        if (byPath != bytesByPath.constEnd()) {
+            current = byPath.value();
+            matched = true;
+        } else {
+            const QString name = QFileInfo(normalized).fileName().toLower();
+            const auto byName = name.isEmpty() ? bytesByName.constEnd()
+                                               : bytesByName.constFind(name);
+            if (byName != bytesByName.constEnd()) {
+                current = byName.value();
+                matched = true;
+            }
+        }
+
+        // A shaped executable that is not running has no counter to read. Keep
+        // the last measured value instead of reporting a false zero.
+        if (!matched) {
+            if (m_throttleBaselineBytes.contains(normalized)) {
+                baselines.insert(normalized, m_throttleBaselineBytes.value(normalized));
+                since.insert(normalized, m_throttleBytesSinceLimit.value(normalized));
+            }
+            continue;
+        }
+
+        // The first beat after a limit appears takes the baseline. A lower
+        // cumulative counter means the process restarted, so measurement starts
+        // again from the new counter rather than reporting a negative delta.
+        quint64 baseline = m_throttleBaselineBytes.contains(normalized)
+            ? m_throttleBaselineBytes.value(normalized)
+            : current;
+        if (current < baseline)
+            baseline = current;
+
+        baselines.insert(normalized, baseline);
+        since.insert(normalized, current - baseline);
+    }
+
+    m_throttleBaselineBytes = baselines;
+    m_throttleBytesSinceLimit = since;
 }
 
 QList<Applications::Snapshot> NetworkWidget::applicationSnapshots() const

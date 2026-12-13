@@ -5,11 +5,13 @@
 
 /* The established Fluent surface styles are reused as-is while screens are
    ported, so the React entry renders the shipped design rather than a second
-   one. */
-@import "../styles.css";
-@import "../data-saver.css";
-@import "../applications.css";
-@import "../traffic-history.css";
+   one. They load in the `components` layer: without a layer, their unlayered
+   `* { margin: 0; padding: 0 }` reset outranks Tailwind's layered utilities,
+   so a utility such as `px-4` would never apply. */
+@import "../styles.css" layer(components);
+@import "../data-saver.css" layer(components);
+@import "../applications.css" layer(components);
+@import "../traffic-history.css" layer(components);
 
 @custom-variant dark (&:is(.dark *));
 

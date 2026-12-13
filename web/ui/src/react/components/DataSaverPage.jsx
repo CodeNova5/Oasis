@@ -194,6 +194,16 @@ function normalizeStatus(payload) {
     mode,
     enforcing: mode === "enforce" && payload?.enforcing !== false,
     throttled: executables,
+    // DS-016: measured traffic per throttled executable since its limit began.
+    // A path without a reading is omitted, so the page never shows a guess.
+    throttleUsage: Array.isArray(payload?.throttleUsage)
+      ? payload.throttleUsage
+          .map((row) => ({
+            path: cleanText(row?.path),
+            bytes: Math.max(0, Number(row?.bytesSinceLimit) || 0),
+          }))
+          .filter((row) => row.path)
+      : [],
     auditEvents: Number(payload?.auditEvents) || 0,
     allowOnceTtlMinutes: allowOnceMinutes(payload?.allowOnceTtlMinutes),
     capture: {
@@ -251,6 +261,14 @@ function collectProcessUsage(processes) {
  * unique containment match is used, because the overview may report a display
  * name ("Google Chrome") where the throttle reports the executable.
  */
+/** The measured bytes since one executable's limit began, or null. */
+function bytesSinceLimit(rows, target) {
+  const key = nameKey(target);
+  if (!key) return null;
+  const match = (rows || []).find((row) => nameKey(row.path) === key);
+  return match ? match.bytes : null;
+}
+
 function usageForTarget(entries, target) {
   const key = nameKey(target);
   if (!key) return null;
@@ -415,6 +433,7 @@ function buildInterventionRows({
       : model.statusLabel;
 
     const usage = usageForTarget(processUsage, executable || model.title);
+    const sinceLimit = bytesSinceLimit(status.throttleUsage, executable || model.title);
     rows.push({
       id: notice.key,
       noticeKey: notice.key,
@@ -433,6 +452,7 @@ function buildInterventionRows({
       resolved,
       rateLabel: usage ? formatRate(usage.rate) : "",
       dataLabel: usage ? formatBytesString(usage.bytes) : "",
+      sinceLimitLabel: sinceLimit === null ? "" : formatBytesString(sinceLimit),
     });
   }
 
@@ -440,6 +460,7 @@ function buildInterventionRows({
     const name = executableName(path);
     if (covered.has(name.toLowerCase())) continue;
     const usage = usageForTarget(processUsage, name);
+    const sinceLimit = bytesSinceLimit(status.throttleUsage, name);
     rows.push({
       id: `throttled:${path}`,
       noticeKey: "",
@@ -458,6 +479,7 @@ function buildInterventionRows({
       resolved: false,
       rateLabel: usage ? formatRate(usage.rate) : "",
       dataLabel: usage ? formatBytesString(usage.bytes) : "",
+      sinceLimitLabel: sinceLimit === null ? "" : formatBytesString(sinceLimit),
     });
   }
 
@@ -596,6 +618,16 @@ function ActiveInterventionsPanel({ rows, onAction, onDismiss, onOpen }) {
                       Current bandwidth
                     </span>
                   </span>
+                  {row.sinceLimitLabel ? (
+                    <span className="hidden w-24 shrink-0 text-right md:block">
+                      <span className="block text-xs font-medium tabular-nums">
+                        {row.sinceLimitLabel}
+                      </span>
+                      <span className="block text-[0.68rem] text-muted-foreground">
+                        Since limit
+                      </span>
+                    </span>
+                  ) : null}
                   <StatusBadge tone={row.statusTone}>{row.statusText}</StatusBadge>
                   <ChevronDown
                     size={16}
@@ -611,14 +643,18 @@ function ActiveInterventionsPanel({ rows, onAction, onDismiss, onOpen }) {
                   <div className="border-t px-3 pt-3 pb-3">
                     {row.model ? (
                       <>
-                        <div className="grid gap-2 sm:grid-cols-3">
+                        <div className="grid gap-2 sm:grid-cols-2">
                           {[
                             {
                               label: "Current bandwidth",
                               value: row.rateLabel || "Not reported",
                             },
                             {
-                              label: "Data consumed",
+                              label: "Data used since limit",
+                              value: row.sinceLimitLabel || "Not reported",
+                            },
+                            {
+                              label: "Data consumed this session",
                               value: row.dataLabel || "Not reported",
                             },
                             row.evidence.length > 0

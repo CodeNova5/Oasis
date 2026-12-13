@@ -209,6 +209,14 @@ public:
     // Normalized paths the throttle manager is currently shaping, so a status
     // reader reports what is actually limited rather than what was requested.
     QStringList throttledPaths() const { return m_throttlePolicies ? m_throttlePolicies->activePaths() : QStringList(); }
+    // Bytes each currently shaped executable has transferred since its limit
+    // began, keyed by the same normalized path throttledPaths() returns. The
+    // baseline is taken on the first dashboard beat after the limit appears, so
+    // the value is always measured, never estimated.
+    QHash<QString, quint64> throttleBytesSinceLimit() const
+    {
+        return m_throttleBytesSinceLimit;
+    }
     // NG-050: the persisted audit log behind the audit view and its export.
     AuditEventStore *auditStore() { return &m_auditStore; }
     // NG-036: attribution privacy controls and the history they bound.
@@ -273,6 +281,9 @@ private:
     // NG-054: rebuilds the first-view panel from the current rows, in-force
     // policies, and the recommendations for the current top consumers.
     void refreshDashboard();
+    // DS-016: takes or updates the byte baseline of every shaped executable, so
+    // a screen can report the traffic that passed since the limit was applied.
+    void updateThrottleBytes();
     QIcon getIconByPid(quint32 pid, const QString &procName);
     // The shell's generic application icon, for rows whose executable icon has
     // not been resolved (or that have no executable of their own).
@@ -369,6 +380,11 @@ private:
     QHash<QString, QString> m_dashboardPathCache;
     // Last published first-view summary, readable by a host screen between beats.
     TopConsumers::Summary m_dashboardSummary;
+    // DS-016: cumulative byte count when each limit began, and the difference
+    // from the latest beat. Both maps are keyed by the normalized throttle path
+    // and hold only paths whose limit is still active.
+    QHash<QString, quint64> m_throttleBaselineBytes;
+    QHash<QString, quint64> m_throttleBytesSinceLimit;
     // Auto-throttle alerts waiting for the worker thread to report back.
     QHash<QString, BandwidthEvent> m_pendingThrottleEvents;
     // Paths the user explicitly limited, so their result is confirmed with a
