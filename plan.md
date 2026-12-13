@@ -1,6 +1,6 @@
 ## Plan: Integrate Data Saver Intervention UI
 
-Recommended approach: make the live Fluent intervention screen the primary in-app Data Saver decision experience. Replace the compact notice stack and the existing Decisions inspector in phase one, reorganize the overview around operational and intervention state, and keep rich evidence limited to live notices. Historical decisions remain a bounded audit list, not an adaptive evidence surface, until a later phase adds full episode/history mapping.
+Recommended approach: make the live Fluent intervention screen the primary in-app Data Saver decision experience. The Data Saver section has two screens: the overview and the single-application intervention page. The overview holds the live intervention list itself, so there is no separate interventions list page and no `datasaver-decisions` route. Rich evidence stays limited to a live notice; historical decisions remain a bounded audit list, not an adaptive evidence surface, until a later phase adds full episode/history mapping.
 
 **Steps**
 1. Establish one reusable intervention model and component:
@@ -18,20 +18,19 @@ Recommended approach: make the live Fluent intervention screen the primary in-ap
    - Keep Allow Once flow-scoped for the existing TTL and require confirmation for Always Allow, a persistent pinned rule.
    - Retain a small notice status result after dismissal/resolution instead of recreating a mock notice in the history.
 
-3. Replace the existing Decisions UI as the rich intervention owner:
-   - Rename the sidebar label and route title from `Recent Decisions` to `Interventions` for the new primary live-intervention surface, if routing remains `datasaver-decisions` internally.
-   - Remove the current two-column decision list plus generic inspector from `DecisionFlowPanel`.
-   - For phase one, the page may show live/retained interventions and their resolution state, while no historical row is expanded into fabricated adaptive evidence.
-   - If no live retained intervention exists, show an honest empty state and link back to the overview rather than using prototype fixture data.
-   - Leave `datasaver.status.decisions` available to the overview and to a later audit-history release; do not infer that each audit decision is still actionable.
+3. Fold the old Decisions UI into the overview and one detail page:
+   - Remove the two-column decision list, the generic inspector, and the separate interventions list page.
+   - Remove the `datasaver-decisions` route and its sidebar child. The sidebar keeps one Data Saver item.
+   - The overview lists live interventions with filters, search, and inline actions; the single-application intervention page opens from a row and is the only rich evidence screen.
+   - If no live retained intervention exists, show an honest empty state rather than prototype fixture data.
+   - Leave `datasaver.status.decisions` available to the overview history table and to a later audit-history release; do not infer that each audit decision is still actionable.
 
-4. Reorganize the Data Saver overview:
-   - Keep the mode hero and switch as the top operational control.
-   - Keep capture/system status and active throttles, but reduce duplicated metric density.
-   - Add a primary `Current intervention` section: app, category, status, evidence summary, and an action to open the rich intervention. Show an explicit empty state when none is active or retained.
-   - Add a compact `Recent outcomes` table for bounded audit decisions. Keep it factual: app, category/action, time, and enforcement status.
-   - Rename `View all decisions` to `View interventions` and route to the retained/live intervention page.
-   - Do not add inline inspector cards or repeat the full evidence layout on the overview.
+4. Reorganize the Data Saver overview around the prototype layout:
+   - First row: a Data Saver status card with the Enforce switch and capture state, then `Currently throttled`, `Interventions today`, and `Needs attention` metric cards.
+   - `Active interventions`: filter chips (All / Throttled / Needs attention), application search, and expandable rows. A row shows the application, category, current bandwidth, status, and inline actions `Allow for 60 min`, `Keep throttled`, and `View details`.
+   - `Temporarily allowed`: a running allow-once allowance with the minutes left.
+   - Bottom grid: a `Recent intervention history` table from the bounded audit decisions, beside display-only `Protection policies` switches.
+   - `View details` opens the single-application intervention page. No list subpage and no duplicate inspector on the overview.
 
 5. Wire live evidence through the existing native boundary:
    - The native push currently provides notice identity, title, message, priority, actions, TTL, and key, but not enough adaptive evidence for a rich in-app screen.
@@ -66,7 +65,7 @@ Recommended approach: make the live Fluent intervention screen the primary in-ap
 - `web/ui/src/react/components/DataSaverPage.jsx` - overview, live intervention entry, and old decision UI removal.
 - `web/ui/src/react/components/ApplicationDetail.jsx` - currently-backed Inspect implementation; may remain for application-detail routes.
 - `web/ui/src/react/App.jsx` - notice events, page routing, and retained in-app view state.
-- `web/ui/src/navigation.js` - rename/route copy and sidebar intervention entry.
+- `web/ui/src/navigation.js` - one Data Saver sidebar item and the `datasaver-intervention` detail route; no list subpage route.
 - `web/ui/src/bridge/client.js` - read-only inspect and mutating notice actions.
 - `src/ui/webview2/webuibridge.cpp` - status, decision audit, and application evidence bridge.
 - `src/network/datasavernotification.cpp` - live notice payload, evidence summary, and ledger lookup.
@@ -83,7 +82,8 @@ Recommended approach: make the live Fluent intervention screen the primary in-ap
 
 **Decisions**
 - The rich Fluent UI replaces the compact in-app notice cards for live interventions.
-- The current Decisions page is replaced as an overview/intervention route, not retained as a second generic inspector.
+- The Decisions list page is removed. The overview owns the intervention list, and the single-application intervention page owns the rich evidence.
+- The sidebar has one Data Saver item; `datasaver-decisions` no longer exists.
 - Live/retained notice evidence owns the rich detail; committed audit history is informational only in phase one.
-- The overview is reorganized around mode, current intervention, active controls, and recent outcomes.
+- The overview follows the prototype: status and metrics, active interventions, temporary allowances, history and policies.
 - The standalone HTML remains a visual reference and is not converted into a second React implementation.

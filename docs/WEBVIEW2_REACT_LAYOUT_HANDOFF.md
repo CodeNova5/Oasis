@@ -12,8 +12,9 @@
   (`navigation.js`, `bridge/client.js`, `state/`, `utils/formatters.js`,
   `data/`).
 - Screens served by the React entry today: Overview (KPI cards, traffic chart,
-  process table), Data Saver (`datasaver` and `datasaver-decisions`, including
-  the AI settings dialog and notice actions), Applications (list and
+  process table), Data Saver (`datasaver`, plus the single-application
+  intervention page opened from the overview; the sidebar has one Data Saver
+  item and no list subpage), Applications (list and
   application detail), and Traffic history (period totals and comparison,
   direction/activity filters, interactive timeline, searchable and sortable
   application breakdown with an unattributed row, notable activity, and a
