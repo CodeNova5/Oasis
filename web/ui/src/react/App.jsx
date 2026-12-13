@@ -253,6 +253,14 @@ export default function App() {
   // so a tray-applied action and a page-applied action land in the same place.
   const applyNoticeAction = useCallback(async (key, token, options = {}) => {
     setNoticeError("");
+    // The overview keeps a time-limited allowance in view after its notice is
+    // dismissed, so the result carries the moment it started and its label.
+    const notice = notices.find((entry) => entry.key === key) ?? null;
+    const allowance = {
+      decidedAt: Date.now(),
+      ttlMinutes: allowOnceMinutes(notice?.allowOnceTtlMinutes),
+      label: evidenceByKey?.[key]?.executable || notice?.title || "",
+    };
     // In the browser preview nothing is applied; the result is display state.
     if (previewActive) {
       const message =
@@ -261,7 +269,7 @@ export default function App() {
           : "Allowed for 60 minutes. This flow is paused; other transfers are still checked.";
       setResolutions((previous) => ({
         ...previous,
-        [key]: { phase: "resolved", action: token, message },
+        [key]: { phase: "resolved", action: token, message, ...allowance },
       }));
       return { message };
     }
@@ -275,6 +283,7 @@ export default function App() {
           phase: "resolved",
           action: token,
           message: result?.message || "",
+          ...allowance,
         },
       }));
       return result;
@@ -292,7 +301,7 @@ export default function App() {
       }));
       throw error;
     }
-  }, [previewActive]);
+  }, [previewActive, notices, evidenceByKey]);
 
   const loadNoticeEvidence = useCallback(async (key) => {
     if (!key) return;
@@ -355,6 +364,9 @@ export default function App() {
             phase: "resolved",
             action: payload.action || "allow_once",
             message: payload.message || "",
+            decidedAt: Date.now(),
+            ttlMinutes: allowOnceMinutes(payload.allowOnceTtlMinutes),
+            label: payload.title || "",
           },
         }));
         return;
@@ -397,18 +409,34 @@ export default function App() {
 
   // Evidence and resolution maps are keyed by notice; a notice that is
   // dismissed or pushed out of the stack must not leave its entry behind for
-  // the rest of a long-running session.
+  // the rest of a long-running session. A running temporary allowance is the
+  // one exception: it stays visible until its time is up.
   useEffect(() => {
     const live = new Set(notices.map((notice) => notice.key));
+    const now = Date.now();
     const prune = (map) => {
       const entries = Object.entries(map);
       const kept = entries.filter(([key]) => live.has(key));
       if (kept.length === entries.length) return map;
       return Object.fromEntries(kept);
     };
+    const keepRunningAllowance = ([key, resolution]) => {
+      if (live.has(key)) return true;
+      if (resolution?.phase !== "resolved" || resolution.action !== "allow_once") {
+        return false;
+      }
+      if (!Number.isFinite(resolution.decidedAt)) return false;
+      const minutes = allowOnceMinutes(resolution.ttlMinutes);
+      return resolution.decidedAt + minutes * 60 * 1000 > now;
+    };
     setEvidenceByKey(prune);
     setEvidenceStates(prune);
-    setResolutions(prune);
+    setResolutions((previous) => {
+      const entries = Object.entries(previous);
+      const kept = entries.filter(keepRunningAllowance);
+      if (kept.length === entries.length) return previous;
+      return Object.fromEntries(kept);
+    });
   }, [notices]);
 
   const navigateTo = (nextPage) => {
