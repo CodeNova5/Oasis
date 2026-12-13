@@ -21,8 +21,11 @@ import {
   TableRow,
 } from "./ui/table.jsx";
 import { getDataSaverStatus, isAvailable, setDataSaverMode } from "../../bridge/client.js";
-import { allowOnceMinutes } from "../../utils/formatters.js";
-import { InterventionStack } from "./DataSaverIntervention.jsx";
+import {
+  allowOnceMinutes,
+  formatBytesString,
+  formatRate,
+} from "../../utils/formatters.js";
 import { DataSaverInterventionDetail } from "./DataSaverInterventionDetail.jsx";
 import {
   activityCategoryLabel,
@@ -211,6 +214,66 @@ function executableName(path) {
   return parts[parts.length - 1] || String(path);
 }
 
+/** A comparable application name: no path, no `.exe`, lower case. */
+function nameKey(value) {
+  return executableName(cleanText(value))
+    .toLowerCase()
+    .replace(/\.exe$/, "")
+    .trim();
+}
+
+/**
+ * Flattens the overview telemetry into name-keyed usage totals. A process can
+ * appear several times (one row per pid), so a match sums every row with that
+ * name, children included.
+ */
+function collectProcessUsage(processes) {
+  const entries = [];
+  const visit = (rows) => {
+    for (const row of rows || []) {
+      const key = nameKey(row?.name);
+      if (key) {
+        entries.push({
+          key,
+          rate: (Number(row?.downBps) || 0) + (Number(row?.upBps) || 0),
+          bytes: Number(row?.totalBytes) || 0,
+        });
+      }
+      if (Array.isArray(row?.subprocesses)) visit(row.subprocesses);
+    }
+  };
+  visit(processes);
+  return entries;
+}
+
+/**
+ * Finds the usage for one Data Saver target. An exact name wins; otherwise a
+ * unique containment match is used, because the overview may report a display
+ * name ("Google Chrome") where the throttle reports the executable.
+ */
+function usageForTarget(entries, target) {
+  const key = nameKey(target);
+  if (!key) return null;
+
+  let matches = entries.filter((entry) => entry.key === key);
+  if (matches.length === 0) {
+    matches = entries.filter(
+      (entry) =>
+        (key.length >= 3 && entry.key.includes(key)) ||
+        (entry.key.length >= 3 && key.includes(entry.key)),
+    );
+  }
+  if (matches.length === 0) return null;
+
+  return matches.reduce(
+    (total, entry) => ({
+      rate: total.rate + entry.rate,
+      bytes: total.bytes + entry.bytes,
+    }),
+    { rate: 0, bytes: 0 },
+  );
+}
+
 function startOfToday() {
   const date = new Date();
   date.setHours(0, 0, 0, 0);
@@ -324,7 +387,13 @@ function StatusBadge({ children, tone = "muted" }) {
  * actions; a throttled executable without a live notice is still listed so the
  * page does not hide an active limit.
  */
-function buildInterventionRows({ notices, evidenceByKey, resolutions, status }) {
+function buildInterventionRows({
+  notices,
+  evidenceByKey,
+  resolutions,
+  status,
+  processUsage,
+}) {
   const rows = [];
   const covered = new Set();
 
@@ -345,6 +414,7 @@ function buildInterventionRows({ notices, evidenceByKey, resolutions, status }) 
         : `Allowed · ${allowedFor} min`
       : model.statusLabel;
 
+    const usage = usageForTarget(processUsage, executable || model.title);
     rows.push({
       id: notice.key,
       noticeKey: notice.key,
@@ -361,12 +431,15 @@ function buildInterventionRows({ notices, evidenceByKey, resolutions, status }) 
       model,
       resolution,
       resolved,
+      rateLabel: usage ? formatRate(usage.rate) : "",
+      dataLabel: usage ? formatBytesString(usage.bytes) : "",
     });
   }
 
   for (const path of status.throttled) {
     const name = executableName(path);
     if (covered.has(name.toLowerCase())) continue;
+    const usage = usageForTarget(processUsage, name);
     rows.push({
       id: `throttled:${path}`,
       noticeKey: "",
@@ -383,19 +456,15 @@ function buildInterventionRows({ notices, evidenceByKey, resolutions, status }) 
       model: null,
       resolution: null,
       resolved: false,
+      rateLabel: usage ? formatRate(usage.rate) : "",
+      dataLabel: usage ? formatBytesString(usage.bytes) : "",
     });
   }
 
   return rows;
 }
 
-function ActiveInterventionsPanel({
-  rows,
-  onAction,
-  onDismiss,
-  onOpen,
-  onNavigate,
-}) {
+function ActiveInterventionsPanel({ rows, onAction, onDismiss, onOpen }) {
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [expandedId, setExpandedId] = useState("");
@@ -519,6 +588,14 @@ function ActiveInterventionsPanel({
                       {row.secondary || "No target details reported"}
                     </span>
                   </span>
+                  <span className="hidden w-24 shrink-0 text-right sm:block">
+                    <span className="block text-xs font-medium tabular-nums">
+                      {row.rateLabel || "—"}
+                    </span>
+                    <span className="block text-[0.68rem] text-muted-foreground">
+                      Current bandwidth
+                    </span>
+                  </span>
                   <StatusBadge tone={row.statusTone}>{row.statusText}</StatusBadge>
                   <ChevronDown
                     size={16}
@@ -535,17 +612,22 @@ function ActiveInterventionsPanel({
                     {row.model ? (
                       <>
                         <div className="grid gap-2 sm:grid-cols-3">
-                          {(row.evidence.length > 0
-                            ? row.evidence.slice(0, 3)
-                            : [
-                                { label: "Category", value: row.category || "Not reported" },
-                                { label: "Action", value: row.model.action.label },
-                                {
-                                  label: "Enforcement",
-                                  value: row.model.enforcement.label,
+                          {[
+                            {
+                              label: "Current bandwidth",
+                              value: row.rateLabel || "Not reported",
+                            },
+                            {
+                              label: "Data consumed",
+                              value: row.dataLabel || "Not reported",
+                            },
+                            row.evidence.length > 0
+                              ? row.evidence[0]
+                              : {
+                                  label: "Category",
+                                  value: row.category || "Not reported",
                                 },
-                              ]
-                          ).map((item) => (
+                          ].map((item) => (
                             <div
                               key={item.label}
                               className="rounded-md border bg-[var(--bg-surface)] px-2.5 py-2"
@@ -557,6 +639,13 @@ function ActiveInterventionsPanel({
                             </div>
                           ))}
                         </div>
+
+                        {!row.rateLabel ? (
+                          <p className="mt-2 text-xs text-muted-foreground">
+                            The overview status does not list this application on the
+                            current beat, so its rate and volume are not reported.
+                          </p>
+                        ) : null}
 
                         {row.reason ? (
                           <p className="mt-2 rounded-md border bg-[var(--bg-surface-subtle)] px-3 py-2 text-xs leading-relaxed text-muted-foreground">
@@ -621,16 +710,7 @@ function ActiveInterventionsPanel({
                         >
                           View details
                         </Button>
-                      ) : (
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="outline"
-                          onClick={() => onNavigate?.("datasaver-decisions")}
-                        >
-                          Open Interventions
-                        </Button>
-                      )}
+                      ) : null}
                     </div>
 
                     {error && busyId === "" && expandedId === row.id ? (
@@ -717,7 +797,7 @@ function TemporaryAllowancesPanel({ resolutions, now }) {
   );
 }
 
-function HistoryPanel({ decisions, onViewAll }) {
+function HistoryPanel({ decisions }) {
   const recent = decisions.slice(0, 6);
 
   return (
@@ -730,9 +810,6 @@ function HistoryPanel({ decisions, onViewAll }) {
               What Data Saver detected and how it was handled.
             </CardDescription>
           </div>
-          <Button type="button" size="xs" variant="outline" onClick={onViewAll}>
-            View interventions
-          </Button>
         </div>
       </CardHeader>
 
@@ -853,16 +930,24 @@ function OverviewPage({
   onAction,
   onDismiss,
   onOpen,
-  onNavigate,
   disabled,
   busy,
   onChangeMode,
+  processes = [],
 }) {
   const now = useNow();
+  const processUsage = useMemo(() => collectProcessUsage(processes), [processes]);
 
   const rows = useMemo(
-    () => buildInterventionRows({ notices, evidenceByKey, resolutions, status }),
-    [notices, evidenceByKey, resolutions, status],
+    () =>
+      buildInterventionRows({
+        notices,
+        evidenceByKey,
+        resolutions,
+        status,
+        processUsage,
+      }),
+    [notices, evidenceByKey, resolutions, status, processUsage],
   );
 
   const attentionCount = notices.filter(
@@ -906,73 +991,18 @@ function OverviewPage({
         onAction={onAction}
         onDismiss={onDismiss}
         onOpen={onOpen}
-        onNavigate={onNavigate}
       />
 
       <TemporaryAllowancesPanel resolutions={resolutions} now={now} />
 
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-[1.4fr_1fr]">
-        <HistoryPanel
-          decisions={status.decisions}
-          onViewAll={() => onNavigate?.("datasaver-decisions")}
-        />
+        <HistoryPanel decisions={status.decisions} />
         <PoliciesPanel />
       </div>
     </>
   );
 }
 
-function InterventionsPanel({ interventions, onNavigate, onOpenIntervention }) {
-  const notices = interventions?.notices ?? [];
-
-  return (
-    <section className="saver-panel saver-interventions" aria-labelledby="saver-interventions-title">
-      <div className="saver-panel-head">
-        <div>
-          <h2 id="saver-interventions-title">Interventions</h2>
-          <p className="saver-panel-caption">
-            Live Data Saver interventions and the result of the action you chose.
-            Open one for the full single-application view. Past decisions stay a
-            bounded audit list; they are not replayed here as adaptive evidence.
-          </p>
-        </div>
-        <span className="saver-count">{notices.length} live</span>
-      </div>
-
-      {notices.length > 0 ? (
-        <InterventionStack
-          notices={notices}
-          evidenceByKey={interventions?.evidenceByKey}
-          evidenceStates={interventions?.evidenceStates}
-          resolutions={interventions?.resolutions}
-          onAction={interventions?.onAction}
-          onDismiss={interventions?.onDismiss}
-          onInspect={interventions?.onInspect}
-          onRetryEvidence={interventions?.onRetryEvidence}
-          onOpen={onOpenIntervention}
-        />
-      ) : (
-        <div className="saver-empty">
-          <strong>No live intervention.</strong>
-          <p>
-            A Data Saver notice appears here while it is current, with the evidence
-            behind it and the action you chose. Once it is dismissed, only its
-            outcome remains on the overview.
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="saver-empty-action"
-            onClick={() => onNavigate?.("datasaver")}
-          >
-            Back to Data Saver overview
-          </Button>
-        </div>
-      )}
-    </section>
-  );
-}
 
 function InterventionDetailView({ interventions, interventionKey, onNavigate }) {
   const notices = interventions?.notices ?? [];
@@ -1001,9 +1031,9 @@ function InterventionDetailView({ interventions, interventionKey, onNavigate }) 
             variant="outline"
             size="sm"
             className="saver-empty-action"
-            onClick={() => onNavigate?.("datasaver-decisions")}
+            onClick={() => onNavigate?.("datasaver")}
           >
-            Back to interventions
+            Back to Data Saver overview
           </Button>
         </div>
       </section>
@@ -1019,10 +1049,10 @@ function InterventionDetailView({ interventions, interventionKey, onNavigate }) 
       onAction={interventions?.onAction}
       onDismiss={(key) => {
         interventions?.onDismiss?.(key);
-        onNavigate?.("datasaver-decisions");
+        onNavigate?.("datasaver");
       }}
       onRetryEvidence={interventions?.onRetryEvidence}
-      onBack={() => onNavigate?.("datasaver-decisions")}
+      onBack={() => onNavigate?.("datasaver")}
     />
   );
 }
@@ -1033,6 +1063,7 @@ export function DataSaverPage({
   onOpenIntervention,
   interventionKey = "",
   interventions,
+  processes = [],
 }) {
   const bridgeAvailable = isAvailable();
   const [status, setStatus] = useState(() => normalizeStatus({}));
@@ -1132,12 +1163,6 @@ export function DataSaverPage({
           interventionKey={interventionKey}
           onNavigate={onNavigate}
         />
-      ) : view === "decisions" ? (
-        <InterventionsPanel
-          interventions={interventions}
-          onNavigate={onNavigate}
-          onOpenIntervention={onOpenIntervention}
-        />
       ) : (
         <>
           {commandError ? (
@@ -1159,10 +1184,10 @@ export function DataSaverPage({
             onAction={interventions?.onAction}
             onDismiss={interventions?.onDismiss}
             onOpen={onOpenIntervention}
-            onNavigate={onNavigate}
             disabled={!bridgeAvailable}
             busy={busy}
             onChangeMode={changeMode}
+            processes={processes}
           />
         </>
       )}

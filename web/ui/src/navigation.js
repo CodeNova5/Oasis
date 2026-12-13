@@ -10,17 +10,11 @@ export const APP_ROUTES = {
     view: 'overview',
     breadcrumbs: ['Protection', 'Data Saver'],
   },
-  'datasaver-decisions': {
-    title: 'Interventions',
-    section: 'datasaver',
-    view: 'decisions',
-    breadcrumbs: ['Protection', 'Data Saver', 'Interventions'],
-  },
   'datasaver-intervention': {
     title: 'Intervention',
     section: 'datasaver',
     view: 'intervention',
-    breadcrumbs: ['Protection', 'Data Saver', 'Interventions'],
+    breadcrumbs: ['Protection', 'Data Saver'],
   },
   traffic: {
     title: 'Traffic history',
@@ -60,10 +54,6 @@ export const NAV_GROUPS = [
         label: 'Data Saver',
         icon: 'saver',
         route: 'datasaver',
-        children: [
-          { id: 'datasaver-overview', label: 'Overview', route: 'datasaver' },
-          { id: 'datasaver-decisions', label: 'Interventions', route: 'datasaver-decisions' },
-        ],
       },
       { id: 'firewall', label: 'Firewall', icon: 'firewall' },
       { id: 'rules', label: 'Rules', icon: 'rules' },

@@ -285,7 +285,7 @@ export function DataSaverInterventionDetail({
       <div className="intervention-detail-toolbar">
         <Button type="button" variant="ghost" size="sm" onClick={onBack}>
           <ArrowLeft size={15} strokeWidth={1.8} aria-hidden="true" />
-          All interventions
+          Data Saver overview
         </Button>
         {import.meta.env.DEV && showScenarioPicker ? (
           <label className="intervention-scenario">
