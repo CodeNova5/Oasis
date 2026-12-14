@@ -330,6 +330,22 @@
   gap: var(--space-4);
 }
 
+/* The view is a flex child of the scrolling workspace, so its cards would
+   shrink below their content when the page is taller than the window. Each
+   section keeps its natural height and the workspace scrolls instead. */
+.saver-view > * {
+  flex-shrink: 0;
+}
+
+/* Tailwind's `border` and `divide` utilities take the text colour as the border
+   colour, so the cards, rows and dividers on this page came out as solid white
+   lines. The other pages draw every hairline with --border-subtle; give this
+   view the same colour. `:where()` keeps the rule at zero specificity, so a
+   badge or status chip that sets its own border colour still wins. */
+.saver-view :where(*) {
+  border-color: var(--border-subtle);
+}
+
 .saver-view > .saver-panel:has(.saver-empty) {
   gap: var(--space-3);
 }

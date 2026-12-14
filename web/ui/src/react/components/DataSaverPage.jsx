@@ -1,17 +1,43 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Activity,
   AlertTriangle,
+  Bell,
   ChevronDown,
+  ChevronRight,
   Clock,
+  History as HistoryIcon,
+  Gauge,
+  Inbox,
+  Info,
+  Leaf,
+  Lock,
+  Radio,
   Search,
   ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert.jsx";
 import { Badge } from "./ui/badge.jsx";
 import { Button } from "./ui/button.jsx";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card.jsx";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "./ui/card.jsx";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "./ui/empty.jsx";
 import { Input } from "./ui/input.jsx";
+import { Progress } from "./ui/progress.jsx";
 import { Switch } from "./ui/switch.jsx";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs.jsx";
 import {
   Table,
   TableBody,
@@ -20,9 +46,15 @@ import {
   TableHeader,
   TableRow,
 } from "./ui/table.jsx";
-import { getDataSaverStatus, isAvailable, setDataSaverMode } from "../../bridge/client.js";
+import {
+  getDataSaverStatus,
+  isAvailable,
+  request,
+  setDataSaverMode,
+} from "../../bridge/client.js";
 import {
   allowOnceMinutes,
+  formatBytes,
   formatBytesString,
   formatRate,
 } from "../../utils/formatters.js";
@@ -71,18 +103,26 @@ const POLICIES = [
   {
     label: "Automatic throttling",
     detail: "Restrict apps that meet your rules.",
+    icon: Gauge,
+    tone: "active",
   },
   {
     label: "Background protection",
     detail: "Monitor excessive background usage.",
+    icon: Radio,
+    tone: "accent",
   },
   {
     label: "Bandwidth spike detection",
     detail: "Detect unusual traffic patterns.",
+    icon: Activity,
+    tone: "warning",
   },
   {
     label: "Notify on intervention",
     detail: "Notify when an app is restricted.",
+    icon: Bell,
+    tone: "violet",
   },
 ];
 
@@ -91,6 +131,30 @@ const FILTERS = [
   { id: "throttled", label: "Throttled" },
   { id: "attention", label: "Needs attention" },
 ];
+
+const HISTORY_FILTERS = [
+  { id: "all", label: "All" },
+  { id: "throttled", label: "Throttled" },
+  { id: "allowed", label: "Allowed" },
+  { id: "failed", label: "Warnings" },
+];
+
+/** Groups one committed decision by the outcome the audit recorded. */
+function matchesHistoryFilter(decision, filter) {
+  if (filter === "throttled") {
+    return decision.action === "throttle" || decision.action === "block";
+  }
+  if (filter === "allowed") {
+    return decision.action === "allow" || decision.action === "notify";
+  }
+  if (filter === "failed") {
+    return (
+      decision.enforcement.status === "failed" ||
+      decision.enforcement.status === "partial"
+    );
+  }
+  return true;
+}
 
 function cleanText(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -317,7 +381,111 @@ function useNow(intervalMs = 30000) {
   return now;
 }
 
-function StatusCard({ status, disabled, busy, onChange }) {
+/**
+ * Application icons.
+ *
+ * `overview.icon` answers with a data URI for one executable name, so every
+ * name is asked for once and kept for the life of the module. A request in
+ * flight is cached as `null`; a failed name is dropped so a later visit can try
+ * again. An icon that is not resolved leaves the monogram in place.
+ */
+const ICON_CACHE = new Map();
+
+function iconNameKeys(value) {
+  const full = cleanText(value).toLowerCase();
+  const short = nameKey(value);
+  if (!full) return short ? [short] : [];
+  return short && short !== full ? [full, short] : [full];
+}
+
+function indexIcons(icons) {
+  const index = {};
+  for (const [key, value] of Object.entries(icons ?? {})) {
+    if (typeof value !== "string" || !value) continue;
+    for (const name of iconNameKeys(key)) {
+      if (!index[name]) index[name] = value;
+    }
+  }
+  return index;
+}
+
+/** The resolved icon for one application name, or "" when there is none. */
+function pickIcon(icons, name) {
+  for (const key of iconNameKeys(name)) {
+    if (icons?.[key]) return icons[key];
+  }
+  return "";
+}
+
+/**
+ * Resolves icons for a set of names. Icons the shell already fetched for the
+ * live process list are reused, so a name is never requested twice.
+ */
+function useApplicationIcons(names, providedIcons) {
+  const [loaded, setLoaded] = useState({});
+  const provided = useMemo(() => indexIcons(providedIcons), [providedIcons]);
+
+  const wanted = useMemo(() => {
+    const set = new Set();
+    for (const name of names) {
+      const full = cleanText(name).toLowerCase();
+      if (full) set.add(full);
+    }
+    return [...set];
+  }, [names]);
+
+  useEffect(() => {
+    if (!isAvailable()) return undefined;
+    let cancelled = false;
+
+    for (const key of wanted) {
+      if (provided[key] || ICON_CACHE.has(key)) continue;
+      ICON_CACHE.set(key, null);
+
+      request("overview.icon", { name: key }, { timeoutMs: 5000 })
+        .then((result) => {
+          const icon = result?.icon;
+          if (typeof icon !== "string" || !icon.startsWith("data:image/")) {
+            ICON_CACHE.delete(key);
+            return;
+          }
+          ICON_CACHE.set(key, icon);
+          if (cancelled) return;
+          setLoaded((previous) =>
+            previous[key] === icon ? previous : { ...previous, [key]: icon },
+          );
+        })
+        .catch((error) => {
+          ICON_CACHE.delete(key);
+          console.warn(`overview.icon unavailable for ${key}.`, error);
+        });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [wanted, provided]);
+
+  return useMemo(() => {
+    const index = { ...provided };
+    for (const [key, value] of ICON_CACHE) {
+      if (typeof value === "string" && value && !index[key]) index[key] = value;
+    }
+    return index;
+    // `loaded` is the signal that a cached icon just arrived.
+  }, [provided, loaded]);
+}
+
+const ICON_TONES = {
+  active: "bg-[var(--status-active-bg)] text-[var(--status-active)]",
+  warning: "bg-[var(--status-warning-bg)] text-[var(--status-warning)]",
+  danger: "bg-[var(--status-danger-bg)] text-[var(--status-danger)]",
+  accent: "bg-[var(--accent-primary-glow)] text-[var(--accent-primary)]",
+  violet: "bg-[#8b5cf6]/15 text-[#8b5cf6]",
+};
+
+/** The protection state and its switch, as one strip above the metrics. */
+function StatusStrip({ status, disabled, busy, onChange }) {
   const captureState = !status.servicesAvailable
     ? "Service unavailable"
     : status.capture.running
@@ -325,61 +493,109 @@ function StatusCard({ status, disabled, busy, onChange }) {
       : "Capture stopped";
 
   return (
-    <Card className="gap-3 py-4">
-      <CardHeader className="px-4">
-        <CardTitle className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+    <Card className="gap-0 overflow-hidden rounded-xl py-0 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+        <div className="flex min-w-0 items-center gap-3">
           <span
-            className={`size-2 shrink-0 rounded-full ${
-              status.servicesAvailable
-                ? "bg-[var(--status-active)]"
-                : "bg-[var(--text-muted)]"
+            className={`grid size-10 shrink-0 place-items-center rounded-xl ${
+              status.enforcing ? ICON_TONES.active : ICON_TONES.accent
             }`}
             aria-hidden="true"
-          />
-          Data Saver status
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="px-4">
-        <p className="text-base font-semibold">
-          {status.enforcing ? "Protecting your data" : "Off"}
-        </p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {status.enforcing
-            ? "Automatic intervention enabled"
-            : "Traffic is measured; no automatic limit is applied"}
-        </p>
-      </CardContent>
-      <CardContent className="mt-auto flex items-center justify-between gap-3 border-t px-4 pt-3">
-        <div className="flex items-center gap-2">
-          <Switch
-            id="saver-enforce"
-            checked={status.enforcing}
-            disabled={disabled || busy}
-            onCheckedChange={(checked) => onChange(checked ? "enforce" : "off")}
-          />
-          <label htmlFor="saver-enforce" className="text-xs font-medium">
-            Enforce
+          >
+            <ShieldCheck size={20} strokeWidth={1.9} />
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm font-semibold">
+                {status.enforcing ? "Protection active" : "Protection off"}
+              </p>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[0.7rem] font-medium ${
+                  status.servicesAvailable
+                    ? "border-transparent bg-[var(--status-active-bg)] text-[var(--status-active)]"
+                    : "text-muted-foreground"
+                }`}
+              >
+                <span
+                  className={`size-1.5 shrink-0 rounded-full ${
+                    status.servicesAvailable
+                      ? "bg-[var(--status-active)]"
+                      : "bg-[var(--text-muted)]"
+                  }`}
+                  aria-hidden="true"
+                />
+                {status.servicesAvailable ? "Service online" : "Service offline"}
+              </span>
+            </div>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              {status.enforcing
+                ? "Automatic intervention enabled. Traffic above your rules is limited."
+                : "Traffic is measured; no automatic limit is applied."}
+            </p>
+          </div>
+        </div>
+
+        <div className="ml-auto flex flex-wrap items-center gap-4">
+          <div className="text-right">
+            <span className="block text-[0.65rem] tracking-wide text-muted-foreground uppercase">
+              Capture
+            </span>
+            <span className="block text-xs font-medium">
+              {busy ? "Applying…" : captureState}
+            </span>
+          </div>
+          <label
+            htmlFor="saver-enforce"
+            className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 ${
+              status.enforcing
+                ? "border-transparent bg-[var(--status-active-bg)]"
+                : "bg-muted/40"
+            }`}
+          >
+            <Switch
+              id="saver-enforce"
+              checked={status.enforcing}
+              disabled={disabled || busy}
+              onCheckedChange={(checked) => onChange(checked ? "enforce" : "off")}
+            />
+            <span className="text-xs font-medium">Enforce</span>
           </label>
         </div>
-        <span className="text-right text-xs text-muted-foreground">
-          {busy ? "Applying…" : captureState}
-        </span>
-      </CardContent>
+      </div>
     </Card>
   );
 }
 
-function StatCard({ label, value, caption, icon: Icon }) {
+function StatCard({ label, value, unit, caption, icon: Icon, tone = "accent" }) {
   return (
-    <Card className="gap-2 py-4">
-      <CardContent className="px-4">
-        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span>{label}</span>
-          {Icon ? <Icon size={15} strokeWidth={1.8} aria-hidden="true" /> : null}
+    <Card className="gap-0 rounded-xl py-0 shadow-sm">
+      <div className="flex flex-1 flex-col gap-4 p-5">
+        <div className="flex items-start justify-between gap-3">
+          <span className="flex items-center gap-2 pt-1 text-xs font-medium text-muted-foreground">
+            {Icon ? <Icon size={14} strokeWidth={1.9} aria-hidden="true" /> : null}
+            {label}
+          </span>
+          {Icon ? (
+            <span
+              className={`grid size-11 shrink-0 place-items-center rounded-xl ${
+                ICON_TONES[tone] ?? ICON_TONES.accent
+              }`}
+              aria-hidden="true"
+            >
+              <Icon size={20} strokeWidth={1.9} />
+            </span>
+          ) : null}
         </div>
-        <p className="mt-2 text-2xl font-bold tracking-tight tabular-nums">{value}</p>
-        <p className="mt-1 text-xs text-muted-foreground">{caption}</p>
-      </CardContent>
+        <div className="mt-auto min-w-0">
+          <p className="flex items-baseline gap-1.5 text-3xl leading-none font-semibold tracking-tight tabular-nums">
+            {value}
+            {unit ? (
+              <span className="text-sm font-medium text-muted-foreground">{unit}</span>
+            ) : null}
+          </p>
+          <p className="mt-2.5 text-xs text-muted-foreground">{caption}</p>
+        </div>
+      </div>
     </Card>
   );
 }
@@ -396,6 +612,32 @@ function StatusBadge({ children, tone = "muted" }) {
     <Badge variant={tone === "muted" ? "outline" : "default"} className={tones[tone]}>
       {children}
     </Badge>
+  );
+}
+
+/** One section header: icon, title, count badge, and an optional action. */
+function SectionHead({ icon: Icon, title, description, badge, children }) {
+  return (
+    <header className="border-b px-5 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <Icon
+            size={16}
+            strokeWidth={1.9}
+            aria-hidden="true"
+            className="shrink-0 text-muted-foreground"
+          />
+          <h2 className="text-sm font-semibold">{title}</h2>
+          {badge}
+        </div>
+        {children}
+      </div>
+      {description ? (
+        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+          {description}
+        </p>
+      ) : null}
+    </header>
   );
 }
 
@@ -486,12 +728,21 @@ function buildInterventionRows({
   return rows;
 }
 
-function ActiveInterventionsPanel({ rows, onAction, onDismiss, onOpen }) {
+function ActiveInterventionsPanel({ rows, icons, onAction, onDismiss, onOpen }) {
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [expandedId, setExpandedId] = useState("");
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
+
+  const counts = useMemo(
+    () => ({
+      all: rows.length,
+      throttled: rows.filter((row) => row.restricted).length,
+      attention: rows.filter((row) => row.attention).length,
+    }),
+    [rows],
+  );
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -519,90 +770,111 @@ function ActiveInterventionsPanel({ rows, onAction, onDismiss, onOpen }) {
   };
 
   return (
-    <Card className="gap-3 py-4">
-      <CardHeader className="gap-3 px-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <CardTitle className="text-sm">Active interventions</CardTitle>
-            <CardDescription className="mt-1 text-xs">
-              Applications currently restricted by Data Saver.
-            </CardDescription>
-          </div>
-          <StatusBadge>
+    <Card className="gap-0 overflow-hidden rounded-xl py-0 shadow-sm">
+      <SectionHead
+        icon={ShieldAlert}
+        title="Active interventions"
+        description="Applications currently restricted by Data Saver. Open a row to see why it was limited."
+        badge={
+          <StatusBadge tone={rows.length > 0 ? "warning" : "muted"}>
             {rows.length} active
           </StatusBadge>
-        </div>
+        }
+      />
 
-        <div className="relative w-full sm:w-64">
-          <Search
-            size={15}
-            strokeWidth={1.8}
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search applications…"
-            aria-label="Search applications"
-            className="h-8 pl-8 text-xs"
-          />
-        </div>
+      <Tabs value={filter} onValueChange={setFilter} className="mt-0 gap-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-y bg-muted/20 px-5 py-2.5">
+          <TabsList variant="line" className="h-8 gap-1 p-0">
+            {FILTERS.map((option) => (
+              <TabsTrigger
+                key={option.id}
+                value={option.id}
+                className="flex-none px-2 text-xs font-medium"
+              >
+                {option.label}
+                <span className="rounded-full bg-muted px-1.5 py-0.5 text-[0.65rem] leading-none font-medium tabular-nums text-muted-foreground">
+                  {counts[option.id] ?? 0}
+                </span>
+              </TabsTrigger>
+            ))}
+          </TabsList>
 
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter interventions">
-          {FILTERS.map((option) => (
-            <Button
-              key={option.id}
-              type="button"
-              size="xs"
-              variant={filter === option.id ? "secondary" : "ghost"}
-              aria-pressed={filter === option.id}
-              onClick={() => setFilter(option.id)}
-              className={
-                filter === option.id
-                  ? "border border-border font-semibold"
-                  : "border border-transparent text-muted-foreground"
-              }
-            >
-              {option.label}
-            </Button>
-          ))}
-        </div>
-      </CardHeader>
-
-      <CardContent className="space-y-2 px-4">
-        {visible.length === 0 ? (
-          <div className="rounded-md border border-dashed px-4 py-6 text-center">
-            <p className="text-sm font-medium">No applications match this view.</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              A live notice or an enforced throttle appears here.
-            </p>
+          <div className="relative w-full sm:w-60">
+            <Search
+              size={14}
+              strokeWidth={1.9}
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search applications…"
+              aria-label="Search applications"
+              className="h-8 bg-background pl-8 text-xs"
+            />
           </div>
+        </div>
+
+        <TabsContent value={filter} className="mt-0">
+        {visible.length === 0 ? (
+          <Empty className="border-0 px-5 py-8 md:px-5 md:py-8">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Inbox aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle className="text-sm">No applications match this view</EmptyTitle>
+              <EmptyDescription className="text-xs">
+                A live notice or an enforced throttle appears here.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
         ) : (
-          visible.map((row) => {
+          <div className="divide-y">
+          {visible.map((row) => {
             const open = expandedId === row.id;
             const busy = busyId === row.id;
+            const icon = pickIcon(icons, row.name);
             return (
               <div
                 key={row.id}
-                className={`overflow-hidden rounded-lg border bg-[var(--bg-surface-subtle)] ${
-                  open ? "border-[var(--border-accent)]" : ""
-                }`}
+                className={open ? "bg-muted/30" : "transition-colors hover:bg-muted/20"}
               >
                 <button
                   type="button"
-                  className="flex w-full items-center gap-3 px-3 py-2.5 text-left"
+                  className="flex w-full items-center gap-3 px-5 py-3 text-left"
                   aria-expanded={open}
                   onClick={() => setExpandedId(open ? "" : row.id)}
                 >
-                  <span className="grid size-9 shrink-0 place-items-center rounded-md bg-[var(--bg-surface-hover)] text-sm font-semibold">
-                    {(row.name || "?").charAt(0).toUpperCase()}
-                  </span>
+                  {icon ? (
+                    <img
+                      src={icon}
+                      alt=""
+                      width={36}
+                      height={36}
+                      draggable="false"
+                      className="size-9 shrink-0 rounded-lg object-contain"
+                    />
+                  ) : (
+                    <span
+                      className={`grid size-9 shrink-0 place-items-center rounded-lg text-sm font-semibold ${
+                        row.resolved
+                          ? "bg-[var(--status-active-bg)] text-[var(--status-active)]"
+                          : "bg-[var(--bg-surface-hover)] text-foreground"
+                      }`}
+                      aria-hidden="true"
+                    >
+                      {(row.name || "?").charAt(0).toUpperCase()}
+                    </span>
+                  )}
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2">
-                      <strong className="truncate text-xs font-semibold">{row.name}</strong>
+                      <strong className="truncate text-sm font-semibold">{row.name}</strong>
                       {row.attention ? (
-                        <StatusBadge tone="warning">Needs attention</StatusBadge>
+                        <StatusBadge tone="warning">
+                          <AlertTriangle size={11} aria-hidden="true" />
+                          Needs attention
+                        </StatusBadge>
                       ) : null}
                     </span>
                     <span className="mt-0.5 block truncate text-xs text-muted-foreground">
@@ -614,8 +886,8 @@ function ActiveInterventionsPanel({ rows, onAction, onDismiss, onOpen }) {
                     <span className="block text-xs font-medium tabular-nums">
                       {row.rateLabel || "—"}
                     </span>
-                    <span className="block text-[0.68rem] text-muted-foreground">
-                      Current bandwidth
+                    <span className="block text-[0.65rem] tracking-wide text-muted-foreground uppercase">
+                      Current rate
                     </span>
                   </span>
                   {row.sinceLimitLabel ? (
@@ -623,7 +895,7 @@ function ActiveInterventionsPanel({ rows, onAction, onDismiss, onOpen }) {
                       <span className="block text-xs font-medium tabular-nums">
                         {row.sinceLimitLabel}
                       </span>
-                      <span className="block text-[0.68rem] text-muted-foreground">
+                      <span className="block text-[0.65rem] tracking-wide text-muted-foreground uppercase">
                         Since limit
                       </span>
                     </span>
@@ -631,7 +903,7 @@ function ActiveInterventionsPanel({ rows, onAction, onDismiss, onOpen }) {
                   <StatusBadge tone={row.statusTone}>{row.statusText}</StatusBadge>
                   <ChevronDown
                     size={16}
-                    strokeWidth={1.8}
+                    strokeWidth={1.9}
                     aria-hidden="true"
                     className={`shrink-0 text-muted-foreground transition-transform ${
                       open ? "rotate-180" : ""
@@ -640,10 +912,10 @@ function ActiveInterventionsPanel({ rows, onAction, onDismiss, onOpen }) {
                 </button>
 
                 {open ? (
-                  <div className="border-t px-3 pt-3 pb-3">
+                  <div className="border-t bg-background/60 px-5 pt-4 pb-4">
                     {row.model ? (
                       <>
-                        <div className="grid gap-2 sm:grid-cols-2">
+                        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                           {[
                             {
                               label: "Current bandwidth",
@@ -666,12 +938,14 @@ function ActiveInterventionsPanel({ rows, onAction, onDismiss, onOpen }) {
                           ].map((item) => (
                             <div
                               key={item.label}
-                              className="rounded-md border bg-[var(--bg-surface)] px-2.5 py-2"
+                              className="rounded-lg border bg-background px-3 py-2.5"
                             >
-                              <span className="block text-[0.68rem] text-muted-foreground">
+                              <span className="block text-[0.65rem] font-medium tracking-wide text-muted-foreground uppercase">
                                 {item.label}
                               </span>
-                              <strong className="text-xs font-semibold">{item.value}</strong>
+                              <strong className="mt-1 block truncate text-sm font-semibold tabular-nums">
+                                {item.value}
+                              </strong>
                             </div>
                           ))}
                         </div>
@@ -684,10 +958,22 @@ function ActiveInterventionsPanel({ rows, onAction, onDismiss, onOpen }) {
                         ) : null}
 
                         {row.reason ? (
-                          <p className="mt-2 rounded-md border bg-[var(--bg-surface-subtle)] px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-                            <strong className="text-foreground">Why: </strong>
-                            {row.reason}
-                          </p>
+                          <div className="mt-3 overflow-hidden rounded-lg border bg-muted/30">
+                            <div className="flex items-center gap-2 border-b px-3 py-2">
+                              <Info
+                                size={14}
+                                strokeWidth={1.9}
+                                aria-hidden="true"
+                                className="shrink-0 text-[var(--status-warning)]"
+                              />
+                              <strong className="text-xs font-semibold">
+                                Why was it throttled?
+                              </strong>
+                            </div>
+                            <p className="px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
+                              {row.reason}
+                            </p>
+                          </div>
                         ) : null}
 
                         {row.evidenceState !== "ready" ? (
@@ -697,7 +983,7 @@ function ActiveInterventionsPanel({ rows, onAction, onDismiss, onOpen }) {
                         ) : null}
                       </>
                     ) : (
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-xs leading-relaxed text-muted-foreground">
                         The native service reports this executable as throttled. The
                         decision behind it is not a live notice, so it cannot be
                         changed from this row.
@@ -713,12 +999,12 @@ function ActiveInterventionsPanel({ rows, onAction, onDismiss, onOpen }) {
                       </p>
                     ) : null}
 
-                    <div className="mt-3 flex flex-wrap gap-2">
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
                       {row.model && !row.resolved ? (
                         <>
                           <Button
                             type="button"
-                            size="xs"
+                            size="sm"
                             disabled={busy}
                             onClick={() => run(row, "allow_once")}
                           >
@@ -728,7 +1014,7 @@ function ActiveInterventionsPanel({ rows, onAction, onDismiss, onOpen }) {
                           </Button>
                           <Button
                             type="button"
-                            size="xs"
+                            size="sm"
                             variant="outline"
                             disabled={busy}
                             onClick={() => onDismiss?.(row.noticeKey)}
@@ -740,27 +1026,33 @@ function ActiveInterventionsPanel({ rows, onAction, onDismiss, onOpen }) {
                       {row.model ? (
                         <Button
                           type="button"
-                          size="xs"
+                          size="sm"
                           variant="ghost"
+                          className="ml-auto"
                           onClick={() => onOpen?.(row.noticeKey)}
                         >
                           View details
+                          <ChevronRight size={14} strokeWidth={1.9} aria-hidden="true" />
                         </Button>
                       ) : null}
                     </div>
 
                     {error && busyId === "" && expandedId === row.id ? (
-                      <p className="mt-2 text-xs text-[var(--status-danger)]" role="alert">
-                        {error}
-                      </p>
+                      <Alert variant="destructive" className="mt-3">
+                        <AlertTriangle aria-hidden="true" />
+                        <AlertTitle>Action not applied</AlertTitle>
+                        <AlertDescription>{error}</AlertDescription>
+                      </Alert>
                     ) : null}
                   </div>
                 ) : null}
               </div>
             );
-          })
+          })}
+          </div>
         )}
-      </CardContent>
+        </TabsContent>
+      </Tabs>
     </Card>
   );
 }
@@ -781,91 +1073,188 @@ function TemporaryAllowancesPanel({ resolutions, now }) {
           label: resolution.label || "Application",
           message: resolution.message || "",
           remaining: Math.max(1, Math.ceil((expiresAt - now) / 60000)),
+          total: minutes,
         };
       })
       .filter(Boolean);
   }, [resolutions, now]);
 
   return (
-    <Card className="gap-3 py-4">
-      <CardHeader className="px-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <CardTitle className="text-sm">Temporarily allowed</CardTitle>
-            <CardDescription className="mt-1 text-xs">
-              Time-limited allowances. A restriction returns when the time is up. This
-              build has no native command to revoke one early.
-            </CardDescription>
-          </div>
-          <StatusBadge>{rows.length} allowed</StatusBadge>
-        </div>
-      </CardHeader>
+    <Card className="gap-0 overflow-hidden rounded-xl py-0 shadow-sm">
+      <SectionHead
+        icon={Clock}
+        title="Temporarily allowed"
+        description="Time-limited allowances. A restriction returns when the time is up. This build has no native command to revoke one early."
+        badge={
+          <StatusBadge tone={rows.length > 0 ? "active" : "muted"}>
+            {rows.length} allowed
+          </StatusBadge>
+        }
+      />
 
-      <CardContent className="space-y-2 px-4">
+      <CardContent className="px-5 py-4">
         {rows.length === 0 ? (
-          <div className="rounded-md border border-dashed px-4 py-5 text-center">
-            <p className="text-sm font-medium">No temporary allowance is active.</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              When you allow a live intervention for a limited time, it appears here.
-            </p>
-          </div>
+          <Empty className="border-0 px-4 py-6 md:px-4 md:py-6">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Clock aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle className="text-sm">No temporary allowance is active</EmptyTitle>
+              <EmptyDescription className="text-xs">
+                When you allow a live intervention for a limited time, it appears here.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
         ) : (
-          rows.map((row) => (
-            <div
-              key={row.key}
-              className="flex items-center gap-3 rounded-lg border bg-[var(--bg-surface-subtle)] px-3 py-2.5"
-            >
-              <span className="grid size-9 shrink-0 place-items-center rounded-md bg-[var(--bg-surface-hover)] text-muted-foreground">
-                <Clock size={16} strokeWidth={1.8} aria-hidden="true" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <strong className="block truncate text-xs font-semibold">{row.label}</strong>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {row.message || "Allowed for a limited time."}
-                </p>
-              </div>
-              <StatusBadge tone="active">{row.remaining} min left</StatusBadge>
-            </div>
-          ))
+          <div className="space-y-2">
+            {rows.map((row) => {
+              const percent = row.total
+                ? Math.min(100, Math.max(0, (row.remaining / row.total) * 100))
+                : 0;
+              return (
+                <div
+                  key={row.key}
+                  className="flex items-start gap-3 rounded-lg border bg-muted/20 p-3"
+                >
+                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--status-active-bg)] text-[var(--status-active)]">
+                    <Clock size={16} strokeWidth={1.9} aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <strong className="truncate text-xs font-semibold">{row.label}</strong>
+                      <StatusBadge tone="active">{row.remaining} min left</StatusBadge>
+                    </div>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {row.message || "Allowed for a limited time."}
+                    </p>
+                    <Progress
+                      value={percent}
+                      aria-label={`${row.remaining} of ${row.total} minutes remaining`}
+                      className="mt-2 h-1.5 bg-[var(--status-active-bg)] [&>[data-slot=progress-indicator]]:bg-[var(--status-active)]"
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         )}
       </CardContent>
     </Card>
   );
 }
 
-function HistoryPanel({ decisions }) {
-  const recent = decisions.slice(0, 6);
+function HistoryPanel({ decisions, icons }) {
+  const [filter, setFilter] = useState("all");
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+
+  const counts = useMemo(
+    () => ({
+      all: decisions.length,
+      throttled: decisions.filter((row) => matchesHistoryFilter(row, "throttled")).length,
+      allowed: decisions.filter((row) => matchesHistoryFilter(row, "allowed")).length,
+      failed: decisions.filter((row) => matchesHistoryFilter(row, "failed")).length,
+    }),
+    [decisions],
+  );
+
+  const visible = useMemo(() => {
+    return decisions.filter((decision) => {
+      if (!matchesHistoryFilter(decision, filter)) return false;
+      if (!needle) return true;
+      return `${decision.executable} ${decision.domain} ${activityCategoryLabel(decision.activityCategory)}`
+        .toLowerCase()
+        .includes(needle);
+    });
+  }, [decisions, filter, needle]);
+
+  const recent = visible.slice(0, 6);
 
   return (
-    <Card className="gap-3 py-4">
-      <CardHeader className="px-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <CardTitle className="text-sm">Recent intervention history</CardTitle>
-            <CardDescription className="mt-1 text-xs">
-              What Data Saver detected and how it was handled.
-            </CardDescription>
-          </div>
-        </div>
-      </CardHeader>
+    <Card className="gap-0 overflow-hidden rounded-xl py-0 shadow-sm">
+      <SectionHead
+        icon={HistoryIcon}
+        title="Recent intervention history"
+        description="What Data Saver detected and how it was handled."
+        badge={<StatusBadge>{visible.length} shown</StatusBadge>}
+      />
 
-      <CardContent className="px-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/20 px-5 py-2.5">
+        <div className="flex flex-wrap items-center gap-1">
+          {HISTORY_FILTERS.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              aria-pressed={filter === option.id}
+              onClick={() => setFilter(option.id)}
+              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                filter === option.id
+                  ? "bg-[var(--accent-primary)] text-[var(--text-on-accent)]"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              }`}
+            >
+              {option.label}
+              <span className="text-[0.65rem] tabular-nums opacity-80">
+                {counts[option.id] ?? 0}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <div className="relative w-full sm:w-64">
+          <Search
+            size={14}
+            strokeWidth={1.9}
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search applications…"
+            aria-label="Search intervention history"
+            className="h-8 bg-background pl-8 text-xs"
+          />
+        </div>
+      </div>
+
+      <CardContent className="px-0 pb-2">
         {recent.length === 0 ? (
-          <div className="rounded-md border border-dashed px-4 py-5 text-center">
-            <p className="text-sm font-medium">No outcomes yet.</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Committed decisions appear here with their enforcement result.
-            </p>
-          </div>
+          <Empty className="border-0 px-5 py-6 md:px-5 md:py-6">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <HistoryIcon aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle className="text-sm">
+                {decisions.length === 0 ? "No outcomes yet" : "No decisions match this view"}
+              </EmptyTitle>
+              <EmptyDescription className="text-xs">
+                {decisions.length === 0
+                  ? "Committed decisions appear here with their enforcement result."
+                  : "Try another search term or switch the history filter."}
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
         ) : (
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
-                <TableRow>
-                  <TableHead className="h-8 px-2 text-[0.68rem]">Application</TableHead>
-                  <TableHead className="h-8 px-2 text-[0.68rem]">Event</TableHead>
-                  <TableHead className="h-8 px-2 text-[0.68rem]">Outcome</TableHead>
-                  <TableHead className="h-8 px-2 text-right text-[0.68rem]">Time</TableHead>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="h-9 px-5 text-[0.65rem] font-medium tracking-wide uppercase">
+                    Application
+                  </TableHead>
+                  <TableHead className="h-9 px-3 text-[0.65rem] font-medium tracking-wide uppercase">
+                    Event
+                  </TableHead>
+                  <TableHead className="h-9 px-3 text-[0.65rem] font-medium tracking-wide uppercase">
+                    Action
+                  </TableHead>
+                  <TableHead className="h-9 px-3 text-[0.65rem] font-medium tracking-wide uppercase">
+                    Outcome
+                  </TableHead>
+                  <TableHead className="h-9 px-5 text-right text-[0.65rem] font-medium tracking-wide uppercase">
+                    Time
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -882,28 +1271,53 @@ function HistoryPanel({ decisions }) {
                     : decision.enforcement.status === "applied"
                       ? "active"
                       : "muted";
+                  const icon = pickIcon(
+                    icons,
+                    decision.executable || decision.domain,
+                  );
                   return (
-                    <TableRow key={decision.key}>
-                      <TableCell className="px-2 py-2">
-                        <strong className="block text-xs font-semibold">
-                          {decision.executable || decision.domain || "Unknown target"}
-                        </strong>
-                        {decision.domain && decision.domain !== decision.executable ? (
-                          <span className="block truncate text-[0.68rem] text-muted-foreground">
-                            {decision.domain}
+                    <TableRow key={decision.key} className="hover:bg-muted/20">
+                      <TableCell className="px-5 py-3">
+                        <div className="flex items-center gap-3">
+                          {icon ? (
+                            <img
+                              src={icon}
+                              alt=""
+                              width={32}
+                              height={32}
+                              draggable="false"
+                              className="size-8 shrink-0 rounded-lg object-contain"
+                            />
+                          ) : (
+                            <span
+                              className="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--bg-surface-hover)] text-xs font-semibold"
+                              aria-hidden="true"
+                            >
+                              {(decision.executable || decision.domain || "?")
+                                .charAt(0)
+                                .toUpperCase()}
+                            </span>
+                          )}
+                          <span className="min-w-0">
+                            <strong className="block truncate text-xs font-semibold">
+                              {decision.executable || decision.domain || "Unknown target"}
+                            </strong>
+                            {decision.domain && decision.domain !== decision.executable ? (
+                              <span className="block truncate text-[0.68rem] text-muted-foreground">
+                                {decision.domain}
+                              </span>
+                            ) : null}
                           </span>
-                        ) : null}
+                        </div>
                       </TableCell>
-                      <TableCell className="px-2 py-2">
-                        <span className="block text-xs">{category}</span>
-                        <span className="block text-[0.68rem] text-muted-foreground">
-                          {action}
-                        </span>
+                      <TableCell className="px-3 py-3 text-xs">{category}</TableCell>
+                      <TableCell className="px-3 py-3 text-xs text-muted-foreground">
+                        {action}
                       </TableCell>
-                      <TableCell className="px-2 py-2">
+                      <TableCell className="px-3 py-3">
                         <StatusBadge tone={tone}>{enforcement}</StatusBadge>
                       </TableCell>
-                      <TableCell className="px-2 py-2 text-right text-xs tabular-nums text-muted-foreground">
+                      <TableCell className="px-5 py-3 text-right text-xs tabular-nums text-muted-foreground">
                         {formatDecisionTime(decision.timestamp) || "—"}
                       </TableCell>
                     </TableRow>
@@ -920,39 +1334,55 @@ function HistoryPanel({ decisions }) {
 
 function PoliciesPanel() {
   return (
-    <Card className="gap-3 py-4">
-      <CardHeader className="px-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <CardTitle className="text-sm">Protection policies</CardTitle>
-            <CardDescription className="mt-1 text-xs">
-              How Data Saver responds to network activity.
-            </CardDescription>
-          </div>
-          <StatusBadge>Not configurable yet</StatusBadge>
-        </div>
-      </CardHeader>
+    <Card className="gap-0 overflow-hidden rounded-xl py-0 shadow-sm">
+      <SectionHead
+        icon={Lock}
+        title="Data Saver policies"
+        description="How Data Saver responds to network activity."
+        badge={<StatusBadge>Not configurable yet</StatusBadge>}
+      />
 
-      <CardContent className="px-4">
-        <ul className="divide-y">
-          {POLICIES.map((policy) => (
-            <li key={policy.label} className="flex items-center justify-between gap-3 py-2.5">
-              <div className="min-w-0">
-                <span className="block text-xs font-semibold">{policy.label}</span>
-                <span className="block text-xs text-muted-foreground">{policy.detail}</span>
-              </div>
-              <Switch
-                checked={false}
-                disabled
-                aria-label={`${policy.label} (not connected in this build)`}
-              />
-            </li>
-          ))}
+      <CardContent className="px-5 py-4">
+        <ul className="divide-y rounded-lg border">
+          {POLICIES.map((policy) => {
+            const Icon = policy.icon;
+            return (
+              <li
+                key={policy.label}
+                className="flex items-center justify-between gap-3 px-3 py-3"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span
+                    className={`grid size-9 shrink-0 place-items-center rounded-lg ${
+                      ICON_TONES[policy.tone] ?? ICON_TONES.accent
+                    }`}
+                    aria-hidden="true"
+                  >
+                    <Icon size={16} strokeWidth={1.9} />
+                  </span>
+                  <div className="min-w-0">
+                    <span className="block text-xs font-semibold">{policy.label}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {policy.detail}
+                    </span>
+                  </div>
+                </div>
+                <Switch
+                  checked={false}
+                  disabled
+                  aria-label={`${policy.label} (not connected in this build)`}
+                />
+              </li>
+            );
+          })}
         </ul>
-        <p className="mt-3 text-xs text-muted-foreground">
-          These switches are not connected to the native service. Data Saver still
-          enforces the rules it already holds.
-        </p>
+        <div className="mt-3 flex gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+          <Info size={14} strokeWidth={1.9} aria-hidden="true" className="mt-0.5 shrink-0" />
+          <p>
+            These switches are not connected to the native service. Data Saver still
+            enforces the rules it already holds.
+          </p>
+        </div>
       </CardContent>
     </Card>
   );
@@ -970,6 +1400,7 @@ function OverviewPage({
   busy,
   onChangeMode,
   processes = [],
+  processIcons = {},
 }) {
   const now = useNow();
   const processUsage = useMemo(() => collectProcessUsage(processes), [processes]);
@@ -986,44 +1417,82 @@ function OverviewPage({
     [notices, evidenceByKey, resolutions, status, processUsage],
   );
 
+  // One icon per application the page names: the live intervention rows and
+  // the audit history. The shell's process icons cover most of them already.
+  const iconNames = useMemo(
+    () => [
+      ...rows.map((row) => row.name),
+      ...status.decisions.map(
+        (decision) => decision.executable || decision.domain,
+      ),
+    ],
+    [rows, status.decisions],
+  );
+  const icons = useApplicationIcons(iconNames, processIcons);
+
   const attentionCount = notices.filter(
     (notice) => resolutions?.[notice.key]?.phase !== "resolved",
   ).length;
 
+  // DS-016 reports the bytes measured since each limit began. A sum over the
+  // rows the bridge sent is the only restricted figure this page can state.
+  const restrictedBytes = status.throttleUsage.reduce(
+    (total, row) => total + row.bytes,
+    0,
+  );
+  const restricted = formatBytes(restrictedBytes);
+
   return (
     <>
+      <StatusStrip
+        status={status}
+        disabled={disabled}
+        busy={busy}
+        onChange={onChangeMode}
+      />
+
       <section
-        className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1fr_1fr]"
+        className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
         aria-label="Data Saver summary"
       >
-        <StatusCard
-          status={status}
-          disabled={disabled}
-          busy={busy}
-          onChange={onChangeMode}
-        />
         <StatCard
           label="Currently throttled"
           icon={ShieldAlert}
+          tone="warning"
           value={status.throttled.length}
           caption="Applications restricted now"
         />
         <StatCard
           label="Interventions today"
-          icon={ShieldCheck}
+          icon={Activity}
+          tone="accent"
           value={countDecisionsToday(status.decisions)}
           caption="Across all applications"
         />
         <StatCard
-          label="Needs attention"
+          label="Data usage restricted"
+          icon={Leaf}
+          tone="active"
+          value={restrictedBytes > 0 ? restricted.value : "—"}
+          unit={restrictedBytes > 0 ? restricted.unit : ""}
+          caption={
+            restrictedBytes > 0
+              ? "Measured since the limit began"
+              : "No measured usage yet"
+          }
+        />
+        <StatCard
+          label="Pending decisions"
           icon={AlertTriangle}
+          tone={attentionCount > 0 ? "danger" : "accent"}
           value={attentionCount}
-          caption="Waiting for a decision"
+          caption="Awaiting your attention"
         />
       </section>
 
       <ActiveInterventionsPanel
         rows={rows}
+        icons={icons}
         onAction={onAction}
         onDismiss={onDismiss}
         onOpen={onOpen}
@@ -1031,10 +1500,9 @@ function OverviewPage({
 
       <TemporaryAllowancesPanel resolutions={resolutions} now={now} />
 
-      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[1.4fr_1fr]">
-        <HistoryPanel decisions={status.decisions} />
-        <PoliciesPanel />
-      </div>
+      <HistoryPanel decisions={status.decisions} icons={icons} />
+
+      <PoliciesPanel />
     </>
   );
 }
@@ -1046,33 +1514,53 @@ function InterventionDetailView({ interventions, interventionKey, onNavigate }) 
 
   if (!notice) {
     return (
-      <section className="saver-panel" aria-labelledby="intervention-missing-title">
-        <div className="saver-panel-head">
-          <div>
-            <h2 id="intervention-missing-title">Intervention no longer live</h2>
-            <p className="saver-panel-caption">
-              Only the live or retained notice can open in full. Its outcome, if
-              any, remains in the recent outcomes audit list.
-            </p>
-          </div>
-        </div>
-        <div className="saver-empty">
-          <strong>This intervention is no longer retained.</strong>
-          <p>
-            It was dismissed or replaced before it opened. Choose another live
-            intervention or return to the overview.
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="saver-empty-action"
-            onClick={() => onNavigate?.("datasaver")}
+      <Card
+        className="gap-0 overflow-hidden py-0 shadow-sm"
+        aria-labelledby="intervention-missing-title"
+      >
+        <CardHeader className="gap-1 px-5 pt-5">
+          <CardTitle
+            id="intervention-missing-title"
+            className="flex items-center gap-2 text-sm"
           >
-            Back to Data Saver overview
-          </Button>
-        </div>
-      </section>
+            <AlertTriangle
+              size={16}
+              strokeWidth={1.9}
+              aria-hidden="true"
+              className="text-muted-foreground"
+            />
+            Intervention no longer live
+          </CardTitle>
+          <CardDescription className="text-xs">
+            Only the live or retained notice can open in full. Its outcome, if any,
+            remains in the recent outcomes audit list.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="p-5">
+          <Empty className="border py-8 md:py-8">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Inbox aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle className="text-sm">
+                This intervention is no longer retained
+              </EmptyTitle>
+              <EmptyDescription className="text-xs">
+                It was dismissed or replaced before it opened. Choose another live
+                intervention or return to the overview.
+              </EmptyDescription>
+            </EmptyHeader>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onNavigate?.("datasaver")}
+            >
+              Back to Data Saver overview
+            </Button>
+          </Empty>
+        </CardContent>
+      </Card>
     );
   }
 
@@ -1100,6 +1588,7 @@ export function DataSaverPage({
   interventionKey = "",
   interventions,
   processes = [],
+  processIcons = {},
 }) {
   const bridgeAvailable = isAvailable();
   const [status, setStatus] = useState(() => normalizeStatus({}));
@@ -1187,10 +1676,13 @@ export function DataSaverPage({
   return (
     <div className="saver-view">
       {!bridgeAvailable && !import.meta.env.DEV ? (
-        <p className="saver-bridge-note" role="status">
-          The native Data Saver service is unavailable in this window. Status and
-          controls cannot be read or changed here.
-        </p>
+        <Alert role="status" className="bg-muted/40">
+          <Info aria-hidden="true" />
+          <AlertTitle>Native Data Saver service unavailable</AlertTitle>
+          <AlertDescription>
+            Status and controls cannot be read or changed in this window.
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       {view === "intervention" ? (
@@ -1202,14 +1694,18 @@ export function DataSaverPage({
       ) : (
         <>
           {commandError ? (
-            <p className="saver-error" role="alert">
-              {commandError}
-            </p>
+            <Alert variant="destructive">
+              <AlertTriangle aria-hidden="true" />
+              <AlertTitle>The mode could not be changed</AlertTitle>
+              <AlertDescription>{commandError}</AlertDescription>
+            </Alert>
           ) : null}
           {error ? (
-            <p className="saver-error" role="alert">
-              {error}
-            </p>
+            <Alert variant="destructive">
+              <AlertTriangle aria-hidden="true" />
+              <AlertTitle>Status could not be read</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           ) : null}
 
           <OverviewPage
@@ -1224,6 +1720,7 @@ export function DataSaverPage({
             busy={busy}
             onChangeMode={changeMode}
             processes={processes}
+            processIcons={processIcons}
           />
         </>
       )}

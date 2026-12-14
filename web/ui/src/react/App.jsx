@@ -566,6 +566,7 @@ export default function App() {
                   onOpenIntervention={openIntervention}
                   interventionKey={interventionKey}
                   processes={telemetry.processes}
+                  processIcons={icons}
                   interventions={{
                     notices,
                     evidenceByKey,
