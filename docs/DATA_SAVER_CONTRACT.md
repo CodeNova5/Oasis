@@ -403,6 +403,11 @@ Enforcement outcomes reuse the shipped vocabulary `EnforcementResult::Status`
 - Failure to write audit never turns a failed enforcement into success; the in-memory decision
   remains authoritative for the current session.
 - Notification mapping: `AppNotification.key = datasaver:<action>:<executableKey>:<domainKey or flowId>:<activityEventId>`.
+  This unique key preserves the evidence and actions for each event. Data Saver also sets an
+  application-level `coalescingKey` (identity id, falling back to normalized executable) so
+  different categories, domains, and actions for one app share the notification cooldown. A
+  suppressed event remains in Activity and audit history; it does not replace the evidence behind
+  an already-delivered notice. The next delivered notice after cooldown carries the folded count.
   `critical` for `failed` enforcement or failed withdrawal (bypasses cooldown and caps), `warning`
   for throttle/block transitions, `info` for notify. `route = TrayAndApp`. Every delivered notice
   carries the application, domain when the confidence allows naming it, the Activity trigger and

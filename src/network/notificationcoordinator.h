@@ -51,6 +51,9 @@ struct AppNotification
     // An empty key falls back to the title and message, so producers that do
     // not care still get exact-repeat suppression.
     QString key;
+    // Optional broader cooldown scope. The unique `key` remains attached to
+       // the delivered notice; this scope only folds related deliveries.
+    QString coalescingKey;
     QString title;
     QString message;
     NotificationPriority priority = NotificationPriority::Info;

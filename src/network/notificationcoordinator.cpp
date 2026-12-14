@@ -60,7 +60,10 @@ NotificationDecision NotificationCoordinator::submit(const AppNotification &noti
                                                       qint64 nowMs)
 {
     NotificationDecision decision;
-    const QString key = notification.effectiveKey();
+    const QString coalescingKey = notification.coalescingKey.trimmed();
+    const QString key = coalescingKey.isEmpty()
+                            ? notification.effectiveKey()
+                            : coalescingKey;
     KeyState &state = m_keys[key];
 
     if (notification.priority == NotificationPriority::Critical) {

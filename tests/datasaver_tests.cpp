@@ -2511,6 +2511,27 @@ void testDataSaverNotifications()
     checkEqual(applied.policyId, appliedNotice.enforcementPolicyId,
                QStringLiteral("the notice links the enforcement policy id"));
 
+    // Different Activity events and domains from one application retain
+    // separate evidence keys but share the app-level delivery cooldown.
+    FlowObservation secondObservation = observation;
+    secondObservation.flow.flowId = QStringLiteral("flow_bbbbbbbbbbbbbbbb");
+    secondObservation.flow.domain = QStringLiteral("challenges.cloudflare.com");
+    secondObservation.trigger.activityCategory = QStringLiteral("consumption");
+    secondObservation.trigger.activityEventId = QStringLiteral("evt_fedcba9876543210");
+    DecisionNotice secondNotice = appliedNotice;
+    secondNotice.observation = secondObservation;
+    const AppNotification secondAppNotice = forDecision(secondNotice);
+    check(applied.key != secondAppNotice.key,
+          QStringLiteral("distinct Activity events keep separate evidence keys"));
+    checkEqual(applied.coalescingKey, secondAppNotice.coalescingKey,
+               QStringLiteral("events from one application share a delivery scope"));
+    NotificationCoordinator appCooldown;
+    check(appCooldown.submit(applied, 1000).deliver,
+          QStringLiteral("the first application notice is delivered"));
+    const NotificationDecision foldedTrigger = appCooldown.submit(secondAppNotice, 2000);
+    check(!foldedTrigger.deliver && foldedTrigger.reason == QStringLiteral("duplicate"),
+          QStringLiteral("a second trigger for the same app is folded during cooldown"));
+
     // The payload a tray or page binds its controls to: key, copy, priority
     // token, action tokens, folded count, and evidence links only.
     const QJsonObject payload = eventPayload(applied, 2);

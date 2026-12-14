@@ -316,6 +316,20 @@ AppNotification forDecision(const DecisionNotice &notice)
 {
     AppNotification notification;
     notification.key = notificationKey(notice.observation, notice.decision);
+    notification.identityId = notice.decision.target.identityId.isEmpty()
+                                  ? notice.observation.process.identityId
+                                  : notice.decision.target.identityId;
+    const QString executable = RuleResolver::normalizeExecutable(
+        notice.observation.process.exeName.isEmpty()
+            ? notice.decision.target.executable
+            : notice.observation.process.exeName);
+    if (!notification.identityId.isEmpty()) {
+        notification.coalescingKey = QStringLiteral("datasaver:application:%1")
+                                         .arg(notification.identityId);
+    } else if (!executable.isEmpty()) {
+        notification.coalescingKey = QStringLiteral("datasaver:executable:%1")
+                                         .arg(executable);
+    }
     const QString application = executableFor(notice);
     notification.title = bounded(titleFor(notice, application), kMaxTitleChars);
     notification.message = messageFor(notice);
@@ -326,9 +340,6 @@ AppNotification forDecision(const DecisionNotice &notice)
                                        ? NotificationPriority::Warning
                                        : NotificationPriority::Info);
     notification.route = NotificationRoute::TrayAndApp;
-    notification.identityId = notice.decision.target.identityId.isEmpty()
-                                  ? notice.observation.process.identityId
-                                  : notice.decision.target.identityId;
     notification.policyId = notice.enforcementPolicyId.isEmpty()
                                 ? notice.decision.decisionId
                                 : notice.enforcementPolicyId;
