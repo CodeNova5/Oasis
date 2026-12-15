@@ -3,7 +3,6 @@ import { Sidebar } from "./components/Sidebar.jsx";
 import { ApplicationDetail } from "./components/ApplicationDetail.jsx";
 import { ApplicationsPage } from "./components/ApplicationsPage.jsx";
 import { DataSaverPage } from "./components/DataSaverPage.jsx";
-import { InterventionStack } from "./components/DataSaverIntervention.jsx";
 import { ProcessTable } from "./components/ProcessTable.jsx";
 import { StagePlaceholder } from "./components/StagePlaceholder.jsx";
 import { SummaryCard } from "./components/SummaryCard.jsx";
@@ -528,24 +527,7 @@ export default function App() {
             />
           ) : (
             <>
-              {
-                // Both Data Saver pages surface live notices themselves: the
-                // overview as a summary and the Interventions page in full. The
-                // shell stack would otherwise show the same notice twice.
-                route.section !== "datasaver" && !previewActive ? (
-                  <InterventionStack
-                    notices={notices}
-                    evidenceByKey={evidenceByKey}
-                    evidenceStates={evidenceStates}
-                    resolutions={resolutions}
-                    onAction={applyNoticeAction}
-                    onDismiss={dismissNotice}
-                    onInspect={openNoticeApplication}
-                    onRetryEvidence={loadNoticeEvidence}
-                    onOpen={openIntervention}
-                  />
-                ) : null
-              }
+              {/* Live Data Saver notices are shown only on the Data Saver pages. */}
               {noticeStatus ? (
                 <p className="notice-status" role="status">
                   {noticeStatus}
