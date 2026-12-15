@@ -325,6 +325,24 @@ function collectProcessUsage(processes) {
  * unique containment match is used, because the overview may report a display
  * name ("Google Chrome") where the throttle reports the executable.
  */
+/**
+ * Maps an executable key to the friendly display name the overview reports
+ * for that application, when a process row supplies one.
+ */
+function collectProcessNames(processes) {
+  const names = {};
+  const visit = (rows) => {
+    for (const row of rows || []) {
+      const key = nameKey(row?.iconKey || row?.name);
+      const label = cleanText(row?.name);
+      if (key && label && !names[key]) names[key] = label;
+      if (Array.isArray(row?.subprocesses)) visit(row.subprocesses);
+    }
+  };
+  visit(processes);
+  return names;
+}
+
 /** The measured bytes since one executable's limit began, or null. */
 function bytesSinceLimit(rows, target) {
   const key = nameKey(target);
@@ -653,13 +671,16 @@ function buildInterventionRows({
   resolutions,
   status,
   processUsage,
+  processNames,
 }) {
   const rows = [];
   const covered = new Set();
 
   for (const notice of notices) {
     const evidence = evidenceByKey?.[notice.key] ?? null;
-    const model = normalizeIntervention({ notice, evidence });
+    const target = cleanText(evidence?.executable);
+    const displayName = processNames?.[nameKey(target)] || "";
+    const model = normalizeIntervention({ notice, evidence, displayName });
     if (!model) continue;
 
     const executable = model.identity.executable;
@@ -689,6 +710,7 @@ function buildInterventionRows({
       evidence: model.evidence,
       evidenceState: evidence ? "ready" : "loading",
       reason: model.reason,
+      explanation: model.explanation,
       model,
       resolution,
       resolved,
@@ -716,6 +738,7 @@ function buildInterventionRows({
       evidence: [],
       evidenceState: "ready",
       reason: "",
+      explanation: "",
       model: null,
       resolution: null,
       resolved: false,
@@ -774,7 +797,7 @@ function ActiveInterventionsPanel({ rows, icons, onAction, onDismiss, onOpen }) 
       <SectionHead
         icon={ShieldAlert}
         title="Active interventions"
-        description="Applications currently restricted by Data Saver. Open a row to see why it was limited."
+        description="Applications and notices Data Saver is handling right now. Open a row to see what was detected."
         badge={
           <StatusBadge tone={rows.length > 0 ? "warning" : "muted"}>
             {rows.length} active
@@ -957,7 +980,7 @@ function ActiveInterventionsPanel({ rows, icons, onAction, onDismiss, onOpen }) 
                           </p>
                         ) : null}
 
-                        {row.reason ? (
+                        {row.explanation || row.reason ? (
                           <div className="mt-3 overflow-hidden rounded-lg border bg-muted/30">
                             <div className="flex items-center gap-2 border-b px-3 py-2">
                               <Info
@@ -967,12 +990,21 @@ function ActiveInterventionsPanel({ rows, icons, onAction, onDismiss, onOpen }) 
                                 className="shrink-0 text-[var(--status-warning)]"
                               />
                               <strong className="text-xs font-semibold">
-                                Why was it throttled?
+                                {row.restricted
+                                  ? "Why was it throttled?"
+                                  : "Why was this noticed?"}
                               </strong>
                             </div>
                             <p className="px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
-                              {row.reason}
+                              {row.explanation || row.reason}
                             </p>
+                            {row.explanation &&
+                            row.reason &&
+                            row.reason !== row.explanation ? (
+                              <p className="border-t px-3 py-2 text-[0.68rem] leading-relaxed text-muted-foreground">
+                                Recorded reason: {row.reason}
+                              </p>
+                            ) : null}
                           </div>
                         ) : null}
 
@@ -1019,7 +1051,7 @@ function ActiveInterventionsPanel({ rows, icons, onAction, onDismiss, onOpen }) 
                             disabled={busy}
                             onClick={() => onDismiss?.(row.noticeKey)}
                           >
-                            Keep throttled
+                            {row.restricted ? "Keep throttled" : "Keep current limit"}
                           </Button>
                         </>
                       ) : null}
@@ -1404,6 +1436,7 @@ function OverviewPage({
 }) {
   const now = useNow();
   const processUsage = useMemo(() => collectProcessUsage(processes), [processes]);
+  const processNames = useMemo(() => collectProcessNames(processes), [processes]);
 
   const rows = useMemo(
     () =>
@@ -1413,8 +1446,9 @@ function OverviewPage({
         resolutions,
         status,
         processUsage,
+        processNames,
       }),
-    [notices, evidenceByKey, resolutions, status, processUsage],
+    [notices, evidenceByKey, resolutions, status, processUsage, processNames],
   );
 
   // One icon per application the page names: the live intervention rows and

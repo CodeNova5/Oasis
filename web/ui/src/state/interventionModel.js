@@ -47,31 +47,49 @@ export const ENFORCEMENT_LABELS = {
  * a sample count, or malicious intent that the native contract cannot back.
  */
 const CATEGORY_VIEWS = {
-  spike: {
-    label: 'Spike',
-    tone: 'warning',
-    explanation:
-      'A short burst of traffic was detected for this application. A spike is unusual for the app; bursts can be normal downloads and are not evidence of harmful activity.',
-  },
-  'high-bandwidth': {
-    label: 'High Bandwidth',
-    tone: 'accent',
-    explanation:
-      'This application sustained a heavy transfer above the high-bandwidth floor. Large transfers can be normal, but sustained throughput matters on a metered connection.',
-  },
-  background: {
-    label: 'Background Usage',
-    tone: 'muted',
-    explanation:
-      'The application moved data while it was not in the foreground. Background sync and updates can be expected, but they are easy to miss on a limited data plan.',
-  },
-  consumption: {
-    label: 'Data Consumption',
-    tone: 'warning',
-    explanation:
-      'The application crossed a data-volume threshold within the rolling window. This measures data volume, not whether the traffic is harmful.',
-  },
+  spike: { label: 'Spike', tone: 'warning' },
+  'high-bandwidth': { label: 'High Bandwidth', tone: 'accent' },
+  background: { label: 'Background Usage', tone: 'muted' },
+  consumption: { label: 'Data Consumption', tone: 'warning' },
 };
+
+/** A readable application name from a display name or an executable name. */
+function applicationLabel(displayName, executable) {
+  const named = text(displayName);
+  if (named) return named;
+  const raw = text(executable);
+  if (!raw) return '';
+  const base = raw.split(/[\\/]/).pop().replace(/\.exe$/i, '').trim();
+  if (!base) return '';
+  return base.charAt(0).toUpperCase() + base.slice(1);
+}
+
+/** Only a state the native summary reported becomes a foreground clause. */
+function foregroundClause(token) {
+  if (token === 'foreground_active') return ' while in the foreground';
+  if (token === 'foreground_idle') return ' while in the foreground but idle';
+  if (token === 'background') return ' while in the background';
+  return '';
+}
+
+/** Event copy that names the application and the state it was seen in. */
+function categoryExplanation(category, app, foregroundToken) {
+  const application = app || 'This application';
+  const clause = foregroundClause(foregroundToken);
+  if (category === 'spike') {
+    return `${application} produced a short burst well above its recent rate${clause}. This is unusual for the app, but bursts can be normal downloads and are not evidence of malicious activity.`;
+  }
+  if (category === 'high-bandwidth') {
+    return `${application} sustained a heavy transfer above the high-bandwidth floor${clause}. Large downloads can be normal; the event is surfaced because sustained throughput can matter on a metered connection.`;
+  }
+  if (category === 'background') {
+    return `${application} moved a notable amount of data while it was not in the foreground. Background sync and updates can be expected, but this use is easy to miss on a limited data plan.`;
+  }
+  if (category === 'consumption') {
+    return `${application} crossed the app-level critical data-volume threshold within the rolling window. This event is about total data consumed, even when throughput is not continuously high.`;
+  }
+  return '';
+}
 
 function text(value) {
   return typeof value === 'string' ? value.trim() : '';
@@ -181,7 +199,7 @@ function statusLabel(action, enforcementStatus, throttleLabel) {
  * `notice` object from the read-only Inspect reply and may be null while the
  * lookup is pending or when the native service cannot return it.
  */
-export function normalizeIntervention({ notice, evidence } = {}) {
+export function normalizeIntervention({ notice, evidence, displayName } = {}) {
   const pushed = notice && typeof notice === 'object' ? notice : {};
   const summary = evidence && typeof evidence === 'object' ? evidence : {};
 
@@ -215,6 +233,8 @@ export function normalizeIntervention({ notice, evidence } = {}) {
           : explicitForeground
             ? explicitForeground
             : 'Not reported';
+
+  const appLabel = applicationLabel(displayName, summary.executable);
 
   const evidenceItems = [];
   if (category.known) {
@@ -261,7 +281,9 @@ export function normalizeIntervention({ notice, evidence } = {}) {
       flowId: text(summary.flowId),
     },
     category,
-    explanation: category.known ? CATEGORY_VIEWS[category.token].explanation : '',
+    explanation: category.known
+      ? categoryExplanation(category.token, appLabel, foregroundToken)
+      : '',
     reason,
     nextSteps,
     action: { token: action, label: ACTION_LABELS[action] || action || 'Not reported' },
