@@ -1,89 +1,43 @@
-## Plan: Integrate Data Saver Intervention UI
+## Plan: App-Centered Rules Page
 
-Recommended approach: make the live Fluent intervention screen the primary in-app Data Saver decision experience. The Data Saver section has two screens: the overview and the single-application intervention page. The overview holds the live intervention list itself, so there is no separate interventions list page and no `datasaver-decisions` route. Rich evidence stays limited to a live notice; historical decisions remain a bounded audit list, not an adaptive evidence surface, until a later phase adds full episode/history mapping.
+Build the React Rules page as a read-only, app-centered view of durable network policies. Keep Data Saver separate. The underlying policy experience should be simplified across the product so users only encounter rules attached to one application; remove PID, publisher, service, group, and schedule concepts rather than merely hiding them in React.
 
 **Steps**
-1. Establish one reusable intervention model and component:
-   - Add `DataSaverIntervention.jsx` under `web/ui/src/react/components/`.
-   - Normalize the pushed/live notice or retained notice evidence into a single view model: identity, category, message, reason, action, direction, throttle rate, enforcement status, volume, peak, foreground state, domain, and TTL.
-   - Map only Spike, High Bandwidth, Background Usage, and Data Consumption. Unknown categories show neutral evidence and no unsupported conclusion.
-   - Format volume in MiB, peak/rate in MiB/s or KiB/s, and state the canonical gentle throttle as 50 KiB/s.
-   - Do not show a Spike baseline multiplier or qualifying-sample count until the native Activity event contract exposes those values.
-   - Reuse the existing Fluent variables, icons, shadcn primitives, dialog/confirmation patterns, and responsive conventions.
-
-2. Replace compact live notice cards with the intervention experience:
-   - Change `NoticeCard.jsx` or retire it after `NoticeStack` adopts the reusable intervention component.
-   - On `datasaver.notice`, resolve the native evidence immediately by key, following the existing read-only Inspect action path if needed, and open/focus the rich live intervention in the app shell.
-   - Preserve the notice key, suppression count, pending action, confirmation state, errors, dismissal, resolution, and tray/shell synchronization.
-   - Keep Allow Once flow-scoped for the existing TTL and require confirmation for Always Allow, a persistent pinned rule.
-   - Retain a small notice status result after dismissal/resolution instead of recreating a mock notice in the history.
-
-3. Fold the old Decisions UI into the overview and one detail page:
-   - Remove the two-column decision list, the generic inspector, and the separate interventions list page.
-   - Remove the `datasaver-decisions` route and its sidebar child. The sidebar keeps one Data Saver item.
-   - The overview lists live interventions with filters, search, and inline actions; the single-application intervention page opens from a row and is the only rich evidence screen.
-   - If no live retained intervention exists, show an honest empty state rather than prototype fixture data.
-   - Leave `datasaver.status.decisions` available to the overview history table and to a later audit-history release; do not infer that each audit decision is still actionable.
-
-4. Reorganize the Data Saver overview around the prototype layout:
-   - First row: a Data Saver status card with the Enforce switch and capture state, then `Currently throttled`, `Interventions today`, and `Needs attention` metric cards.
-   - `Active interventions`: filter chips (All / Throttled / Needs attention), application search, and expandable rows. A row shows the application, category, current bandwidth, status, and inline actions `Allow for 60 min`, `Keep throttled`, and `View details`.
-   - `Temporarily allowed`: a running allow-once allowance with the minutes left.
-   - Bottom grid: a `Recent intervention history` table from the bounded audit decisions, beside display-only `Protection policies` switches.
-   - `View details` opens the single-application intervention page. No list subpage and no duplicate inspector on the overview.
-
-5. Wire live evidence through the existing native boundary:
-   - The native push currently provides notice identity, title, message, priority, actions, TTL, and key, but not enough adaptive evidence for a rich in-app screen.
-   - Extend `eventPayload()` in `src/network/datasavernotification.cpp` to include the existing evidence summary fields, or reuse `performNoticeAction(..., "inspect")` for a read-only native lookup if latency and event ordering are acceptable.
-   - If payload evidence is chosen, reuse `evidenceSummary()` so the bridge does not recompute category, volume, peak, foreground, or domain confidence.
-   - Add the fields to the frontend bridge normalization and keep unknown/missing values explicit.
-   - Version the bridge shape only if keys are added or renamed; preserve unknown-key compatibility.
-
-6. Preserve live, resolution, and failure behavior:
-   - Listen for `datasaver.notice`, `datasaver.notice.inspect`, and `datasaver.notice.resolved` in `App.jsx`.
-   - Deduplicate by notice key and fold repeated evidence as the native ledger does.
-   - Remove resolved actions, show a success/result state, and keep that state until the key is dismissed or replaced.
-   - Tray-applied actions must update the rich screen through `datasaver.notice.resolved`.
-   - Pending, failed, expired, missing evidence, and bridge-unavailable states must be distinct and recoverable.
-
-7. Keep scope boundaries explicit:
-   - No consumption warning/critical episode merge in phase one; only the currently emitted live notice is shown.
-   - No Spike baseline ratio or three-of-five sample copy until the engine schema supports it.
-   - No live placeholders or fixtures in production. Existing prototype fixtures stay in the standalone HTML or development-only code.
-   - Do not change `datasaveraudit.cpp`, Activity thresholds, or policy rules unless live evidence is found to be absent.
-
-8. Add verification coverage:
-   - Unit-test all four category view models, unknown/missing evidence, and MiB/ MiB/s/50 KiB/s formatting.
-   - Test live notices for allow/notify/throttle/block, critical enforcement failures, allow-once, always-allow confirmation, dismissal, resolution, and tray parity.
-   - Test empty, preview, bridge unavailable, stale notice, expired action, and pending/failure states.
-   - Browser-test 320px, 390px, 768px, 1024px, and 1440px widths, plus 125%, 150%, and 200% Windows scaling.
-   - Verify keyboard focus, Escape/Cancel behavior, screen-reader labels, no horizontal overflow, and no mock live telemetry in the built app.
+1. Define the canonical policy shape around one application target (executable path), action (Allow, Block, Throttle), throttle rate when applicable, enabled state, one-time expiration, and enforcement/verification status. Every rule covers both inbound and outbound traffic; remove direction as a user-selectable/model distinction.
+2. Inventory every writer, reader, scheduler, and enforcement path that currently supports PID/publisher/service scopes, groups, or schedules. Remove those concepts consistently from the native editor, React-facing contract, validation, and enforcement path.
+3. Preserve legacy records internally without exposing or enforcing them through the simplified model. Ensure migration/persistence handling never silently broadens legacy PID/publisher/service/group/scheduled rules into app-wide rules or deletes them.
+4. Use `web/ui/docs/netguard_rules_dashboard.html` as the visual mockup/reference when building the React Rules page. Implement it as a read-only app list/detail view, preserving the mockup's intended layout while grounding displayed data and states in the real policy contract. Show app identity, path, action, throttle rate where relevant, expiration, enabled/effective state, and verified/unresolved/error state. Make it clear that this page cannot edit or apply rules.
+5. Keep Data Saver decisions and automation on its separate page; do not conflate Data Saver precedence/profile rules with durable network policies or legacy JSON firewall bundles.
+6. Update policy docs and UI copy to match implemented behavior and limitations; remove claims about removed target types and schedules.
 
 **Relevant files**
-- `web/ui/docs/netguard_intervention_fluent.html` - visual reference; not a runtime data source.
-- `web/ui/src/react/components/NoticeCard.jsx` - replace or retire compact notice rendering.
-- `web/ui/src/react/components/DataSaverPage.jsx` - overview, live intervention entry, and old decision UI removal.
-- `web/ui/src/react/components/ApplicationDetail.jsx` - currently-backed Inspect implementation; may remain for application-detail routes.
-- `web/ui/src/react/App.jsx` - notice events, page routing, and retained in-app view state.
-- `web/ui/src/navigation.js` - one Data Saver sidebar item and the `datasaver-intervention` detail route; no list subpage route.
-- `web/ui/src/bridge/client.js` - read-only inspect and mutating notice actions.
-- `src/ui/webview2/webuibridge.cpp` - status, decision audit, and application evidence bridge.
-- `src/network/datasavernotification.cpp` - live notice payload, evidence summary, and ledger lookup.
-- `src/network/datasaveraudit.cpp` - existing committed evidence and enforcement fields.
-- `src/activity/activityevent.h` and `src/activity/activitydetector.cpp` - category source and threshold definitions.
+- `web/ui/src/navigation.js` — Rules navigation entry.
+- `web/ui/src/react/App.jsx` and `web/ui/src/react/components/StagePlaceholder.jsx` — route registration and current fallback behavior.
+- `web/ui/docs/netguard_rules_dashboard.html` — existing visual mockup to use as the design reference for the React Rules page.
+- `src/network/policy.h` — canonical `NetworkPolicy` fields and `PolicyStore` persistence.
+- `src/network/policyscope.h` and `src/network/policyscope.cpp` — scope support, enforcement notes, and impact summaries.
+- `src/network/policyschedule.h` and associated scheduler implementation — schedule parsing and activation, to remove if confirmed globally.
+- `src/network/policyreconcileplan.cpp` and `src/network/enforcementrestore.cpp` — target resolution and enforcement channel planning.
+- `src/network/networkwidgetpolicies.cpp` and `src/network/policylistdialog.h` — native editor/list behavior to simplify consistently.
+- `web/ui/src/react/components/ApplicationsPage.jsx` — existing app identity/status presentation and currently disabled rule controls.
+- `docs/PRD.md`, `docs/THREAT_MODEL.md`, `docs/DATA_SAVER_AUTOMATION_PRD.md`, and `docs/DATA_SAVER_CONTRACT.md` — product intent, limitations, and terminology to reconcile.
 
 **Verification**
-1. Unit-test live evidence normalization and category-specific copy.
-2. Run `cd web/ui && npm test` and `npm run build`.
-3. Run the existing native Data Saver test targets before/after bridge changes.
-4. Test all live notice actions and tray-resolved updates in the packaged app.
-5. Validate desktop/mobile layouts and Windows scaling against the Fluent prototype.
-6. Confirm no prototype fixture, fabricated metric, unsupported Spike claim, or `MB` copy reaches production.
+1. Add/update policy tests proving app-path Allow/Block/Throttle behavior and direction/rate handling; prove removed scope/group/schedule forms cannot be newly created or accidentally treated as app-wide.
+2. Add migration/persistence tests proving legacy unsupported policies remain inactive and are not silently re-targeted or deleted.
+3. Run focused C++ policy tests and the React UI test/build checks for the Rules route.
+4. Manually verify the page shows truthful enforcement states for active, disabled, unresolved, and failed policies, and exposes no editing/apply controls.
+5. Confirm Data Saver tests and behavior remain unchanged.
 
 **Decisions**
-- The rich Fluent UI replaces the compact in-app notice cards for live interventions.
-- The Decisions list page is removed. The overview owns the intervention list, and the single-application intervention page owns the rich evidence.
-- The sidebar has one Data Saver item; `datasaver-decisions` no longer exists.
-- Live/retained notice evidence owns the rich detail; committed audit history is informational only in phase one.
-- The overview follows the prototype: status and metrics, active interventions, temporary allowances, history and policies.
-- The standalone HTML remains a visual reference and is not converted into a second React implementation.
+- Surface: React Rules page.
+- Initial interaction: read-only inspection, not policy authoring or management.
+- Policy target: one application, based on executable path; app-wide means all traffic from that app, not all apps on the device.
+- Exclude PID, publisher, service, application groups, and schedules across the product/model.
+- Keep Data Saver separate.
+- Every app policy covers both inbound and outbound traffic; direction is not selectable.
+- Keep one-time expiration, but remove recurring schedules.
+- Preserve legacy records internally without displaying or enforcing them through the simplified system.
+
+**Further Considerations**
+1. During implementation, verify every policy consumer honors the legacy-record boundary and never converts old rules into broader app-wide enforcement.
