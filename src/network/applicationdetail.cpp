@@ -206,21 +206,16 @@ QList<Destination> mergeDestinations(const QList<Destination> &destinations)
 QList<ActionState> buildActions(const Input &input)
 {
     const QString path = input.executablePath.trimmed();
-    const bool haveScope = !path.isEmpty() || !input.groupId.trimmed().isEmpty()
-                           || !input.services.isEmpty()
-                           || !input.publisher.trimmed().isEmpty()
-                           || input.pid != 0;
 
     QList<ActionState> actions;
 
     ActionState policy;
     policy.key = QStringLiteral("policy");
     policy.label = QStringLiteral("Create policy…");
-    policy.enabled = haveScope;
-    if (!haveScope) {
+    policy.enabled = !path.isEmpty();
+    if (!policy.enabled) {
         policy.reason = QStringLiteral(
-            "No executable path, group, service, or publisher is known yet, so a "
-            "policy has nothing to target.");
+            "No executable path is known yet, so a policy has nothing to target.");
     }
     actions.append(policy);
 

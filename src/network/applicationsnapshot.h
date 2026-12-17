@@ -34,7 +34,7 @@ struct Snapshot
     QString activity;          // "Foreground", "Background" or "System"
     QString policy;            // "None", "Throttle (Active)", "Block (Active)"
     QString policyToken;       // "none", "restricted" or "blocked"
-    QString rule;              // per-app rule: "allow", "ask" or "block"
+    QString rule;              // per-app rule: "none", "allow", "block", or "throttle"
     QString identity;          // "Confirmed", "Likely", "Possible", "Unknown"
 
     quint64 rxBytesPerSecond = 0;
@@ -69,12 +69,10 @@ struct Connection
 struct Policy
 {
     QString id;
-    QString summary;           // description when present, else scope: target
-    QString scope;
-    QString targetId;
-    QString action;            // Allow, Throttle, Block, ...
-    QString direction;         // Download, Upload, Both
-    QString state;             // Active, Inactive, Expired, Disabled, Unsupported
+    QString summary;           // description when present, else executable path
+    QString targetId;          // executable path
+    QString action;            // Allow, Throttle, or Block
+    QString state;             // Active, Expired, or Disabled
     bool inForce = false;
     QDateTime expiration;
 };
@@ -92,7 +90,7 @@ struct Details
     QString version;
     QString path;
     QDateTime installedAt;
-    QString rule;              // "allow", "ask" or "block"
+    QString rule;              // "none", "allow", "block", or "throttle"
 
     // Session usage; the drawer labels it "This session".
     quint64 uploadedBytes = 0;

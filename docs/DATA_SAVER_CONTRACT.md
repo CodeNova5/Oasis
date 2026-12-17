@@ -4,6 +4,15 @@
 **Implements:** [DATA_SAVER_AUTOMATION_TICKETS.md](DATA_SAVER_AUTOMATION_TICKETS.md) ticket DS-001.
 **Source of intent:** [DATA_SAVER_AUTOMATION_PRD.md](DATA_SAVER_AUTOMATION_PRD.md).
 
+> **Boundary with durable network policies:** This contract describes Data Saver automation only.
+> Data Saver decisions, profile rules, pinned rules, session overrides, and legacy JSON firewall
+> bundles are separate from the durable network policy model. Durable `NetworkPolicy` records
+> (schema version 2) target one executable path with Allow, Block, or Throttle, one optional rate,
+> an enabled switch, and one optional one-time expiration; they cover both inbound and outbound
+> traffic and have no `scope`, `direction`, or `schedule` fields. Legacy stored durable records
+> with removed fields are preserved, hidden, and never enforced. The Rules page shows canonical
+> durable policies only, not Data Saver decisions.
+
 Where the PRD's illustrative JSON and the shipped code disagree, the decision recorded here is
 normative. The PRD snippets use `snake_case`; that is presentation only. Every contract below is
 `camelCase`, matching the shipped `PolicyContract`, `AuditStore`, and WebView bridge payloads.
@@ -231,7 +240,7 @@ fallback. Only a locally validated decision may commit.
 | `origin` | yes | `pinned`, `session`, `profile`, `cache`, `fallback` |
 | `tier` | yes | `1`–`5`, must match `origin` (§5) |
 | `action` | yes | `allow`, `notify`, `notify_then_continue`, `throttle`, `block` |
-| `scope` | yes | `flow`, `domain`, `executable`, `group` |
+| `scope` | yes | Data Saver decision-schema vocabulary (`flow`, `domain`, `executable`, `group`); runtime scope resolves to `executable`, and none of these is a durable policy target |
 | `target` | yes | at least one of `executable`, `identityId`, `flowId`; `domain` required for `domain` scope |
 | `direction` | yes | `download`, `upload`, `both` |
 | `throttle` | when `action = throttle` | §4.2 |
@@ -258,24 +267,28 @@ fallback. Only a locally validated decision may commit.
   capped to `409600` and flagged in the audit.
 - `until` is one of `foreground_change`, `next_notable_event`, `session_end`, `manual_override`;
   default `next_notable_event`.
-- `NetworkPolicy` stores a single `rateBitsPerSecond` and one `direction`. A decision that asks for
-  different RX and TX rates on `both` is rejected until the policy type gains per-direction rates.
+- Durable `NetworkPolicy` (schema version 2) has no direction field: a Throttle rule stores one
+  `rateBitsPerSecond` and covers both inbound and outbound traffic. Data Saver's decision model keeps
+  its own RX/TX `throttle` block and `direction` for temporary automation; when it applies a
+  throttle it uses one rate (`rxBitsPerSecond` when non-zero, else `txBitsPerSecond`) and never
+  writes a durable policy with removed per-direction fields.
 
 ### 4.3 What `notify_then_continue` means
 
 It is not a new persisted action and it is not a block:
 
-| Decision | Persisted form | Enforcement channel | User impact |
+| Decision | Data Saver action form (not a durable `NetworkPolicy`) | Enforcement channel | User impact |
 | --- | --- | --- | --- |
-| `allow` | `NetworkPolicy::Action::Allow` | firewall (only when a user pin or explicit rule requires it) | traffic continues |
+| `allow` | `Action::Allow` | firewall (only when a user pin or explicit rule requires it) | traffic continues |
 | `notify` | `Action::Notify` + `continueAfterNotify: false` | none (advisory) | notice asks the user |
 | `notify_then_continue` | `Action::Notify` + `continueAfterNotify: true` | none (advisory) | notice only; traffic never waits |
 | `throttle` | `Action::Throttle` | QoS upload and/or WinDivert download | rate capped |
 | `block` | `Action::Block` | firewall | traffic stopped |
 
-`Action::Ask` and `Action::NoAction` are legacy and are never produced by Data Saver; a decision that
-names them is rejected. `continueAfterNotify` is persisted in the decision record and audit details,
-not in the policy enum, so the stored policy format version does not change.
+Data Saver decisions and their controls do not create durable app-path rules. `Action::Ask` and
+`Action::Schedule` are legacy durable-policy actions and are never produced by Data Saver; a decision
+that names them is rejected. `continueAfterNotify` is persisted in the decision record and audit
+details, not in any durable policy record.
 
 ### 4.4 Validation guards (fail closed)
 
@@ -289,10 +302,11 @@ not in the policy enum, so the stored policy format version does not change.
    `confidence ≥ 0.85`, `scope = executable`, `domainConfidence` not `weak_inference`/`unknown`,
    `multiplexed = false`, `shared = false`, and `foregroundState ≠ foreground_active`.
 5. **Scope guard.** Firewall, QoS, and WinDivert are keyed by executable path, so a `flow`- or
-   `domain`-scoped throttle/block cannot be enforced without widening to the executable. A
-   domain-scoped automatic block is rejected; the resolver must return `notify_then_continue`
+   `domain`-scoped Data Saver throttle/block cannot be enforced without widening to the executable.
+   A domain-scoped automatic block is rejected; the resolver must return `notify_then_continue`
    instead. A flow-scoped throttle is applied at executable scope and the audit records
-   `"enforcedAt": "executable"` with the reason.
+   `"enforcedAt": "executable"` with the reason. This decision-scope handling applies only to Data
+   Saver automation; durable rules have no scope field and always target one executable path.
 6. **Foreground protection.** Foreground-active traffic is never throttled or blocked by an automatic
    origin. Package installs (`classification = package_install`), protected executables, and
    latency-sensitive UX signals are advisory-only.
@@ -306,27 +320,28 @@ from a pinned rule, a session override, a local profile rule, the cache, or the 
 
 ## 5. Origins, precedence, and the user boundary
 
-| Tier | `origin` | Persisted `NetworkPolicy.source` | Survives Off / Emergency Restore |
+| Tier | `origin` | Data Saver ownership marker | Survives Off / Emergency Restore |
 | --- | --- | --- | --- |
-| 1 | `pinned` | `user` (explicitly pinned flag in `description`/UI) | yes |
+| 1 | `pinned` | `PinnedRuleStore` (Tier 1 pinned decision) | yes |
 | 2 | `session` | not persisted (in-memory override, 60-minute expiry; §6.1) | yes, until the override expires or the session ends |
-| 3 | `profile` | `system` | no |
-| 4 | `cache` | `system` (cached local signature) | no |
+| 3 | `profile` | Data Saver automatic control (`ProfileRule`) | no |
+| 4 | `cache` | Data Saver automatic control (cached local signature) | no |
 | 5 | `fallback` | not persisted (ephemeral decision) | no |
 
-- `PolicyOrigin` in `policy.h` remains the restore boundary: only `source = "user"` is preserved.
-  `"ai"`, `"system"`, `"automatic"`, and `"auto"` are automatic and are withdrawn. Anything else,
-  including an unset source, is preserved.
-- `PolicyDecision.origin` is the runtime discriminator the UI and audit display. It must agree with
-  the stored source: a `pinned` decision with `source != "user"` is rejected; a `profile` decision
-  with `source = "user"` is rejected.
+- `PolicyOrigin` in `policy.h` remains the restore boundary for durable canonical policies: only
+  `source = "user"` is preserved. `"ai"`, `"system"`, `"automatic"`, and `"auto"` are automatic and
+  are withdrawn. Anything else, including an unset source, is preserved.
+- `PolicyDecision.origin` is the runtime discriminator the UI and audit display for Data Saver. It
+  must agree with the Data Saver ownership marker: a `pinned` decision with a non-user-owned
+  `PinnedRuleStore` record is rejected; a `profile` decision cannot claim the user pin store.
 - Conflict reporting: a lower tier that disagrees does not overwrite the winner. The committed
   decision records `conflict.hasConflict = true`, `conflictingTier`, and
   `resolution = "higher_tier_won"`. A pinned rule can never be mutated by a conflict.
 - DS-005 persists pinned and session rules in `src/network/datasaverrules.{h,cpp}` (group
-  `Oasis/DataSaver/PinnedRules`, schema 1) because a `NetworkPolicy` has one scope and cannot express
-  executable + domain. A winning pin is applied through the existing policy/enforcement path by
-  DS-009, so `PolicyOrigin` stays the restore boundary and there is no parallel enforcement engine.
+  `Oasis/DataSaver/PinnedRules`, schema 1) because durable `NetworkPolicy` rules target only one
+  executable path and have no scope/domain fields. A winning pin is applied by Data Saver's own
+  enforcement path through DS-009; it is never written into `PolicyStore` and never appears on the
+  Rules page.
 - The global mode never overrides a pinned rule. `off` suppresses automation evaluation only (§7).
 - DS-006 resolves local signatures with `src/network/datasaverprofiles.{h,cpp}`. The engine reuses
   `EndpointCatalog`/`BandwidthGuard`, emits classification, confidence, matched evidence, detector
@@ -586,7 +601,7 @@ enforcement request.
 | --- | --- |
 | Schema versioning rules | `src/network/policy.h` (`PolicyContract`), `src/network/policy.cpp` (`schemaVersionOk`) |
 | Observation fields | `src/network/flowobservation.{h,cpp}` (`FlowObservation` v1, `FlowObservationBuilder`), `src/network/policy.h` (`ActivityObservation`), `src/network/connectionsnapshot.h` (rates) |
-| Policy action/scope/source | `src/network/policy.h` (`NetworkPolicy`), `src/network/policy.cpp` (`policyOrigin`) |
+| Durable policy action/target/source (schema v2; no scope/direction/schedule) | `src/network/policy.h` (`NetworkPolicy`), `src/network/policy.cpp` (`canonicalPolicyIsValid`, `PolicyStore`), `src/network/rulesview.h` |
 | Rate unit | `NetworkPolicy::rateBitsPerSecond`; `ThrottlePolicyManager::DefaultLimitBitsPerSecond = 409600` |
 | Enforcement outcome vocabulary | `EnforcementResult::Status` (`src/network/enforcementcoordinator.h`) |
 | Channel routing | `plannedChannels()` (`src/network/enforcementrestore.cpp`) |
@@ -603,4 +618,4 @@ enforcement request.
 | Data Saver notices / reversal actions | `src/network/datasavernotification.{h,cpp}` (`DecisionNotice`, `forDecision`, `allowOnce`, `alwaysAllow`) |
 | Mode values | `src/network/datasavermode.{h,cpp}` (`load`/`save`, legacy migration), `NetworkWidget::setDataSaverMode()` |
 | Bridge status shape | `dataSaverStatus()` (`src/ui/webview2/webuibridge.cpp`) |
-| Policy persistence | `PolicyStore` group `Oasis/Policies`, format version 2 |
+| Durable policy persistence (separate from Data Saver) | `PolicyStore` group `Oasis/Policies`, format version 2, canonical app-path rules only; legacy records preserved verbatim and hidden |

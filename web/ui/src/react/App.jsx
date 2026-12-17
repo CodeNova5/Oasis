@@ -4,6 +4,7 @@ import { ApplicationDetail } from "./components/ApplicationDetail.jsx";
 import { ApplicationsPage } from "./components/ApplicationsPage.jsx";
 import { DataSaverPage } from "./components/DataSaverPage.jsx";
 import { ProcessTable } from "./components/ProcessTable.jsx";
+import { RulesPage } from "./components/RulesPage.jsx";
 import { StagePlaceholder } from "./components/StagePlaceholder.jsx";
 import { SummaryCard } from "./components/SummaryCard.jsx";
 import { TrafficChart } from "./components/TrafficChart.jsx";
@@ -570,6 +571,8 @@ export default function App() {
                   application={selectedApplication}
                   onBack={() => navigateTo("applications")}
                 />
+              ) : route.section === "rules" ? (
+                <RulesPage />
               ) : (
                 <StagePlaceholder title={route.title} />
               )}

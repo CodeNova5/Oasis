@@ -456,7 +456,7 @@
   color: var(--status-active);
 }
 
-.apps-badge.is-ask {
+.apps-badge.is-throttle {
   border-color: var(--status-warning-bg);
   background-color: var(--status-warning-bg);
   color: var(--status-warning);

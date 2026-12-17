@@ -955,6 +955,120 @@ void testLegacyMapMigrationPreservesRecords()
     QSettings().clear();
 }
 
+void testRulesViewSnapshot()
+{
+    const QDateTime now = QDateTime::fromString(QStringLiteral("2026-12-17T12:00:00"),
+                                                Qt::ISODate);
+    const QString path = QStringLiteral("C:/Apps/Browser.exe");
+    const QString key = RulesView::normalizedPath(path);
+
+    NetworkPolicy block;
+    block.id = QStringLiteral("p-block");
+    block.targetId = path;
+    block.action = NetworkPolicy::Action::Block;
+    block.source = QStringLiteral("user");
+
+    NetworkPolicy throttle;
+    throttle.id = QStringLiteral("p-throttle");
+    throttle.targetId = QStringLiteral("C:/Apps/Backup.exe");
+    throttle.action = NetworkPolicy::Action::Throttle;
+    throttle.rateBitsPerSecond = 400000;
+    throttle.source = QStringLiteral("user");
+    const QString throttleKey = RulesView::normalizedPath(throttle.targetId);
+
+    NetworkPolicy disabled = makePolicy(QStringLiteral("p-disabled"), QStringLiteral("user"),
+                                        NetworkPolicy::Action::Allow);
+    disabled.enabled = false;
+    NetworkPolicy expired = makePolicy(QStringLiteral("p-expired"), QStringLiteral("user"),
+                                       NetworkPolicy::Action::Allow);
+    expired.expiration = now.addSecs(-60);
+    NetworkPolicy noPath = makePolicy(QStringLiteral("p-nopath"), QStringLiteral("user"),
+                                      NetworkPolicy::Action::Block);
+    noPath.targetId = QStringLiteral("browser.exe");
+
+    PolicyObservation observed;
+    observed.firewallRules << FirewallObservation{ QStringLiteral("Oasis Block"), path, true,
+                                                   false, true, block.id };
+    observed.firewallRules << FirewallObservation{ QStringLiteral("Oasis Block"), path, true,
+                                                   true, true, block.id };
+    observed.throttledPaths.insert(throttleKey);
+    observed.downloadLimits.insert(throttleKey, 400000);
+    observed.throttlePolicyIds.insert(throttleKey, throttle.id);
+
+    QHash<QString, QString> names;
+    names.insert(key, QStringLiteral("Browser"));
+    const RulesView::Snapshot good = RulesView::build(
+        { block, throttle, disabled, expired, noPath }, observed, true, QString(), now, names);
+    checkEqual(good.total, 5, QStringLiteral("the rules view lists every stored canonical policy"));
+    checkEqual(good.allow, 2, QStringLiteral("the summary counts allow rules"));
+    checkEqual(good.block, 2, QStringLiteral("the summary counts block rules"));
+    checkEqual(good.throttle, 1, QStringLiteral("the summary counts throttle rules"));
+    checkEqual(good.enabled, 4, QStringLiteral("the summary counts enabled rules"));
+    checkEqual(good.verified, 2, QStringLiteral("both enforced rules are verified"));
+    checkEqual(good.inactive, 2, QStringLiteral("disabled and expired rules are inactive"));
+    checkEqual(good.unresolved, 1, QStringLiteral("a rule without an executable path is unresolved"));
+    checkEqual(good.failed, 0, QStringLiteral("no enforced rule failed verification"));
+    checkEqual(good.applications, 4, QStringLiteral("the summary counts distinct application paths"));
+    checkEqual(good.rules.at(0).displayName, QStringLiteral("Browser"),
+               QStringLiteral("a known path uses its friendly application name"));
+    checkEqual(good.rules.at(0).verificationToken, QStringLiteral("verified"),
+               QStringLiteral("a block rule with both firewall directions is verified"));
+    checkEqual(good.rules.at(1).effectSummary, QStringLiteral("Throttle to 0.40 Mbit/s"),
+               QStringLiteral("a throttle rule carries its effect summary"));
+    checkEqual(good.rules.at(1).verificationToken, QStringLiteral("verified"),
+               QStringLiteral("a throttle rule with both limits and ownership is verified"));
+    checkEqual(good.rules.at(2).verificationToken, QStringLiteral("inactive"),
+               QStringLiteral("a disabled rule is inactive"));
+    checkEqual(good.rules.at(3).verificationToken, QStringLiteral("inactive"),
+               QStringLiteral("an expired rule is inactive"));
+    checkEqual(good.rules.at(4).verificationToken, QStringLiteral("unresolved"),
+               QStringLiteral("a path without a directory is unresolved"));
+
+    // Missing inbound firewall rule fails verification.
+    PolicyObservation oneWay;
+    oneWay.firewallRules << FirewallObservation{ QStringLiteral("Oasis Block"), path, true,
+                                                 false, true, block.id };
+    const RulesView::Snapshot missingInbound = RulesView::build(
+        { block }, oneWay, true, QString(), now);
+    checkEqual(missingInbound.rules.value(0).verificationToken, QStringLiteral("failed"),
+               QStringLiteral("a block rule missing the inbound firewall rule fails verification"));
+    check(!missingInbound.rules.value(0).reason.isEmpty(),
+          QStringLiteral("a failed rule explains what is missing"));
+
+    // Firewall unavailable fails a firewall rule.
+    const RulesView::Snapshot noFirewall = RulesView::build(
+        { block }, PolicyObservation(), false, QStringLiteral("Firewall unavailable"), now);
+    checkEqual(noFirewall.rules.value(0).verificationToken, QStringLiteral("failed"),
+               QStringLiteral("a firewall rule cannot be verified when the firewall is unavailable"));
+
+    // Throttle rate mismatch and missing owner fail verification.
+    PolicyObservation wrongRate = observed;
+    wrongRate.downloadLimits.insert(throttleKey, 100000);
+    const RulesView::Snapshot mismatch = RulesView::build(
+        { throttle }, wrongRate, true, QString(), now);
+    checkEqual(mismatch.rules.value(0).verificationToken, QStringLiteral("failed"),
+               QStringLiteral("a throttle rule with a different enforced rate fails verification"));
+
+    PolicyObservation wrongOwner = observed;
+    wrongOwner.throttlePolicyIds.insert(throttleKey, QStringLiteral("other"));
+    const RulesView::Snapshot owner = RulesView::build(
+        { throttle }, wrongOwner, true, QString(), now);
+    checkEqual(owner.rules.value(0).verificationToken, QStringLiteral("failed"),
+               QStringLiteral("a throttle rule whose limit belongs to another policy fails verification"));
+
+    // Two active rules for the same path with different actions conflict.
+    NetworkPolicy allowSame;
+    allowSame.id = QStringLiteral("p-allow");
+    allowSame.targetId = path;
+    allowSame.action = NetworkPolicy::Action::Allow;
+    const RulesView::Snapshot conflict = RulesView::build(
+        { block, allowSame }, observed, true, QString(), now);
+    checkEqual(conflict.rules.value(0).verificationToken, QStringLiteral("unresolved"),
+               QStringLiteral("conflicting active rules are unresolved"));
+    checkEqual(conflict.rules.value(1).verificationToken, QStringLiteral("unresolved"),
+               QStringLiteral("both sides of a conflict are unresolved"));
+}
+
 void runPolicyTests()
 {
     testPolicyOriginClassification();
@@ -968,4 +1082,5 @@ void runPolicyTests()
     testCanonicalPolicyContractAndStore();
     testLegacyPoliciesStayHiddenAndPreserved();
     testLegacyMapMigrationPreservesRecords();
+    testRulesViewSnapshot();
 }

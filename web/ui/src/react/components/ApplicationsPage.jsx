@@ -66,7 +66,6 @@ const STATE_LABELS = {
 
 const EVENT_LABELS = {
   allow: "Allow",
-  ask: "Ask",
   block: "Block",
   observe: "Observed",
 };
@@ -193,7 +192,7 @@ function parseNativeActivityEvents(events) {
 
   return events.map((event) => ({
     when: formatEventWhen(event.at),
-    action: ["allow", "ask", "block", "observe"].includes(event.action)
+    action: ["allow", "block", "observe"].includes(event.action)
       ? event.action
       : "observe",
     label: typeof event.label === "string" ? event.label : "",

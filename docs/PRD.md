@@ -4,24 +4,26 @@
 **Status:** Proposed  
 **Target platform:** Windows 10 and Windows 11  
 **Current implementation baseline:** v1.2.0  
-**Last updated:** 2026-11-04
+**Last updated:** 2026-12-17
 
 ## 1. Product Summary
 
-Oasis will help Windows users understand, control, and reduce laptop data consumption. It will identify which applications, services, and application groups are consuming bandwidth; explain the likely reason for that consumption; and apply durable controls that remain effective when a process is restarted, respawned, or replaced by an updater service.
+Oasis will help Windows users understand, control, and reduce laptop data consumption. It will identify which applications are consuming bandwidth; explain the likely reason for that consumption; and apply durable controls that remain effective when a process is restarted, respawned, or replaced by an updater service.
 
 The product combines four capabilities:
 
-1. **Observe:** measure traffic by application, process, service, direction, connection, and time period.
-2. **Explain:** associate traffic with domains, publishers, Windows services, update systems, synchronization jobs, and foreground activity.
-3. **Control:** block, throttle, schedule, exempt, or temporarily pause network activity.
+1. **Observe:** measure traffic by application, process, direction, connection, and time period.
+2. **Explain:** associate traffic with domains, publishers, update systems, synchronization jobs, and foreground activity.
+3. **Control:** allow, block, or throttle one application, with an optional one-time expiration.
 4. **Recommend:** provide transparent, actionable suggestions, with optional AI assistance for unfamiliar activity.
 
 The central product principle is:
 
-> Control the durable activity identity, not only the current PID.
+> Control the durable executable path, not only the current PID.
 
-A PID is temporary. An executable, signed publisher, Windows service, package identity, and related process group are more useful policy targets.
+A PID is temporary. A durable network rule targets one application by its executable path and covers all traffic from that application in both inbound and outbound directions. Allow, Block, and Throttle are the only rule actions; a Throttle rule carries one rate, and a rule may have one optional expiration time. PID, publisher, service, package, application-group, port, protocol, direction, and recurring-schedule targets are not part of the durable policy model. Identity and attribution metadata are used for display, explanation, and recommendations, not as broader policy targets.
+
+Data Saver is a separate feature. Its background automation, precedences, temporary controls, and allowances live on the Data Saver page and in its own stores; they do not create durable network policies. Legacy stored records with removed target types, actions, or schedules are preserved internally, but they are hidden from every surface and are never enforced or widened into app-wide rules.
 
 ## 2. Problem Statement
 
@@ -41,13 +43,13 @@ Existing tools frequently expose a process list or offer a firewall rule, but us
 
 ### 3.1 Primary goals
 
-- Show which applications and services consume bandwidth in near real time.
+- Show which applications consume bandwidth in near real time.
 - Track upload and download consumption accurately enough for user decisions and historical reporting.
 - Identify common update, synchronization, launcher, and system-service activity.
 - Apply upload and download limits that survive process restarts and connection churn.
-- Apply controls to a durable application identity or activity group where possible.
+- Apply durable controls to one executable path, never only to a PID.
 - Give users a clear reason for each alert and recommendation.
-- Allow users to choose notification-only, ask-first, or automatic enforcement behavior.
+- Keep Data Saver's Off and Enforce modes simple; automatic actions are conservative and explained.
 - Preserve user control: every automatic action must be visible, reversible, and logged.
 - Operate locally by default and avoid collecting packet payloads.
 
@@ -56,7 +58,8 @@ Existing tools frequently expose a process list or offer a firewall rule, but us
 - Attribute destinations using passive DNS and TLS SNI metadata when available.
 - Explain uncertainty when attribution is inferred rather than confirmed.
 - Offer optional AI-generated explanations and recommendations from structured metadata.
-- Support schedules such as work hours, gaming sessions, or overnight windows.
+- Support an optional one-time expiration for a temporary rule; recurring schedules are not part of the model.
+- Show each stored rule's application path, action, throttle rate where relevant, optional expiration, enabled state, and verification state.
 - Provide an auditable history of detections, recommendations, actions, and outcomes.
 
 ## 4. Non-goals
@@ -102,11 +105,11 @@ The user wants a quick explanation when the network becomes busy and wants one-c
 
 ### 6.3 Developer
 
-The user wants to distinguish an IDE update, extension download, package manager, Docker image pull, and source-control operation, then set different limits for work and non-work hours.
+The user wants to distinguish an IDE update, extension download, package manager, Docker image pull, and source-control operation, then set a temporary limit with an expiration for the applications that perform them.
 
 ### 6.4 Gamer or media user
 
-The user wants to prevent launchers and background updates from consuming bandwidth during a game or video call, without permanently blocking the launcher.
+The user wants to limit a launcher or updater during a game or video call, without permanently blocking it, by using throttle rules or a temporary rule with an expiration.
 
 ### 6.5 Privacy-conscious user
 
@@ -116,11 +119,11 @@ The user wants local visibility and control without payload inspection or mandat
 
 - **Local first:** observation, policy evaluation, and enforcement work without an internet AI service.
 - **Explain before acting:** an automatic action must have a reason, confidence, and reversal path.
-- **Durable policy over PID reaction:** prefer path, publisher, service, package, and process-group controls.
-- **Least disruption:** throttle before blocking; ask before affecting foreground applications.
+- **Durable policy over PID reaction:** target the executable path. Publisher, service, package, and process evidence inform attribution only and are not policy targets.
+- **Least disruption:** prefer throttle before block; support a one-time expiration for temporary rules.
 - **Honest attribution:** distinguish confirmed, inferred, and unknown information.
-- **Fail visible:** partial enforcement, missing WinDivert, permission failures, and stale rules must be surfaced.
-- **No silent policy drift:** policies must show their scope, rate, schedule, and current enforcement state.
+- **Fail visible:** partial enforcement, missing WinDivert, permission failures, missing firewall rules, rate mismatches, and stale rules must be surfaced.
+- **No silent policy drift:** rules must show their application path, action, rate where relevant, optional expiration, enabled state, and verification state. Legacy stored records must stay hidden and unenforced.
 - **Privacy by default:** retain metadata needed for decisions, not payload content.
 
 ## 8. Functional Requirements
@@ -148,19 +151,13 @@ The system shall derive a stable identity from available evidence:
 - Process parent and child relationships.
 - Hash or version fingerprint when path alone is insufficient.
 
-The identity resolver shall record confidence and resolution failures. Policy matching shall support exact path, publisher, service, package, and application-group scopes.
+The identity resolver shall record confidence and resolution failures. Durable policy matching shall support only the exact executable-path application target; publisher, service, package, and group identity attributes are display and attribution evidence, never policy targets.
 
-### FR-3: Process and activity groups
+### FR-3: Process lineage and respawn handling
 
-The system shall support an activity group containing multiple executable paths and services. A group may include:
+The system shall track parent and child process relationships and detect when a process is replaced or respawned. This evidence explains attribution and helps re-evaluate a path rule when a new process starts at the same executable path.
 
-- A launcher and its updater.
-- A Windows service and its worker processes.
-- A cloud-sync client and its updater.
-- A browser and browser update components.
-- A package manager and its helper processes.
-
-New instances shall inherit the group policy when identity evidence matches. Group membership must be inspectable and editable by the user.
+Process relationships are not policy scopes. There are no user-created application groups, and a rule for one executable path never expands to helper processes or updater services that run at different paths. When a replacement runs from a different path, the UI shall explain that it is not covered by the existing rule and that only a rule for the new application path would cover it.
 
 ### FR-4: Domain attribution
 
@@ -176,7 +173,7 @@ Each destination record shall include:
 - Domain or IP.
 - Source of attribution.
 - First and last seen times.
-- Associated process or group.
+- Associated process or application.
 - Confidence: confirmed, strong inference, weak inference, or unknown.
 
 The system shall handle encrypted DNS, TLS ECH, direct-IP connections, VPNs, and missing metadata without claiming certainty.
@@ -203,7 +200,7 @@ Every classification shall include evidence and confidence. Rules shall be versi
 
 #### Bundled catalog coverage
 
-The bundled catalog (`src/attribution/endpointcatalog.cpp`) compares publisher and product strings case-insensitively by substring, executable names case-insensitively by base name, and domains either exactly or by a leading `*.` wildcard that does not match the bare suffix. A rule matches only when every criterion it carries matches; the most specific rule wins, and a process, signer, or service match outranks a destination-only match. The recommendation each category feeds is stated with it: Windows Update, background transfer, browser updates, package managers, and security throttle; cloud sync schedules; game launchers pause; developer tools and unknown activity review; browsing, communication, remote access, media, and foreground downloads take no action.
+The bundled catalog (`src/attribution/endpointcatalog.cpp`) compares publisher and product strings case-insensitively by substring, executable names case-insensitively by base name, and domains either exactly or by a leading `*.` wildcard that does not match the bare suffix. A rule matches only when every criterion it carries matches; the most specific rule wins, and a process, signer, or service match outranks a destination-only match. The recommendation each category feeds is stated with it: Windows Update, background transfer, browser updates, package managers, and security throttle; cloud sync review; game launchers throttle; developer tools and unknown activity review; browsing, communication, remote access, media, and foreground downloads take no action.
 
 **Windows Update (3 rules).** The `wuauserv` and `dosvc` services plus the known delivery endpoints (`*.windowsupdate.com`, `*.delivery.mp.microsoft.com`, `*.windowsupdate.microsoft.com`). Recommendation: throttle.
 
@@ -213,9 +210,9 @@ The bundled catalog (`src/attribution/endpointcatalog.cpp`) compares publisher a
 
 **Browser (4 rules).** Chrome, Edge, Brave, and Firefox by executable. Without these rules every page load and download was unattributed, since the earlier browser rules matched only update binaries. Recommendation: no action. The streaming CDN rules rank below this process match, so watching a service in a browser still reads Browser.
 
-**Cloud sync (10 rules).** OneDrive and iCloud by signer and product, with iCloud's four components matched by executable as a fallback for incomplete version metadata; Dropbox and Google Drive by executable; Box by endpoint (`*.box.com`, `*.boxcloud.com`); and Norton's signer, because Norton 360's cloud backup is the bulk transfer that signer produces. Recommendation: schedule overnight. Box is matched by endpoint because a publisher substring of "box" would also match "Dropbox, Inc."
+**Cloud sync (10 rules).** OneDrive and iCloud by signer and product, with iCloud's four components matched by executable as a fallback for incomplete version metadata; Dropbox and Google Drive by executable; Box by endpoint (`*.box.com`, `*.boxcloud.com`); and Norton's signer, because Norton 360's cloud backup is the bulk transfer that signer produces. Recommendation: review or throttle. Box is matched by endpoint because a publisher substring of "box" would also match "Dropbox, Inc."
 
-**Game launchers (9 rules).** Steam, Epic Games, Battle.net, Origin, the EA app, Ubisoft Connect, and GOG Galaxy by executable, plus the EA background service and GOG Galaxy service executables that do the downloading. Launchers are matched by executable rather than publisher, since the same publishers sign the games themselves, which are not launcher traffic. Recommendation: pause for an hour.
+**Game launchers (9 rules).** Steam, Epic Games, Battle.net, Origin, the EA app, Ubisoft Connect, and GOG Galaxy by executable, plus the EA background service and GOG Galaxy service executables that do the downloading. Launchers are matched by executable rather than publisher, since the same publishers sign the games themselves, which are not launcher traffic. Recommendation: throttle or block temporarily with an expiration.
 
 **Developer tools (6 rules).** Visual Studio Code, Visual Studio (`devenv.exe`), JetBrains IDEs by signer, Docker registries (`*.docker.io`, `*.docker.com`), and git through both `git.exe` and its `git-remote-https.exe` transport. Docker and git are matched by endpoint or transport because the transfer runs in a helper process. Recommendation: review settings.
 
@@ -242,43 +239,40 @@ CDN rules are destination-only evidence and rank below a process match. Image ho
 
 Two limits are deliberate. Defender's definition downloads normally ride the Windows Update stack, so those bytes can keep that category instead of Security. Norton's signer is catalogued as cloud sync rather than security, because the bulk transfer it produces is Norton 360 cloud backup; its application executable stays Security.
 
-**Foreground downloads and unknown activity.** Neither is a catalog rule. A foreground session with a sustained rate becomes `Foreground download` as a weak inference only when no rule matches, and it takes no action. Anything still unmatched stays `Unknown`, recommends reviewing settings, and keeps the manual policy scopes — path, activity group, service, and publisher — so an unclassified application can still be acted on.
+**Foreground downloads and unknown activity.** Neither is a catalog rule. A foreground session with a sustained rate becomes `Foreground download` as a weak inference only when no rule matches, and it takes no action. Anything still unmatched stays `Unknown`, recommends reviewing settings, and keeps the manual app-path rule target — the executable path — so an unclassified application can still be acted on.
 
 ### FR-6: Policy evaluation
 
-The policy engine shall evaluate:
+The durable policy engine shall evaluate stored app-path rules and their current state:
 
-- Application and group identity.
-- Current rate and cumulative usage.
-- Foreground/background state when available.
-- Activity classification and confidence.
+- Executable path target, action, throttle rate, enabled switch, and optional one-time expiration.
+- Current rate and cumulative usage when deciding whether a rule remains useful.
+- Foreground/background state, activity classification, and confidence as evidence for recommendations.
 - Current network profile and adapter.
-- Schedule settings.
 - User exemptions and manual overrides.
-- Existing firewall and throttle state.
+- Existing firewall and throttle state, including whether required channels are present and attributed.
 
-Policy outcomes shall include allow, notify, ask, throttle, temporary block, persistent block, schedule, or no action.
+Durable rule outcomes are Allow, Block, Throttle, or no rule. Data Saver separately evaluates its own automation decisions for temporary allow, notify, notify-then-continue, throttle, or block actions on its own page; those decisions are not durable rules, do not create recurring schedules, and are not Ask rules.
 
 ### FR-7: Throttling and blocking
 
 The system shall support:
 
-- Upload limits.
-- Download limits.
-- Combined application rate budgets.
-- Temporary limits with expiration.
-- Scheduled limits.
-- Persistent limits.
-- Firewall block and restore.
-- Path-wide application enforcement for current and future instances.
+- Both-direction shaping at one rate per Throttle rule (upload QoS and download WinDivert).
+- Temporary limits with one optional expiration.
+- Persistent limits when no expiration is set.
+- Firewall block, firewall allow, and restore.
+- Application-path enforcement for current and future instances at that path.
+
+Recurring schedules, separate upload/download rates on one rule, and selectable direction are not part of the durable policy model.
 
 The UI shall distinguish upload enforcement, download enforcement, and partial enforcement. If one channel fails, the user must see which channel remains active.
 
 ### FR-8: Respawn and replacement handling
 
-The system shall detect when a process is replaced or respawned and re-evaluate identity-group policy. It shall not rely on killing a PID as the primary control mechanism.
+The system shall detect when a process is replaced or respawned and re-evaluate the app-path rule for that executable. It shall not rely on killing a PID as the primary control mechanism.
 
-When a policy cannot safely match a replacement process, the UI shall explain the limitation and offer a narrower or broader scope.
+When a replacement runs from a different executable path, the UI shall explain that the existing rule does not cover it. There is no publisher, service, or group broadening to inherit; the user can create a rule for the new application path.
 
 ### FR-9: Notifications
 
@@ -289,10 +283,10 @@ Notifications shall support:
 - Automatic throttle or block results.
 - Partial or failed enforcement.
 - Policy expiration.
-- Newly discovered related processes.
+- Process replacement or respawn at a different path that is no longer covered.
 - Attribution changes or low-confidence classification.
 
-Notifications shall be deduplicated and rate-limited. Each notification must provide an action path to inspect, throttle, block, exempt, schedule, or dismiss.
+Notifications shall be deduplicated and rate-limited. Each notification must provide an action path to inspect, throttle, block, exempt, or dismiss. Data Saver notices stay on the Data Saver page and follow their own contract.
 
 ### FR-10: Recommendations and AI assistance
 
@@ -307,7 +301,7 @@ Recommendations shall include:
 - Confidence and evidence.
 - Reversal instructions.
 
-Optional AI assistance may summarize structured metadata and propose actions, but it shall not silently apply policies. The user must approve an AI-proposed enforcement action.
+Optional AI assistance may summarize structured metadata and propose actions, but it shall not silently apply policies. The user must approve an AI-proposed enforcement action. A recommendation can propose only a canonical app-path rule (Allow, Block, or Throttle) with an optional expiration.
 
 ### FR-11: Audit and history
 
@@ -321,15 +315,15 @@ The system shall persist an audit event for:
 - Enforcement request.
 - Enforcement result.
 - Policy change.
-- Process-group membership change.
+- Process replacement or respawn.
 
-Audit records shall include timestamps, scope, reason, result, and relevant error information. Payload content shall not be stored.
+Audit records shall include timestamps, target, action, reason, result, and relevant error information. Payload content shall not be stored.
 
 ### FR-12: Import, export, and recovery
 
-Users shall be able to export and import application groups and policies as versioned JSON. Import shall validate schema, normalize paths, report conflicts, and never silently overwrite existing policies.
+Users shall be able to export and import canonical app-path policies as versioned JSON. Import shall accept only canonical version-2 records, normalize paths, refuse legacy or removed forms instead of widening them, and require explicit user action before replacing an existing policy.
 
-At startup, the application shall verify persisted Windows QoS and firewall state and reconcile stale or missing enforcement records.
+At startup, the application shall verify persisted Windows QoS and firewall state and reconcile stale or missing enforcement records for canonical policies only. Legacy stored records are preserved verbatim and never reconciled, shown, or enforced.
 
 ## 9. User Experience Requirements
 
@@ -347,29 +341,41 @@ The main dashboard shall show:
 
 An application detail view shall show:
 
-- Identity and publisher evidence.
+- Identity and publisher evidence (display and attribution only, not rule targets).
 - Current and historical usage.
-- Related processes and services.
+- Process lineage and respawn evidence.
 - Domains and destinations.
-- Current policy and enforcement channels.
+- Current app-path rule and enforcement channels.
 - Recent audit events.
 - Recommended actions.
 
 ### 9.3 Policy editor
 
-The policy editor shall make scope explicit:
+The policy editor shall target one application by executable path and make that target explicit. It shall show the canonical fields only:
 
-- This PID only.
-- This executable path.
-- This publisher.
-- This Windows service.
-- This application group.
+- Executable path.
+- Action: Allow, Block, or Throttle.
+- Throttle rate when the action is Throttle.
+- Optional one-time expiration.
+- Enabled switch.
+- Effect: all traffic from this application, both inbound and outbound.
 
-It shall show the risk of each scope, expiration, schedule, rate, and direction.
+Direction, recurring schedules, PID, publisher, service, package, group, port, and protocol are not rule options. Legacy stored records are hidden from the editor and are never broadened into app-wide rules.
 
 ### 9.4 Confidence and limitations
 
 The interface shall use plain labels such as `Confirmed`, `Likely`, `Possible`, and `Unknown`. It shall not present a domain or activity classification as fact when only an IP or partial handshake was observed.
+
+### 9.5 Rules page
+
+The React Rules page shall be a read-only view of stored canonical app-path policies. It shall show:
+
+- Application identity, executable name, and full executable path.
+- Action (Allow, Block, or Throttle) and the effect; Throttle rules show their rate.
+- Optional expiration and the enabled/disabled status.
+- Verification state: `Verified`, `Unresolved`, `Failed`, or `Inactive`, with the reason when not verified.
+
+It shall expose no create, edit, enable, disable, or apply control. Changing rules requires the native Oasis policy dialogs. Legacy stored records and Data Saver decisions or allowances shall not appear on this page.
 
 ## 10. Technical Architecture
 
@@ -381,14 +387,17 @@ Capture sources
         |
 Observation normalizer
         |
-Identity resolver
-  path | signer | service | package | process lineage | activity group
+Identity resolver (evidence and display only)
+  path | signer | service | process lineage | package metadata
         |
 Attribution and classification
   domains | endpoints | local rules | confidence | evidence
         |
-Policy engine
-  schedules | thresholds | user overrides | foreground state
+Durable policy engine (app-path rules)
+  target path | Allow/Block/Throttle | rate | one-time expiration | enabled
+        |
+Data Saver (separate page and stores)
+  its own temporary automation decisions, precedence, and allowances
         |
 Enforcement coordinator
   Windows Firewall | Windows QoS | WinDivert | reconciliation/watchdog
@@ -399,17 +408,19 @@ UI, notifications, history, audit, optional AI assistant
 ### 10.1 Suggested new modules
 
 - `src/identity/applicationidentity.*`
-- `src/identity/processgroupmanager.*`
+- `src/identity/processlineage.*`
 - `src/identity/publisherresolver.*`
 - `src/attribution/dnsobserver.*`
 - `src/attribution/tlsobserver.*`
 - `src/attribution/endpointcatalog.*`
-- `src/policy/policyengine.*`
-- `src/policy/policystore.*`
-- `src/policy/enforcementcoordinator.*`
-- `src/audit/auditeventstore.*`
-- `src/recommendation/recommendationengine.*`
-- `src/ai/assistantprovider.*`
+- `src/network/policy.*` and `src/network/policyscope.*`
+- `src/network/policyschedule.*` (one-time expiration only)
+- `src/network/enforcementcoordinator.*`
+- `src/network/policyreconcile.*` and `src/network/rulesview.*`
+- `src/network/auditeventstore.*`
+- `src/attribution/recommendationengine.*`
+- `src/attribution/aiprovider.*`
+- Data Saver modules remain separate under `src/network/datasaver*` and the Data Saver React page.
 
 Existing modules such as `BandwidthGuard`, `ThrottlePolicyManager`, `FirewallManager`, and `NetworkMonitor` should remain reusable enforcement and observation components rather than being replaced wholesale.
 
@@ -450,21 +461,21 @@ ActivityObservation
   confidence
 ```
 
-### Policy
+### Policy (schema version 2)
 
 ```text
 NetworkPolicy
   id
-  scope
-  targetId
-  direction
-  action
-  rateBitsPerSecond
-  schedule
-  expiration
-  source
+  targetId            // one executable path; covers all traffic from that app
+  action              // Allow | Block | Throttle
+  rateBitsPerSecond   // Throttle only; one rate for both directions
+  expiration          // optional one-time expiration; no recurring schedule
+  source              // restore boundary: user, automatic, system, AI, ...
   enabled
+  description
 ```
+
+A stored record that uses a removed field (`scope`, `direction`, `schedule`), a removed action, or a missing executable path is a legacy record. `PolicyStore` preserves it verbatim, hides it from canonical reads, and never widens or enforces it. The Rules page reports canonical rules only, with verification states derived from the live firewall and throttle channels.
 
 ## 12. Privacy and Security Requirements
 
@@ -484,7 +495,7 @@ The first release of this product direction is successful when:
 
 - At least 95% of common test scenarios identify the correct executable path.
 - At least 90% of known updater/sync scenarios receive the correct category or a clearly marked likely category.
-- A path-wide throttle remains effective after the original PID exits and a replacement instance starts.
+- An app-path throttle remains effective after the original PID exits and a replacement instance starts at the same path.
 - Users can determine the top consumer and take an action in under 30 seconds.
 - Automatic actions have a visible explanation and reversible policy record in 100% of tested cases.
 - No raw payload data is stored by default.
@@ -493,17 +504,17 @@ The first release of this product direction is successful when:
 
 ## 14. Rollout Plan
 
-### Phase 1: Durable identity and policy foundation
+### Phase 1: Durable identity and app-path policy foundation
 
-Add identity records, process groups, policy scopes, audit events, and reconciliation while preserving current Data Saver behavior.
+Add canonical single-executable-path policies, optional one-time expiration, audit events, verification, and reconciliation while preserving Data Saver as a separate feature.
 
 ### Phase 2: Better attribution
 
 Add DNS, TLS SNI, endpoint catalogs, confidence scoring, and activity explanations.
 
-### Phase 3: Schedules and resilient enforcement
+### Phase 3: Resilient enforcement and verification
 
-Add temporary and scheduled controls, watchdog verification, replacement-process handling, and policy health status.
+Add temporary one-time expiration, watchdog verification, replacement-process handling, and the read-only Rules page with verified/unresolved/failed/inactive states.
 
 ### Phase 4: Recommendations and optional AI
 
@@ -521,8 +532,8 @@ Run Windows 10/11 compatibility testing, VPN and DNS-encryption testing, bandwid
 | TLS SNI or DNS is hidden | Use confidence levels and retain IP/protocol evidence without false attribution |
 | VPN or proxy hides the final destination | Attribute to the tunnel process and show the limitation |
 | WinDivert is missing or unavailable | Keep upload and firewall controls independent; show partial enforcement |
-| Updaters change executable paths | Use publisher, service, package, lineage, and group identities |
-| Broad policies disrupt important work | Require scope confirmation, prefer throttle, support expiration and emergency restore |
+| Updaters change executable paths | Reconcile the app-path rule and explain when a replacement runs from a different path; there is no publisher/service/group widening |
+| Broad policies disrupt important work | Require explicit application-path confirmation, prefer throttle, support one-time expiration and emergency restore |
 | Remote AI leaks sensitive metadata | Local recommendations first; explicit opt-in, redaction, and provider controls |
 | Policy state diverges from Windows | Startup verification, periodic reconciliation, and audit events |
 
@@ -533,9 +544,10 @@ The product direction is ready for general release when a test machine can demon
 1. A known updater is detected, identified, and explained.
 2. The updater is throttled without terminating it.
 3. The updater spawns a replacement process and remains controlled.
-4. A foreground application is detected but is not automatically throttled under Ask First mode.
-5. A user can apply a temporary download-only, upload-only, or combined limit.
+4. Data Saver Off mode does not automatically throttle; Data Saver stays separate from durable app-path rules.
+5. A user can apply a canonical app-path rule (Allow, Block, or Throttle) with an optional one-time expiration; it covers both inbound and outbound traffic.
 6. A user can restore all automatic controls from one place.
+6a. The Rules page shows verified, unresolved, failed, and inactive states accurately, and has no edit or apply controls.
 7. DNS and visible TLS metadata improve attribution without payload capture.
 8. Hidden or unavailable metadata is shown as unknown or inferred.
 9. A notification links to the relevant application detail and policy action.

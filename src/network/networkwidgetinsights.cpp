@@ -237,23 +237,30 @@ QList<Applications::Snapshot> NetworkWidget::applicationSnapshots() const
         row.policy = Applications::policyLabel(consumer.blocked, consumer.throttled);
         row.policyToken = Applications::policyTokenFor(consumer.blocked,
                                                        consumer.throttled);
-        row.rule = QStringLiteral("allow");
+        row.rule = QStringLiteral("none");
         if (consumer.blocked) {
             row.rule = QStringLiteral("block");
         } else if (snap.isValid()) {
             // The model's activity query carries the name but not the image
-            // path, and the Ask rule the user creates is path-scoped.
+            // path, and every stored rule is path-scoped.
             ActivityQuery policyQuery = snap.query;
             if (policyQuery.executablePath.trimmed().isEmpty())
                 policyQuery.executablePath = consumer.path;
             for (const NetworkPolicy &policy : storedPolicies) {
-                if (!policy.enabled || policy.action != NetworkPolicy::Action::Ask)
+                if (policyActivationAt(policy, now) != PolicyActivationState::Active)
                     continue;
-                if (policy.expiration.isValid() && policy.expiration <= now)
+                if (!ApplicationDetail::policyTargets(policy, policyQuery, consumer.pid))
                     continue;
-                if (ApplicationDetail::policyTargets(policy, policyQuery, consumer.pid)) {
-                    row.rule = QStringLiteral("ask");
+                if (policy.action == NetworkPolicy::Action::Block) {
+                    row.rule = QStringLiteral("block");
                     break;
+                }
+                if (policy.action == NetworkPolicy::Action::Throttle
+                    && row.rule != QStringLiteral("block")) {
+                    row.rule = QStringLiteral("throttle");
+                } else if (policy.action == NetworkPolicy::Action::Allow
+                           && row.rule == QStringLiteral("none")) {
+                    row.rule = QStringLiteral("allow");
                 }
             }
         }
@@ -636,4 +643,51 @@ Applications::Details NetworkWidget::applicationDetails(quint32 pid, const QStri
         details.policies.append(entry);
     }
     return details;
+}
+
+RulesView::Snapshot NetworkWidget::rulesSnapshot() const
+{
+    PolicyObservation observed;
+    if (m_throttlePolicies) {
+        for (const QString &path : m_throttlePolicies->activePaths())
+            observed.throttledPaths.insert(RulesView::normalizedPath(path));
+        for (const QString &path : m_throttlePolicies->autoAppliedPaths())
+            observed.autoAppliedPaths.insert(RulesView::normalizedPath(path));
+        const QHash<QString, QString> attribution = m_throttlePolicies->policyAttribution();
+        for (auto it = attribution.constBegin(); it != attribution.constEnd(); ++it)
+            observed.throttlePolicyIds.insert(RulesView::normalizedPath(it.key()), it.value());
+        const QHash<QString, quint64> limits = m_throttlePolicies->downloadLimits();
+        for (auto it = limits.constBegin(); it != limits.constEnd(); ++it)
+            observed.downloadLimits.insert(RulesView::normalizedPath(it.key()), it.value());
+    }
+
+    bool firewallAvailable = false;
+    QString firewallProblem;
+    if (m_firewall && m_firewall->isInitialized()) {
+        firewallAvailable = true;
+        for (const FirewallRule &rule : m_firewall->listRules(true)) {
+            const QString path = rule.realAppPath.isEmpty() ? rule.appPath : rule.realAppPath;
+            if (path.trimmed().isEmpty()) continue;
+            FirewallObservation observation;
+            observation.name = rule.name;
+            observation.path = path;
+            observation.block = rule.action == NET_FW_ACTION_BLOCK;
+            observation.inbound = rule.direction == NET_FW_RULE_DIR_IN;
+            observation.enabled = rule.enabled;
+            observation.policyId = reconciledPolicyId(rule.description);
+            observed.firewallRules << observation;
+        }
+    } else {
+        firewallProblem = QStringLiteral(
+            "Windows Firewall is unavailable, so this rule could not be verified.");
+    }
+
+    QHash<QString, QString> displayNames;
+    for (const Applications::Snapshot &row : applicationSnapshots()) {
+        if (row.path.trimmed().isEmpty() || row.displayName.trimmed().isEmpty()) continue;
+        displayNames.insert(RulesView::normalizedPath(row.path), row.displayName.trimmed());
+    }
+
+    return RulesView::build(PolicyStore::loadPolicies(), observed, firewallAvailable,
+                            firewallProblem, QDateTime::currentDateTime(), displayNames);
 }

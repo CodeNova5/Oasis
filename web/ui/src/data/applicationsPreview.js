@@ -149,7 +149,7 @@ const APPLICATIONS = [
     path: 'C:\\Windows\\WinSxS\\amd64_microsoft-windows-servicingstack\\TiWorker.exe',
     observed: true,
     state: 'active',
-    rule: 'ask',
+    rule: 'none',
     seed: 3.7,
     downBps: 5.8 * MB,
     upBps: 96 * KB,
@@ -167,12 +167,10 @@ const APPLICATIONS = [
       { host: 'download.windowsupdate.com', address: '13.107.4.88', port: 443, protocol: 'HTTPS', state: 'Established', downBps: 780 * KB, upBps: 4 * KB, lastSeen: 'Now' },
       { host: 'catalog.update.microsoft.com', address: '13.107.4.51', port: 443, protocol: 'HTTPS', state: 'Idle', downBps: 0, upBps: 0, lastSeen: '41s ago' },
     ],
-    policies: [
-      { id: 'ask_2b7e991c', label: 'Ask before limiting', scope: 'Path', detail: 'Advisory policy covers servicing traffic; a notice precedes any limit.', matched: 'Matched 1s ago' },
-    ],
+    policies: [],
     events: [
-      { when: '1s ago', action: 'ask', title: 'Ask policy matched', detail: 'download.windowsupdate.com · background update · notice queued.' },
-      { when: '4m ago', action: 'observe', title: 'Sustained transfer detected', detail: '5.8 MB/s average over the last minute.' },
+      { when: '1s ago', action: 'observe', title: 'Sustained transfer detected', detail: '5.8 MB/s average over the last minute.' },
+      { when: '4m ago', action: 'observe', title: 'Background update observed', detail: 'download.windowsupdate.com · no saved rule covers this application.' },
     ],
   }),
   makeApplication({
@@ -221,7 +219,7 @@ const APPLICATIONS = [
     path: 'C:\\Users\\User\\AppData\\Roaming\\Spotify\\Spotify.exe',
     observed: true,
     state: 'active',
-    rule: 'ask',
+    rule: 'none',
     seed: 5.5,
     downBps: 192 * KB,
     upBps: 24 * KB,
@@ -238,12 +236,10 @@ const APPLICATIONS = [
       { host: 'audio-fa.scdn.co', address: '35.186.224.25', port: 443, protocol: 'HTTPS', state: 'Established', downBps: 180 * KB, upBps: 8 * KB, lastSeen: 'Now' },
       { host: 'spclient.wg.spotify.com', address: '35.186.224.30', port: 443, protocol: 'HTTPS', state: 'Established', downBps: 12 * KB, upBps: 16 * KB, lastSeen: '4s ago' },
     ],
-    policies: [
-      { id: 'ask_7cd201fa', label: 'Ask before limiting', scope: 'Path', detail: 'Advisory policy covers streaming traffic; a notice precedes any limit.', matched: 'Matched 5s ago' },
-    ],
+    policies: [],
     events: [
-      { when: '5s ago', action: 'ask', title: 'Ask policy matched', detail: 'audio-fa.scdn.co · download · media stream.' },
-      { when: '12m ago', action: 'observe', title: 'Foreground media detected', detail: 'Interactive audio playback; no shape applied.' },
+      { when: '5s ago', action: 'observe', title: 'Foreground media detected', detail: 'Interactive audio playback; no shape applied.' },
+      { when: '12m ago', action: 'observe', title: 'Streaming traffic observed', detail: 'audio-fa.scdn.co · no saved rule covers this application.' },
     ],
   }),
   makeApplication({
@@ -309,7 +305,7 @@ const APPLICATIONS = [
       { host: 'dl.dropboxusercontent.com', address: '162.125.4.4', port: 443, protocol: 'HTTPS', state: 'Blocked', downBps: 0, upBps: 0, lastSeen: '6m ago' },
     ],
     policies: [
-      { id: 'fw_block_dropbox', label: 'Firewall block', scope: 'Path', detail: 'Path-wide firewall block applied from the Applications page.', matched: 'In effect' },
+      { id: 'fw_block_dropbox', label: 'Block rule', scope: 'Application', detail: 'Blocks all traffic for this application.', matched: 'In effect' },
     ],
     events: [
       { when: '6m ago', action: 'block', title: 'Firewall block applied', detail: 'Outbound traffic for Dropbox.exe is dropped path-wide.' },
@@ -327,7 +323,7 @@ const APPLICATIONS = [
     path: 'C:\\Program Files\\Contoso\\Backup Agent\\backup-agent.exe',
     observed: true,
     state: 'active',
-    rule: 'ask',
+    rule: 'none',
     seed: 8.4,
     downBps: 40 * KB,
     upBps: 3.2 * MB,
@@ -344,12 +340,10 @@ const APPLICATIONS = [
       { host: 'storage.backup.example', address: '203.0.113.24', port: 443, protocol: 'HTTPS', state: 'Established', downBps: 32 * KB, upBps: 3.1 * MB, lastSeen: 'Now' },
       { host: 'api.backup.example', address: '203.0.113.25', port: 443, protocol: 'HTTPS', state: 'Established', downBps: 8 * KB, upBps: 90 * KB, lastSeen: '8s ago' },
     ],
-    policies: [
-      { id: 'ask_44b1e0d7', label: 'Ask before limiting', scope: 'Path', detail: 'Advisory policy covers backup uploads; a notice precedes any limit.', matched: 'Matched 8s ago' },
-    ],
+    policies: [],
     events: [
-      { when: '8s ago', action: 'ask', title: 'Ask policy matched', detail: 'storage.backup.example · upload · nightly backup.' },
-      { when: '11m ago', action: 'observe', title: 'Upload-heavy traffic observed', detail: '3.2 MB/s sustained for 10 minutes.' },
+      { when: '8s ago', action: 'observe', title: 'Upload-heavy traffic observed', detail: '3.2 MB/s sustained for 10 minutes.' },
+      { when: '11m ago', action: 'observe', title: 'Backup upload observed', detail: 'storage.backup.example · no saved rule covers this application.' },
     ],
   }),
   makeApplication({

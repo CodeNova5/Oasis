@@ -57,6 +57,7 @@
 #include "network/policyscope.h"
 #include "network/topconsumers.h"
 #include "network/policyreconcile.h"
+#include "network/rulesview.h"
 #include "network/testfixtures.h"
 #include "activity/activitydetector.h"
 #include "activity/activityevent.h"

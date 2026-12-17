@@ -31,6 +31,11 @@ export const APP_ROUTES = {
     section: 'application-detail',
     breadcrumbs: ['Network', 'Applications'],
   },
+  rules: {
+    title: 'Rules',
+    section: 'rules',
+    breadcrumbs: ['Protection', 'Rules'],
+  },
 };
 
 export const NAV_GROUPS = [
@@ -56,7 +61,7 @@ export const NAV_GROUPS = [
         route: 'datasaver',
       },
       { id: 'firewall', label: 'Firewall', icon: 'firewall' },
-      { id: 'rules', label: 'Rules', icon: 'rules' },
+      { id: 'rules', label: 'Rules', icon: 'rules', route: 'rules' },
     ],
   },
   {

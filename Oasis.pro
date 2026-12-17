@@ -85,6 +85,7 @@ SOURCES += \
     src/network/recommendationdialog.cpp \
     src/network/aiapprovaldialog.cpp \
     src/network/policyreconcileplan.cpp \
+    src/network/rulesview.cpp \
     src/attribution/dnsobserver.cpp \
     src/attribution/attributionprivacy.cpp \
     src/attribution/activityclassifier.cpp \
@@ -177,6 +178,7 @@ HEADERS += \
     src/network/dashboardpanel.h \
     src/network/policylistdialog.h \
     src/network/policyreconcile.h \
+    src/network/rulesview.h \
     src/network/policyreconcileservice.h \
     src/network/bandwidthlimitsdialog.h \
     src/network/recommendationdialog.h \

@@ -12,6 +12,7 @@
 @import "../data-saver.css" layer(components);
 @import "../applications.css" layer(components);
 @import "../traffic-history.css" layer(components);
+@import "../rules.css" layer(components);
 
 @custom-variant dark (&:is(.dark *));
 

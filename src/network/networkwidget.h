@@ -29,6 +29,7 @@
 #include "enforcementrestore.h"
 #include "policyschedule.h"
 #include "policyreconcile.h"
+#include "rulesview.h"
 #include "auditeventstore.h"
 #include "applicationdetail.h"
 #include "applicationsnapshot.h"
@@ -209,6 +210,9 @@ public:
     // Normalized paths the throttle manager is currently shaping, so a status
     // reader reports what is actually limited rather than what was requested.
     QStringList throttledPaths() const { return m_throttlePolicies ? m_throttlePolicies->activePaths() : QStringList(); }
+    // Read-only Rules page snapshot: stored canonical app-path policies with
+    // their activation and verification state derived from the live channels.
+    RulesView::Snapshot rulesSnapshot() const;
     // Bytes each currently shaped executable has transferred since its limit
     // began, keyed by the same normalized path throttledPaths() returns. The
     // baseline is taken on the first dashboard beat after the limit appears, so

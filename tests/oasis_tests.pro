@@ -64,6 +64,7 @@ SOURCES += \
     ../src/network/policyscope.cpp \
     ../src/network/topconsumers.cpp \
     ../src/network/policyreconcileplan.cpp \
+    ../src/network/rulesview.cpp \
     ../src/activity/activityevent.cpp \
     ../src/activity/activityseries.cpp \
     ../src/activity/activitydetector.cpp \
@@ -112,6 +113,7 @@ HEADERS += \
     ../src/network/policyscope.h \
     ../src/network/topconsumers.h \
     ../src/network/policyreconcile.h \
+    ../src/network/rulesview.h \
     ../src/activity/activityevent.h \
     ../src/activity/activityseries.h \
     ../src/activity/activitydetector.h \

@@ -131,6 +131,14 @@ export function getApplicationDetail({ executable, pid } = {}) {
 }
 
 /**
+ * Read-only Rules page feed: stored app-path policies with their activation
+ * and verification state. It has no matching write method in this bridge.
+ */
+export function getRulesStatus() {
+  return request('rules.status', {}, { timeoutMs: 30000 });
+}
+
+/**
  * Applies one application rule (allow or block) through the native
  * confirmation flow. The native side may show a confirmation dialog and may
  * refuse the change; `result.applied` reports whether it took effect.

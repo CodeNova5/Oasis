@@ -36,6 +36,8 @@
 #include "network/datasavermode.h"
 #include "network/networkmonitor.h"
 #include "network/networkwidget.h"
+#include "network/policyschedule.h"
+#include "network/rulesview.h"
 
 namespace {
 
@@ -1112,14 +1114,14 @@ ApplicationEventBadge applicationEventBadge(const AuditEvent &event)
     case AuditEvent::EventType::UserDecision:
         return { QStringLiteral("Your decision"), QStringLiteral("observe") };
     case AuditEvent::EventType::AutomaticDecision:
-        return { QStringLiteral("Auto decision"), QStringLiteral("ask") };
+        return { QStringLiteral("Auto decision"), QStringLiteral("observe") };
     case AuditEvent::EventType::EnforcementRequest:
         return { QStringLiteral("Enforcement"), QStringLiteral("observe") };
     case AuditEvent::EventType::EnforcementResult:
         if (result.contains(QLatin1String("fail")))
-            return { QStringLiteral("Enforcement failed"), QStringLiteral("ask") };
+            return { QStringLiteral("Enforcement failed"), QStringLiteral("observe") };
         if (result.contains(QLatin1String("partial")))
-            return { QStringLiteral("Enforcement partial"), QStringLiteral("ask") };
+            return { QStringLiteral("Enforcement partial"), QStringLiteral("observe") };
         return { QStringLiteral("Enforcement applied"), QStringLiteral("allow") };
     case AuditEvent::EventType::PolicyChange:
         return { QStringLiteral("Policy changed"), QStringLiteral("observe") };
@@ -1292,6 +1294,75 @@ QJsonObject applicationRuleReply(const QJsonValue &id, const QJsonObject &params
     return okReply(id, result);
 }
 
+// Read-only Rules page: stored canonical app-path policies plus the live
+// verification state. No edit or apply method is exposed by this feed.
+QJsonObject rulesStatusJson(NetworkWidget *network)
+{
+    const QDateTime now = QDateTime::currentDateTime();
+    const RulesView::Snapshot snapshot = network->rulesSnapshot();
+
+    QJsonArray rows;
+    for (const RulesView::Rule &rule : snapshot.rules) {
+        QJsonObject row;
+        row.insert(QStringLiteral("id"), rule.id);
+        row.insert(QStringLiteral("targetId"), rule.targetId);
+        row.insert(QStringLiteral("executable"), rule.executable);
+        row.insert(QStringLiteral("displayName"), rule.displayName);
+        row.insert(QStringLiteral("action"), rule.actionToken);
+        row.insert(QStringLiteral("actionLabel"), rule.actionLabel);
+        row.insert(QStringLiteral("effectSummary"), rule.effectSummary);
+        row.insert(QStringLiteral("rateBitsPerSecond"),
+                   QJsonValue(static_cast<qint64>(rule.rateBitsPerSecond)));
+        row.insert(QStringLiteral("rateText"), rule.rateText);
+        row.insert(QStringLiteral("expiration"),
+                   rule.expiration.isValid()
+                       ? rule.expiration.toUTC().toString(Qt::ISODate)
+                       : QString());
+        row.insert(QStringLiteral("expirationSummary"),
+                   policyExpirationSummary(rule.expiration, now));
+        row.insert(QStringLiteral("enabled"), rule.enabled);
+        row.insert(QStringLiteral("activation"),
+                   policyActivationName(rule.activation));
+        row.insert(QStringLiteral("activationLabel"), rule.activationLabel);
+        row.insert(QStringLiteral("verification"), rule.verificationToken);
+        row.insert(QStringLiteral("verificationLabel"), rule.verificationLabel);
+        row.insert(QStringLiteral("reason"), rule.reason);
+        row.insert(QStringLiteral("description"), rule.description);
+        row.insert(QStringLiteral("source"), rule.source);
+        rows.append(row);
+    }
+
+    QJsonObject summary;
+    summary.insert(QStringLiteral("total"), snapshot.total);
+    summary.insert(QStringLiteral("allow"), snapshot.allow);
+    summary.insert(QStringLiteral("block"), snapshot.block);
+    summary.insert(QStringLiteral("throttle"), snapshot.throttle);
+    summary.insert(QStringLiteral("enabled"), snapshot.enabled);
+    summary.insert(QStringLiteral("verified"), snapshot.verified);
+    summary.insert(QStringLiteral("unresolved"), snapshot.unresolved);
+    summary.insert(QStringLiteral("failed"), snapshot.failed);
+    summary.insert(QStringLiteral("inactive"), snapshot.inactive);
+    summary.insert(QStringLiteral("applications"), snapshot.applications);
+
+    QJsonObject result;
+    result.insert(QStringLiteral("readOnly"), true);
+    result.insert(QStringLiteral("firewallAvailable"), snapshot.firewallAvailable);
+    result.insert(QStringLiteral("generatedAt"), now.toUTC().toString(Qt::ISODate));
+    result.insert(QStringLiteral("rules"), rows);
+    result.insert(QStringLiteral("summary"), summary);
+    return result;
+}
+
+QJsonObject rulesStatusReply(const QJsonValue &id, ServiceHost *services)
+{
+    NetworkWidget *network = services ? services->network() : nullptr;
+    if (!network) {
+        return errorReply(id, QStringLiteral("services_unavailable"),
+                          QStringLiteral("The Rules services are not running."));
+    }
+    return okReply(id, rulesStatusJson(network));
+}
+
 } // namespace
 
 WebUiBridge::WebUiBridge(ICoreWebView2 *webView, ServiceHost *services, QObject *parent)
@@ -1346,6 +1417,22 @@ WebUiBridge::WebUiBridge(ICoreWebView2 *webView, ServiceHost *services, QObject 
                         message.insert(QStringLiteral("payload"), payload);
                         postToPage(message);
                     });
+            // The Rules page is read-only; it re-reads the snapshot when the
+            // native policy set or reconciliation result changes.
+            connect(network, &NetworkWidget::policiesChanged, this, [this]() {
+                QJsonObject message;
+                message.insert(QStringLiteral("event"), QStringLiteral("rules.changed"));
+                message.insert(QStringLiteral("payload"), QJsonObject());
+                postToPage(message);
+            });
+            connect(network, &NetworkWidget::policyReconciliationFinished, this,
+                    [this](const ReconciliationReport &) {
+                        QJsonObject message;
+                        message.insert(QStringLiteral("event"),
+                                       QStringLiteral("rules.changed"));
+                        message.insert(QStringLiteral("payload"), QJsonObject());
+                        postToPage(message);
+                    });
         }
     }
 
@@ -1391,8 +1478,9 @@ void WebUiBridge::handleMessageJson(const QString &json)
     // on the next event-loop turn, so this WebView2 callback returns at once and
     // a slow read cannot hold up the page's other requests. The page correlates
     // replies by id, so a later answer is still accepted in order.
-    if (request.value(QStringLiteral("method")).toString()
-        == QLatin1String("applications.status")) {
+    const QString asyncMethod = request.value(QStringLiteral("method")).toString();
+    if (asyncMethod == QLatin1String("applications.status")
+        || asyncMethod == QLatin1String("rules.status")) {
         const QJsonValue id = request.value(QStringLiteral("id"));
         const QJsonValue paramsValue = request.value(QStringLiteral("params"));
         if (!paramsValue.isUndefined() && !paramsValue.isNull()
@@ -1403,9 +1491,12 @@ void WebUiBridge::handleMessageJson(const QString &json)
         }
         const QJsonObject params = paramsValue.toObject();
         QPointer<WebUiBridge> self(this);
-        QTimer::singleShot(0, this, [self, id, params]() {
-            if (self)
+        QTimer::singleShot(0, this, [self, id, params, asyncMethod]() {
+            if (!self) return;
+            if (asyncMethod == QLatin1String("applications.status"))
                 self->postToPage(applicationsStatus(id, params, self->m_services));
+            else
+                self->postToPage(rulesStatusReply(id, self->m_services));
         });
         return;
     }
@@ -1498,6 +1589,8 @@ QJsonObject WebUiBridge::dispatch(const QJsonObject &request, ServiceHost *servi
         return applicationDetailReply(id, paramsValue.toObject(), services);
     if (method == QStringLiteral("applications.rule"))
         return applicationRuleReply(id, paramsValue.toObject(), services);
+    if (method == QStringLiteral("rules.status"))
+        return rulesStatusReply(id, services);
     if (method == QStringLiteral("overview.icon")) {
         const QString name = paramsValue.toObject()
                                  .value(QStringLiteral("name"))

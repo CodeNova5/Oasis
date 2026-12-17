@@ -13,7 +13,8 @@ export function StagePlaceholder({ title }) {
           available in the packaged application.
         </p>
         <p style={{ marginTop: "var(--space-3)" }}>
-          Overview, Data Saver, and Applications are available today.
+          Overview, Data Saver, Traffic history, Applications, and Rules are
+          available today.
         </p>
       </div>
     </section>

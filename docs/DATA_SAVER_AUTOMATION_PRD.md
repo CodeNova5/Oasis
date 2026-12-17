@@ -3,7 +3,7 @@
 **Document type:** Product Requirements Document
 **Status:** Proposed
 **Target platform:** Windows 10 and Windows 11
-**Last updated:** 2026-11-23
+**Last updated:** 2026-12-17
 **Implementation baseline:** Existing Oasis observation, identity, attribution, Activity events, policy store, enforcement coordinator, audit log, notification coordinator, and optional AI explanation layers
 
 ## 1. Purpose
@@ -26,17 +26,19 @@ This feature uses existing Oasis components instead of introducing duplicate imp
 
 | Concern | Existing integration |
 | --- | --- |
-| Process identity | `ApplicationIdentity`, publisher resolver, service resolver, process lineage, and process groups |
+| Process identity (evidence only) | `ApplicationIdentity`, publisher resolver, service resolver, and process lineage; no group policy targets |
 | Activity classification | `Activity::Detector`, `Activity::Event`, endpoint catalog, and activity classifier |
-| Policy persistence | `NetworkPolicy` and `PolicyStore` |
-| Policy activation | `PolicyScheduler` |
+| Durable policy persistence (separate feature) | `NetworkPolicy` (schema v2) and `PolicyStore` hold canonical app-path Allow/Block/Throttle rules only; Data Saver decisions, profile rules, pinned rules, and session overrides use their own stores and never write durable policy records |
+| Durable rule expiration (separate feature) | `PolicyScheduler` watches one-time expiration for canonical durable rules; Data Saver controls use their own session/decision expiry |
 | Enforcement | `EnforcementCoordinator`, firewall, QoS, and WinDivert managers |
 | Audit | `AuditEvent` and `AuditEventStore` |
 | Notifications | `NotificationCoordinator` |
 | AI settings/provider | `AiProviderSettings`, `AiProvider`, and `OpenAiCompatibleProvider` |
 | Privacy | `AttributionPrivacySettings` and destination redaction helpers |
 
-The new policy engine may reuse `NetworkPolicy.action`, but it must not assume `AI` or `automatic` policy origins have already been validated. The policy and audit schemas remain versioned.
+The Data Saver policy engine uses its own decision model, precedence, and action vocabulary below. It must not assume `AI` or `automatic` origins have already been validated, and it must not write records into the durable `PolicyStore`.
+
+**Boundary with durable network policies.** The canonical durable model (schema version 2) stores one executable path, one action (`Allow`, `Block`, or `Throttle`), an optional rate, an enabled switch, and an optional one-time expiration. Every durable rule covers all traffic from that application in both inbound and outbound directions. It has no `scope`, `direction`, `schedule`, or recurring-window field; it has no Ask, Notify, or Schedule action; and it does not consume legacy JSON firewall policy bundles. Data Saver decisions, profile rules, pinned rules, and session allowances on this page are temporary automation and are kept separate from durable rules. Legacy stored durable records with removed fields are preserved, hidden from every surface, and never enforced or widened into app-wide rules.
 
 ## 3. Goals
 
@@ -59,6 +61,7 @@ The new policy engine may reuse `NetworkPolicy.action`, but it must not assume `
 - Blocking package installs solely because Activity raised a card for them.
 - Sending raw packets, file payloads, complete process histories, or packet bodies to cloud AI.
 - Using AI output to bypass policy validation or scope checks.
+- Treating a Data Saver decision, profile rule, pinned allowance, legacy stored policy, or legacy JSON firewall bundle as a durable app-path network policy.
 
 ## 5. Modes
 
@@ -157,6 +160,8 @@ The policy engine may apply the resolved action immediately; notification-only d
 
 Policy resolution is deterministic and uses the first winning tier. Later tiers may supply defaults but cannot override a higher tier.
 
+These tiers apply to Data Saver automation only. They are not durable `NetworkPolicy` records and do not appear on the Rules page.
+
 | Priority | Tier | Match | Default TTL | Override behavior |
 | --- | --- | --- | --- | --- |
 | 1 | User pinned rule | Executable + domain or wildcard | Persistent | Highest priority; records conflict when lower tiers disagree |
@@ -197,7 +202,7 @@ Every cache entry is invalidated when executable version changes or the evidence
 
 ## 11. Policy Decision Contract
 
-AI, local rules, profile rules, and fallback all produce the same `PolicyDecision`.
+AI, local rules, profile rules, and fallback all produce the same Data Saver `PolicyDecision`. This schema is the Data Saver automation contract, not the durable `NetworkPolicy` schema. Its `scope` and `throttle` values describe a temporary Data Saver decision; the runtime decision scope is executable and any applied control belongs to Data Saver, not to durable rules.
 
 ```json
 {
@@ -234,11 +239,11 @@ AI, local rules, profile rules, and fallback all produce the same `PolicyDecisio
 }
 ```
 
-Allowed enums:
+Allowed enums in this Data Saver decision schema:
 
 - Classification: `app_update`, `extension_update`, `package_install`, `ai_inference`, `media_stream`, `telemetry`, `policy_action`, `unknown`.
-- Action: `allow`, `notify`, `notify_then_continue`, `throttle`, `block`.
-- Scope: `flow`, `domain`, `executable`, `group`.
+- Action: `allow`, `notify`, `notify_then_continue`, `throttle`, `block`. These are Data Saver decisions; durable `NetworkPolicy` accepts only `Allow`, `Block`, and `Throttle`.
+- Scope: `flow`, `domain`, `executable`, `group` (decision-schema vocabulary only; runtime Data Saver decisions resolve at executable scope, and none of these is a durable policy target).
 - Throttle `until`: `foreground_change`, `next_notable_event`, `session_end`, `manual_override`.
 
 Unknown AI values reject the decision. Missing required fields reject it. A low-confidence decision is capped at `notify` or `notify_then_continue`.
@@ -432,7 +437,7 @@ Tests must cover:
 - Policy precedence and conflict resolution.
 - Foreground/background classification transitions.
 - Cache key bucket boundaries and invalidation.
-- Flow, executable, domain, and group scope matching.
+- Data Saver decision-schema scope parsing and executable-scope enforcement (without adding durable scope targets).
 - Multiplexed CDN and ECH fallback behavior.
 - Activity episode dedupe and re-evaluation.
 - Local signature matches and unknown signatures.
