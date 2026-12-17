@@ -1,28 +1,11 @@
 /**
  * @file   policyschedule.h
- * @brief  When a stored policy is currently in force (NG-023).
+ * @brief  When a stored policy is currently in force.
  *
  * Activation is derived, never persisted: a policy's stored `enabled` flag is
- * the user's switch, while its expiration and recurring window decide whether
- * the policy is in force right now. That means a boundary that passed while the
- * application was closed needs no special recovery path — evaluating once at
- * startup produces the correct state instead of waiting for the next boundary.
- *
- * Recurring windows are evaluated in local time. The supported forms are:
- *
- *   "" or "always" or "*"        always in force
- *   "work-hours"                 Monday-Friday, 09:00-17:00
- *   "overnight"                  22:00-06:00 every day (crosses midnight)
- *   "HH:MM-HH:MM"                every day, may cross midnight
- *   "<days> HH:MM-HH:MM"         a single day, a list ("Mon,Wed,Fri"), or a
- *                                range ("Mon-Fri", including a wrap such as
- *                                "Fri-Mon"); day names are case-insensitive and
- *                                may be three-letter or full
- *
- * An unrecognised window is reported as `Unsupported` rather than silently
- * treated as always-on or always-off, so a typo cannot change enforcement
- * without the caller seeing why. Network-profile conditions are not modelled
- * yet; a schedule that asks for them is `Unsupported`.
+ * the user's switch, and its optional one-time expiration decides whether a
+ * policy that is switched on has already lapsed. Recurring schedules are not
+ * part of the simplified model.
  *
  * @author Codebuff
  */
@@ -43,21 +26,12 @@ class QTimer;
 
 // ─── Activation ─────────────────────────────────────────────────────────────
 enum class PolicyActivationState {
-    Active,       // in force now
-    Inactive,     // enabled, but outside its recurring window
-    Expired,      // its expiration has passed
-    Disabled,     // the user's switch is off
-    Unsupported   // the schedule cannot be understood
+    Active,       // enabled and not expired
+    Expired,      // its one-time expiration has passed
+    Disabled      // the user's switch is off
 };
 
 QString policyActivationName(PolicyActivationState state);
-
-// True only when `schedule` is understood and `now` is inside its window.
-bool scheduleWindowActive(const QString &schedule, const QDateTime &now);
-
-// True when the window can be parsed. Empty means "no recurring window" and
-// is supported, so an editor can validate optional input without evaluating it.
-bool scheduleIsSupported(const QString &schedule);
 
 PolicyActivationState policyActivationAt(const NetworkPolicy &policy, const QDateTime &now);
 
@@ -80,12 +54,12 @@ struct PolicyActivation
 Q_DECLARE_METATYPE(PolicyActivationState)
 Q_DECLARE_METATYPE(PolicyActivation)
 
-// ─── Scheduler ──────────────────────────────────────────────────────────────
-// Re-evaluates the stored policies on a timer. The first evaluation happens
-// when start() is called, so a policy that expired or left its window while the
-// application was not running is reported straight away. `activationChanged` is
-// emitted only when a policy's state actually moved (and for every policy on
-// the first evaluation, because nothing was known before it).
+// ─── Expiration watcher ─────────────────────────────────────────────────────
+// Re-evaluates the stored policies on a timer so a policy that expired while
+// the application was closed or running is reported straight away.
+// `activationChanged` is emitted only when a policy's state actually moved
+// (and for every policy on the first evaluation, because nothing was known
+// before it).
 class PolicyScheduler : public QObject
 {
     Q_OBJECT
@@ -113,8 +87,7 @@ public:
 signals:
     void activationChanged(const NetworkPolicy &policy, PolicyActivationState state,
                            const QString &reason);
-    void evaluationFinished(int active, int inactive, int expired, int disabled,
-                            int unsupported);
+    void evaluationFinished(int active, int expired, int disabled);
 
 private:
     QTimer *m_timer = nullptr;

@@ -591,36 +591,42 @@ Applications::Details NetworkWidget::applicationDetails(quint32 pid, const QStri
     const QList<NetworkPolicy> storedPolicies = PolicyStore::loadPolicies();
     const QDateTime now = QDateTime::currentDateTimeUtc();
 
-    details.rule = QStringLiteral("allow");
-    if (m_firewall && !details.path.isEmpty() && m_firewall->isBlocked(details.path)) {
+    // The current rule comes from the active stored policies, or from a manual
+    // firewall block when no policy covers the application. There is no Ask
+    // state: the simplified model only has Allow, Block, and Throttle.
+    details.rule = QStringLiteral("none");
+    if (m_firewall && !details.path.isEmpty() && m_firewall->isBlocked(details.path))
         details.rule = QStringLiteral("block");
-    } else {
-        for (const NetworkPolicy &policy : storedPolicies) {
-            if (!policy.enabled || policy.action != NetworkPolicy::Action::Ask)
-                continue;
-            if (policy.expiration.isValid() && policy.expiration <= now)
-                continue;
-            if (ApplicationDetail::policyTargets(policy, query, pid)) {
-                details.rule = QStringLiteral("ask");
-                break;
-            }
+    for (const NetworkPolicy &policy : storedPolicies) {
+        if (!ApplicationDetail::policyTargets(policy, query, pid))
+            continue;
+        if (policyActivationAt(policy, now) != PolicyActivationState::Active)
+            continue;
+        if (policy.action == NetworkPolicy::Action::Block) {
+            details.rule = QStringLiteral("block");
+            break;
+        }
+        if (policy.action == NetworkPolicy::Action::Throttle) {
+            if (details.rule != QStringLiteral("block"))
+                details.rule = QStringLiteral("throttle");
+        } else if (policy.action == NetworkPolicy::Action::Allow) {
+            if (details.rule != QStringLiteral("block")
+                && details.rule != QStringLiteral("throttle"))
+                details.rule = QStringLiteral("allow");
         }
     }
 
     // Every stored policy that targets this application, not only the one that
     // decides the current rule. The activation state is the scheduler's, so a
-    // disabled or out-of-window policy is listed as such instead of looking
-    // enforced.
+    // disabled or expired policy is listed as such instead of looking enforced.
     for (const NetworkPolicy &policy : storedPolicies) {
         if (!ApplicationDetail::policyTargets(policy, query, pid))
             continue;
         Applications::Policy entry;
         entry.id = policy.id;
         entry.summary = ApplicationDetail::policySummaryText(policy);
-        entry.scope = policy.scope;
         entry.targetId = policy.targetId;
         entry.action = ApplicationDetail::actionLabel(policy.action);
-        entry.direction = ApplicationDetail::directionLabel(policy.direction);
         const PolicyActivationState state = policyActivationAt(policy, now);
         entry.state = policyActivationName(state);
         if (!entry.state.isEmpty())

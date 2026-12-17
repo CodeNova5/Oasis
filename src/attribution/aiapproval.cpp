@@ -9,26 +9,26 @@
 
 namespace {
 
-QString normalizedScope(const QString &scope)
+bool targetLooksLikePath(const QString &target)
 {
-    const QString key = scope.trimmed().toLower();
-    if (key == QLatin1String("executable")) return QStringLiteral("path");
-    return key;
-}
-
-bool scopeIsApprovable(const QString &scope)
-{
-    const QString key = normalizedScope(scope);
-    return key == QLatin1String("path") || key == QLatin1String("group")
-        || key == QLatin1String("service") || key == QLatin1String("publisher")
-        || key == QLatin1String("pid");
+    return !target.trimmed().isEmpty();
 }
 
 bool isEnforceableAction(NetworkPolicy::Action action)
 {
     return action == NetworkPolicy::Action::Throttle
-        || action == NetworkPolicy::Action::Block
-        || action == NetworkPolicy::Action::Schedule;
+        || action == NetworkPolicy::Action::Block;
+}
+
+bool isExecutablePathTarget(const QString &targetId)
+{
+    const QString target = targetId.trimmed();
+    if (target.isEmpty()) return false;
+    // A canonical policy target is a file path. A stored recommendation may
+    // carry an old bare token (a PID, a group id, a publisher); approving that
+    // would silently change its meaning, so it is refused.
+    return target.contains(QLatin1Char('/')) || target.contains(QLatin1Char('\\'))
+        || target.endsWith(QStringLiteral(".exe"), Qt::CaseInsensitive);
 }
 
 } // namespace
@@ -85,59 +85,45 @@ QList<AiApprovalDuration> aiApprovalDurations()
             AiApprovalDuration::OneWeek, AiApprovalDuration::UntilRemoved};
 }
 
-// ─── Scope ─────────────────────────────────────────────────────────────────
+// ─── Application target ────────────────────────────────────────────────────
 
-QString aiApprovalScopeDisplayName(const QString &scope)
+QList<AiApprovalOption> aiApprovalOptions(const RecommendationContext &context,
+                                          const Recommendation &recommendation)
 {
-    const QString key = normalizedScope(scope);
-    if (key == QLatin1String("pid"))       return QStringLiteral("This process only (PID)");
-    if (key == QLatin1String("path"))      return QStringLiteral("This executable path");
-    if (key == QLatin1String("publisher")) return QStringLiteral("This publisher");
-    if (key == QLatin1String("service"))   return QStringLiteral("This Windows service");
-    if (key == QLatin1String("group"))     return QStringLiteral("This application group");
-    return QStringLiteral("Unknown scope");
-}
+    QList<AiApprovalOption> options;
 
-QList<AiApprovalScopeOption> aiApprovalScopeOptions(const RecommendationContext &context,
-                                                    const Recommendation &recommendation)
-{
-    QList<AiApprovalScopeOption> options;
-
-    auto labelFor = [&context](const QString &scope, const QString &targetId) {
+    auto labelFor = [&context](const QString &targetId) {
         for (const ActivityPolicyTarget &target : context.activity.manualPolicyTargets) {
-            if (normalizedScope(target.scope) == normalizedScope(scope)
-                && target.targetId.compare(targetId, Qt::CaseInsensitive) == 0
+            if (target.targetId.compare(targetId, Qt::CaseInsensitive) == 0
                 && !target.label.trimmed().isEmpty()) {
                 return target.label.trimmed();
             }
         }
-        return QStringLiteral("%1 — %2").arg(aiApprovalScopeDisplayName(scope), targetId);
+        return QStringLiteral("Executable \"%1\"").arg(targetId);
     };
 
-    auto add = [&options, &labelFor](const QString &scope, const QString &targetId) {
-        const QString key = normalizedScope(scope);
+    auto add = [&options, &labelFor](const QString &targetId) {
         const QString target = targetId.trimmed();
-        if (!scopeIsApprovable(key) || target.isEmpty()) return;
-        for (const AiApprovalScopeOption &existing : options) {
-            if (normalizedScope(existing.scope) == key
-                && existing.targetId.compare(target, Qt::CaseInsensitive) == 0) {
-                return;
-            }
+        if (!isExecutablePathTarget(target)) return;
+        for (const AiApprovalOption &existing : options) {
+            if (existing.targetId.compare(target, Qt::CaseInsensitive) == 0) return;
         }
-        AiApprovalScopeOption option;
-        option.scope = key;
+        AiApprovalOption option;
         option.targetId = target;
-        option.label = labelFor(key, target);
+        option.label = labelFor(target);
         options.append(option);
     };
 
-    // The recommendation's own target comes first, because it is the narrowest
-    // scope the deterministic engine could justify for this activity.
+    // The recommendation's own executable path comes first.
     if (recommendation.hasSuggestedPolicy())
-        add(recommendation.suggestedPolicy.scope, recommendation.suggestedPolicy.targetId);
+        add(recommendation.suggestedPolicy.targetId);
 
-    for (const ActivityPolicyTarget &target : context.activity.manualPolicyTargets)
-        add(target.scope, target.targetId);
+    for (const ActivityPolicyTarget &target : context.activity.manualPolicyTargets) {
+        if (target.scope.trimmed().toLower() == QLatin1String("path")
+            || target.scope.trimmed().toLower() == QLatin1String("executable")) {
+            add(target.targetId);
+        }
+    }
 
     return options;
 }
@@ -172,12 +158,10 @@ QStringList aiApprovalProblems(const Recommendation &recommendation,
             "The suggested action is advisory only; it cannot be approved as a policy.");
     }
 
-    if (choices.scope.trimmed().isEmpty())
-        problems << QStringLiteral("Choose what the policy covers.");
-    else if (!scopeIsApprovable(choices.scope))
-        problems << QStringLiteral("The selected scope is not one this build can store.");
-    else if (choices.targetId.trimmed().isEmpty())
-        problems << QStringLiteral("The selected scope has no target.");
+    if (choices.targetId.trimmed().isEmpty())
+        problems << QStringLiteral("Choose the application the policy covers.");
+    else if (!targetLooksLikePath(choices.targetId) || !isExecutablePathTarget(choices.targetId))
+        problems << QStringLiteral("The selected application has no executable path.");
 
     if (recommendation.suggestedPolicy.action == NetworkPolicy::Action::Throttle
         && recommendation.suggestedPolicy.rateBitsPerSecond == 0) {
@@ -201,13 +185,12 @@ NetworkPolicy aiApprovalBuildPolicy(const Recommendation &recommendation,
 
     policy.id = QStringLiteral("policy-")
         + QUuid::createUuid().toString(QUuid::WithoutBraces);
-    policy.scope = normalizedScope(choices.scope);
     policy.targetId = choices.targetId.trimmed();
     policy.enabled = true;
 
     // Approval never changes what the deterministic recommendation decided. The
     // provider's text can only be noted; an explanation cannot alter the action,
-    // direction, rate, or recurring window.
+    // rate, or application.
     policy.source = QStringLiteral("user");
 
     QString note = policy.description.trimmed();
@@ -223,25 +206,14 @@ NetworkPolicy aiApprovalBuildPolicy(const Recommendation &recommendation,
                      aiApprovalDurationDisplayName(choices.duration).toLower());
     policy.description = note;
 
-    const QDateTime expiration = aiApprovalExpiration(choices.duration, nowUtc);
-    policy.expiration = expiration;
-    if (expiration.isValid()) {
-        policy.scheduleType = policy.schedule.trimmed().isEmpty()
-            ? NetworkPolicy::ScheduleType::Expiration
-            : NetworkPolicy::ScheduleType::Both;
-    } else {
-        policy.scheduleType = policy.schedule.trimmed().isEmpty()
-            ? NetworkPolicy::ScheduleType::None
-            : NetworkPolicy::ScheduleType::Recurring;
-    }
-
+    policy.expiration = aiApprovalExpiration(choices.duration, nowUtc);
     return policy;
 }
 
 bool aiApprovalApprove(const NetworkPolicy &policy)
 {
-    if (policy.id.trimmed().isEmpty() || policy.scope.trimmed().isEmpty()
-        || policy.targetId.trimmed().isEmpty()) {
+    if (policy.id.trimmed().isEmpty() || policy.targetId.trimmed().isEmpty()
+        || !policyActionIsSupported(policy.action)) {
         return false;
     }
 

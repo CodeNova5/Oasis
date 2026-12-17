@@ -59,16 +59,14 @@ PolicyReconcileWorker::~PolicyReconcileWorker()
 }
 
 void PolicyReconcileWorker::runAndReport(const QList<NetworkPolicy> &policies,
-                                         const QHash<QString, QStringList> &groupPaths,
                                          const PolicyObservation &observed,
                                          const QDateTime &now)
 {
-    emit finished(runReconciliation(policies, groupPaths, observed, now));
+    emit finished(runReconciliation(policies, observed, now));
 }
 
 ReconciliationReport PolicyReconcileWorker::runReconciliation(
     const QList<NetworkPolicy> &policies,
-    const QHash<QString, QStringList> &groupPaths,
     const PolicyObservation &observed,
     const QDateTime &now)
 {
@@ -104,7 +102,7 @@ ReconciliationReport PolicyReconcileWorker::runReconciliation(
         snapshot.firewallRules << observation;
     }
 
-    report = planPolicyReconciliation(policies, groupPaths, snapshot, now);
+    report = planPolicyReconciliation(policies, snapshot, now);
 
     for (const ReconciliationAction &action : report.actions) {
         switch (action.kind) {
@@ -160,11 +158,8 @@ PolicyReconciler::~PolicyReconciler()
     m_thread->wait(15000);
 }
 
-void PolicyReconciler::requestReconciliation(
-    const QHash<QString, QStringList> &groupPaths)
+void PolicyReconciler::requestReconciliation()
 {
-    m_pendingGroupPaths = groupPaths;
-
     if (m_busy) {
         // One pass is already checking the channels; run once more afterwards
         // so a change made during it is not missed.
@@ -181,10 +176,10 @@ void PolicyReconciler::requestReconciliation(
         return;
     }
 
-    startPass(groupPaths);
+    startPass();
 }
 
-void PolicyReconciler::startPass(const QHash<QString, QStringList> &groupPaths)
+void PolicyReconciler::startPass()
 {
     m_busy = true;
     m_rerun = false;
@@ -204,8 +199,8 @@ void PolicyReconciler::startPass(const QHash<QString, QStringList> &groupPaths)
     const QDateTime now = QDateTime::currentDateTime();
 
     QMetaObject::invokeMethod(m_worker,
-        [worker = m_worker, policies, groupPaths, observed, now]() {
-            worker->runAndReport(policies, groupPaths, observed, now);
+        [worker = m_worker, policies, observed, now]() {
+            worker->runAndReport(policies, observed, now);
         },
         Qt::QueuedConnection);
 }
@@ -247,8 +242,7 @@ void PolicyReconciler::deliverReport(const ReconciliationReport &report)
     emit reconciliationFinished(finalReport);
 
     if (m_rerun) {
-        const QHash<QString, QStringList> pending = m_pendingGroupPaths;
         m_rerun = false;
-        startPass(pending);
+        startPass();
     }
 }

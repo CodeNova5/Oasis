@@ -345,13 +345,13 @@ NetworkWidget::NetworkWidget(QWidget *parent)
             // needs re-applying, so the pass starts only after that result lands.
             // The timer stays as the minimum settle delay; it is not a deadline.
             if (!m_throttlePolicies->startupVerificationPending()) {
-                m_policyReconciler->requestReconciliation(m_runningGroupPaths);
+                m_policyReconciler->requestReconciliation();
                 return;
             }
             connect(m_throttlePolicies,
                     &ThrottlePolicyManager::startupVerificationFinished,
                     this, [this]() {
-                        m_policyReconciler->requestReconciliation(m_runningGroupPaths);
+                        m_policyReconciler->requestReconciliation();
                     },
                     Qt::SingleShotConnection);
         });
@@ -430,66 +430,6 @@ NetworkWidget::NetworkWidget(QWidget *parent)
                                      previousStartMs, currentStartMs);
     }, Qt::QueuedConnection);
 
-    // NG-025: a group's live membership changes when an updater or worker exits
-    // and a replacement appears with traffic. Re-apply that group's stored
-    // policies to whatever is running now; the coordinator skips pairs it has
-    // already applied, so a PID-only refresh does not churn firewall or QoS.
-    connect(m_monitor, &NetworkMonitor::groupSnapshotReady, this,
-            [this](const QList<Oasis::ProcessGroup> &groups) {
-        // Remember what is running in each group: scheduled activation needs the
-        // paths later, when no group snapshot is being delivered.
-        m_runningGroupPaths.clear();
-        for (const Oasis::ProcessGroup &group : groups) {
-            QStringList running;
-            for (const Oasis::GroupMember &member : group.members) {
-                if (member.type == Oasis::GroupMemberType::ExecutablePath &&
-                    member.observedPid != 0) {
-                    running << member.value;
-                }
-            }
-            if (!running.isEmpty()) m_runningGroupPaths.insert(group.id, running);
-        }
-
-        // Only group policies that are in force now: a policy outside its
-        // scheduled window must not be re-applied because a member appeared.
-        const QList<NetworkPolicy> policies = PolicyStore::loadPolicies();
-        const QDateTime now = QDateTime::currentDateTime();
-        QList<NetworkPolicy> activeGroupPolicies;
-        for (const NetworkPolicy &policy : policies) {
-            if (policy.scope.trimmed().compare(QStringLiteral("group"), Qt::CaseInsensitive) != 0)
-                continue;
-            if (policyActivationAt(policy, now) != PolicyActivationState::Active)
-                continue;
-            activeGroupPolicies << policy;
-        }
-        if (activeGroupPolicies.isEmpty()) return;
-
-        for (auto it = m_runningGroupPaths.constBegin();
-             it != m_runningGroupPaths.constEnd(); ++it) {
-            const QList<EnforcementResult> reapplied =
-                m_enforcement->reapplyGroupPolicies(it.key(), it.value(),
-                                                    activeGroupPolicies);
-            // NG-050: a replacement process that inherited a durable group
-            // policy is exactly the "respawn caught" event the Activity feed
-            // explains. Only newly applied pairs are reported, so a refresh
-            // does not repeat the same card.
-            for (const EnforcementResult &result : reapplied) {
-                AuditEvent audit;
-                audit.type = AuditEvent::EventType::ProcessGroupMembershipChange;
-                audit.scope = result.executablePath;
-                audit.reason = QStringLiteral(
-                    "durable policy re-applied to a respawned process");
-                audit.result = enforcementStatusName(result.status);
-                audit.relatedPolicyId = result.policyId;
-                audit.details = QStringLiteral("group: %1; channels: %2")
-                                    .arg(it.key(), result.channels);
-                if (result.status == EnforcementResult::Status::Failed)
-                    audit.errorInfo = result.message;
-                m_auditStore.append(audit);
-            }
-        }
-    }, Qt::QueuedConnection);
-
     connect(ui->cmbAdapter, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &NetworkWidget::onAdapterChanged);
     connect(ui->btnStartStop, &QPushButton::clicked, this, &NetworkWidget::onStartStop);
     connect(ui->btnClear, &QPushButton::clicked, this, &NetworkWidget::onClearTable);
@@ -508,7 +448,7 @@ NetworkWidget::NetworkWidget(QWidget *parent)
             // The pass runs on the reconciler's thread; the report is shown by
             // onPolicyReconciliationFinished while this dialog's loop runs.
             m_verifyDialog = &dlg;
-            m_policyReconciler->requestReconciliation(m_runningGroupPaths);
+            m_policyReconciler->requestReconciliation();
         });
         // The list is a view over the store: an edit goes through the same
         // NetworkWidget path the Policies screen uses, then the list reloads so
@@ -528,7 +468,6 @@ NetworkWidget::NetworkWidget(QWidget *parent)
         audit.reason = QStringLiteral("user edited or deleted stored policies");
         audit.result = QStringLiteral("saved");
         m_auditStore.append(audit);
-        m_enforcement->forgetReappliedPolicies();
         m_policyScheduler->evaluateNow();
         schedulePolicyReconciliation();
         // NG-054: the controls section lists what is in force, so a policy edit

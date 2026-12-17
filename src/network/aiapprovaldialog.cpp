@@ -25,30 +25,16 @@
 
 namespace {
 
-PolicyScopeKind scopeKindFromKey(const QString &scope)
-{
-    const QString key = scope.trimmed().toLower();
-    if (key == QLatin1String("pid"))       return PolicyScopeKind::Pid;
-    if (key == QLatin1String("publisher")) return PolicyScopeKind::Publisher;
-    if (key == QLatin1String("service"))   return PolicyScopeKind::Service;
-    if (key == QLatin1String("group"))     return PolicyScopeKind::ApplicationGroup;
-    return PolicyScopeKind::ExecutablePath;
-}
-
 QString actionDescription(const NetworkPolicy &policy)
 {
     switch (policy.action) {
     case NetworkPolicy::Action::Throttle: {
         const double mbits = static_cast<double>(policy.rateBitsPerSecond) / 1000000.0;
-        return QStringLiteral("Throttle to %1 Mbit/s in both directions")
+        return QStringLiteral("Throttle to %1 Mbit/s")
             .arg(mbits, 0, 'f', 2);
     }
     case NetworkPolicy::Action::Block:
-        return QStringLiteral("Block traffic in both directions for the chosen duration");
-    case NetworkPolicy::Action::Schedule:
-        return policy.schedule.trimmed().isEmpty()
-            ? QStringLiteral("Defer traffic to the chosen duration")
-            : QStringLiteral("Defer traffic to the \"%1\" window").arg(policy.schedule);
+        return QStringLiteral("Block all traffic for the chosen duration");
     default:
         return QStringLiteral("No enforceable action");
     }
@@ -66,7 +52,7 @@ AiApprovalDialog::AiApprovalDialog(const RecommendationContext &context,
     , m_assistant(assistant)
 {
     m_recommendation = m_engine ? m_engine->recommend(m_context) : Recommendation();
-    m_scopeOptions = aiApprovalScopeOptions(m_context, m_recommendation);
+    m_appOptions = aiApprovalOptions(m_context, m_recommendation);
 
     setWindowTitle(QStringLiteral("Review and approve policy"));
     setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
@@ -75,7 +61,7 @@ AiApprovalDialog::AiApprovalDialog(const RecommendationContext &context,
 
     buildUi();
     applyProviderSettingsToUi();
-    updateScopeDescription();
+    updateTargetDescription();
     updateApprovalState();
 }
 
@@ -110,8 +96,8 @@ void AiApprovalDialog::buildUi()
     QLabel *intro = new QLabel(
         QStringLiteral("AI can explain the activity, but it cannot choose or apply a "
                        "policy. The action below comes from the local recommendation. "
-                       "You choose the scope and duration, and nothing is saved until "
-                       "you press Approve policy."),
+                       "You choose the application and duration, and nothing is saved "
+                       "until you press Approve policy."),
         this);
     intro->setWordWrap(true);
     layout->addWidget(intro);
@@ -216,17 +202,17 @@ void AiApprovalDialog::buildUi()
     QFormLayout *policyLayout = new QFormLayout(policyBox);
     policyLayout->setContentsMargins(15, 20, 15, 12);
 
-    m_scopeCombo = new QComboBox(policyBox);
-    for (const AiApprovalScopeOption &option : m_scopeOptions)
-        m_scopeCombo->addItem(option.label, option.scope);
-    policyLayout->addRow(QStringLiteral("Scope:"), m_scopeCombo);
+    m_appCombo = new QComboBox(policyBox);
+    for (const AiApprovalOption &option : m_appOptions)
+        m_appCombo->addItem(option.label, option.targetId);
+    policyLayout->addRow(QStringLiteral("Application:"), m_appCombo);
 
-    m_scopeRisk = new QLabel(policyBox);
-    m_scopeRisk->setWordWrap(true);
-    m_scopeRisk->setTextFormat(Qt::PlainText);
-    m_scopeRisk->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-    m_scopeRisk->setStyleSheet(QStringLiteral("color: %1;").arg(textMuted));
-    policyLayout->addRow(QStringLiteral("Breadth and risk:"), m_scopeRisk);
+    m_appNote = new QLabel(policyBox);
+    m_appNote->setWordWrap(true);
+    m_appNote->setTextFormat(Qt::PlainText);
+    m_appNote->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    m_appNote->setStyleSheet(QStringLiteral("color: %1;").arg(textMuted));
+    policyLayout->addRow(QStringLiteral("Traffic:"), m_appNote);
 
     m_actionText = new QLabel(policyBox);
     m_actionText->setWordWrap(true);
@@ -282,15 +268,15 @@ void AiApprovalDialog::buildUi()
     const int durationIndex = m_durationCombo->findData(static_cast<int>(defaultDuration));
     if (durationIndex >= 0) m_durationCombo->setCurrentIndex(durationIndex);
 
-    if (m_scopeOptions.isEmpty()) {
-        m_scopeCombo->addItem(QStringLiteral("No scope available for this activity"));
-        m_scopeCombo->setEnabled(false);
+    if (m_appOptions.isEmpty()) {
+        m_appCombo->addItem(QStringLiteral("No application available for this activity"));
+        m_appCombo->setEnabled(false);
     }
 
     connect(reject, &QPushButton::clicked, this, &QDialog::reject);
     connect(m_approve, &QPushButton::clicked, this, &AiApprovalDialog::accept);
-    connect(m_scopeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &AiApprovalDialog::updateScopeDescription);
+    connect(m_appCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &AiApprovalDialog::updateTargetDescription);
     connect(m_durationCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &AiApprovalDialog::updateApprovalState);
     connect(saveSettings, &QPushButton::clicked,
@@ -419,7 +405,7 @@ void AiApprovalDialog::onExplanationReady()
         m_explanation->setPlainText(result.explanation.text);
         m_explanationStatus->setText(
             QStringLiteral("Explanation from %1 (%2). This text is advice only: the "
-                           "approved policy's action, rate, scope, and duration stay "
+                           "approved policy's action, rate, application, and duration stay "
                            "under your control.")
                 .arg(result.explanation.providerName.isEmpty()
                          ? QStringLiteral("the provider")
@@ -441,29 +427,27 @@ void AiApprovalDialog::onExplanationReady()
                      : result.detail.trimmed()));
 }
 
-void AiApprovalDialog::updateScopeDescription()
+void AiApprovalDialog::updateTargetDescription()
 {
-    const int index = m_scopeCombo->currentIndex();
-    if (index < 0 || index >= m_scopeOptions.size()) {
-        m_scopeRisk->setText(QStringLiteral(
-            "No scope is available, so no policy can be approved here."));
+    const int index = m_appCombo->currentIndex();
+    if (index < 0 || index >= m_appOptions.size()) {
+        m_appNote->setText(QStringLiteral(
+            "No executable path is available, so no policy can be approved here."));
         updateApprovalState();
         return;
     }
 
-    const AiApprovalScopeOption &option = m_scopeOptions.at(index);
-    m_scopeRisk->setText(policyScopeRiskSummary(scopeKindFromKey(option.scope)));
+    m_appNote->setText(QStringLiteral(
+        "This rule covers all traffic from this application, inbound and outbound."));
     updateApprovalState();
 }
 
 void AiApprovalDialog::updateApprovalState()
 {
     AiApprovalChoices choices;
-    const int index = m_scopeCombo->currentIndex();
-    if (index >= 0 && index < m_scopeOptions.size()) {
-        choices.scope = m_scopeOptions.at(index).scope;
-        choices.targetId = m_scopeOptions.at(index).targetId;
-    }
+    const int index = m_appCombo->currentIndex();
+    if (index >= 0 && index < m_appOptions.size())
+        choices.targetId = m_appOptions.at(index).targetId;
     choices.duration = static_cast<AiApprovalDuration>(
         m_durationCombo->currentData().toInt());
 
@@ -485,11 +469,9 @@ void AiApprovalDialog::updateApprovalState()
 void AiApprovalDialog::accept()
 {
     AiApprovalChoices choices;
-    const int index = m_scopeCombo->currentIndex();
-    if (index >= 0 && index < m_scopeOptions.size()) {
-        choices.scope = m_scopeOptions.at(index).scope;
-        choices.targetId = m_scopeOptions.at(index).targetId;
-    }
+    const int index = m_appCombo->currentIndex();
+    if (index >= 0 && index < m_appOptions.size())
+        choices.targetId = m_appOptions.at(index).targetId;
     choices.duration = static_cast<AiApprovalDuration>(
         m_durationCombo->currentData().toInt());
     choices.explanationReviewed = m_explanationUsed;

@@ -1916,13 +1916,13 @@ void testActivityClassifier()
     check(unclassified.evidence.join(QStringLiteral(" ")).contains(
               QStringLiteral("No local rule matched")),
           QStringLiteral("the evidence says why nothing matched"));
-    checkEqual(static_cast<int>(unclassified.manualPolicyTargets.size()), 2,
-               QStringLiteral("path and group scopes remain available without a publisher"));
+    checkEqual(static_cast<int>(unclassified.manualPolicyTargets.size()), 1,
+               QStringLiteral("only the executable path is a manual rule target"));
     checkEqual(unclassified.preferredPolicyTarget().scope, QStringLiteral("path"),
-               QStringLiteral("the executable path is the preferred manual scope"));
+               QStringLiteral("the executable path is the preferred manual target"));
     checkEqual(unclassified.preferredPolicyTarget().targetId,
                QStringLiteral("C:/Apps/notes.exe"),
-               QStringLiteral("the preferred manual scope carries the path"));
+               QStringLiteral("the preferred manual target carries the path"));
     checkEqual(unclassified.summary(), QStringLiteral("Unknown activity (Unknown)"),
                QStringLiteral("unknown activity is summarised honestly"));
 
@@ -1932,8 +1932,8 @@ void testActivityClassifier()
     const ActivityClassification unknownService = classifier.classify(serviceOnly);
     check(!unknownService.isKnown(),
           QStringLiteral("an unrecognised service stays unclassified"));
-    checkEqual(unknownService.manualPolicyTargets.value(0).scope, QStringLiteral("service"),
-               QStringLiteral("an unclassified service can still be scoped manually"));
+    check(unknownService.manualPolicyTargets.isEmpty(),
+          QStringLiteral("a service with no executable path has no manual rule target"));
 
     checkEqual(specific.summary(), QStringLiteral("Browser update (Likely)"),
                QStringLiteral("a known classification names its confidence"));

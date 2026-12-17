@@ -233,10 +233,10 @@ public:
     // the executable, offering removal when a limit is already in force.
     void showTrafficControlsFor(quint32 pid, const QString &executablePath,
                                 const QString &processName = QString());
-    // Screen 03 rule control: Allow and Block drive the firewall directly;
-    // Ask stores an advisory per-path policy so the choice survives a restart.
-    // Returns true when the rule was applied (or already in the requested state);
-    // false when it was cancelled, refused, or could not be applied.
+    // Screen 03 rule control: Allow and Block update the user's app-path
+    // policy for this executable and let the reconciler apply it.
+    // Returns true when the rule was saved; false when it was cancelled or
+    // could not be applied.
     bool applyApplicationRule(quint32 pid, const QString &executablePath,
                               const QString &processName, const QString &rule);
     // Activity actions route through the existing policy editor and list, so the
@@ -298,11 +298,10 @@ private:
     // related processes, policies, audit history) for one process or path.
     ApplicationDetail::Input detailInputFor(quint32 pid, const QString &executablePath,
                                             const QString &processName);
-    // Policy target for a row or a notification, with the group's publisher and
-    // service evidence filled in when they are available.
+    // Policy target for a row or a notification: its display name and
+    // executable path.
     PolicyTarget policyTargetFor(quint32 pid, const QString &processName,
-                                 const QString &executablePath,
-                                 const QString &groupId = QString()) const;
+                                 const QString &executablePath) const;
     // The row's evidence when the process is still in the model, otherwise the
     // path/name the caller knows.
     ActivityQuery queryAndActivityFor(quint32 pid, const QString &processName,
@@ -399,9 +398,6 @@ private:
     // The Policies dialog is open and waiting for a verification result. The
     // report arrives asynchronously while the dialog's event loop runs.
     QDialog                 *m_verifyDialog = nullptr;
-    // Executables currently running in each activity group, kept from the last
-    // group snapshot so a scheduled window can re-apply a group policy to them.
-    QHash<QString, QStringList> m_runningGroupPaths;
     // NG-041: latest advisory foreground sample, kept for the classifier and
     // future recommendation/detail views. Never an enforcement input.
     Oasis::ForegroundSnapshot m_foregroundSnapshot;

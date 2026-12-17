@@ -223,13 +223,11 @@ void NetworkWidget::onTreeViewContextMenu(const QPoint &pos)
             });
         }
 
-        // NG-022: create a policy with an explicit scope. The dialog explains
-        // the breadth and risk of the chosen scope before it is saved, and a
-        // group policy targets the group id so future members inherit it.
+        // NG-022: create an app-path policy for this process's executable.
         QAction *actPolicy = menu.addAction("🛡 Create policy...");
-        connect(actPolicy, &QAction::triggered, this, [this, pid, name, groupId]() {
+        connect(actPolicy, &QAction::triggered, this, [this, pid, name]() {
             createPolicyForTarget(policyTargetFor(pid, name,
-                                                  getExactProcessPath(pid, name), groupId));
+                                                  getExactProcessPath(pid, name)));
         });
 
         // NG-042/NG-043: show the deterministic recommendation for this row and

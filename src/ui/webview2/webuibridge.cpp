@@ -1064,18 +1064,16 @@ QJsonObject applicationDetailJson(const Applications::Details &details)
     }
     result.insert(QStringLiteral("connections"), connections);
 
-    // Stored policies that target this application. The scheduler's activation
-    // state is included, so the coverage list can separate in-force entries from
-    // disabled or expired ones without re-deriving schedules in the page.
+    // Stored policies that target this application. The activation state is
+    // included, so the coverage list can separate in-force entries from
+    // disabled or expired ones without re-deriving expiration in the page.
     QJsonArray policies;
     for (const Applications::Policy &policy : details.policies) {
         QJsonObject row;
         row.insert(QStringLiteral("id"), policy.id);
         row.insert(QStringLiteral("summary"), policy.summary);
-        row.insert(QStringLiteral("scope"), policy.scope);
         row.insert(QStringLiteral("target"), policy.targetId);
         row.insert(QStringLiteral("action"), policy.action);
-        row.insert(QStringLiteral("direction"), policy.direction);
         row.insert(QStringLiteral("state"), policy.state);
         row.insert(QStringLiteral("inForce"), policy.inForce);
         // Local time, like the native policy list: converting to UTC could
@@ -1261,10 +1259,9 @@ QJsonObject applicationRuleReply(const QJsonValue &id, const QJsonObject &params
     }
 
     const QString rule = params.value(QStringLiteral("rule")).toString().trimmed().toLower();
-    if (rule != QLatin1String("allow") && rule != QLatin1String("ask")
-        && rule != QLatin1String("block")) {
+    if (rule != QLatin1String("allow") && rule != QLatin1String("block")) {
         return errorReply(id, QStringLiteral("invalid_params"),
-                          QStringLiteral("\"rule\" must be allow, ask, or block."));
+                          QStringLiteral("\"rule\" must be allow or block."));
     }
 
     const QJsonValue pidValue = params.value(QStringLiteral("pid"));

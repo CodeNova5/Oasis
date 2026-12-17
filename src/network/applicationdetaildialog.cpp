@@ -223,12 +223,11 @@ ApplicationDetailDialog::ApplicationDetailDialog(const QString &executablePath,
     m_policySummary->setWordWrap(true);
     policyLayout->addWidget(m_policySummary);
     m_policyTable = makeTable(policyBox, QStringLiteral("tableDetailPolicies"),
-                              {QStringLiteral("Policy"), QStringLiteral("Scope"),
-                               QStringLiteral("Action"), QStringLiteral("Direction"),
-                               QStringLiteral("State"), QStringLiteral("Origin"),
-                               QStringLiteral("Expires")});
+                              {QStringLiteral("Policy"), QStringLiteral("Application"),
+                               QStringLiteral("Action"), QStringLiteral("State"),
+                               QStringLiteral("Origin"), QStringLiteral("Expires")});
     m_policyTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-    for (int column = 1; column < 6; ++column)
+    for (int column = 1; column < 5; ++column)
         m_policyTable->horizontalHeader()->setSectionResizeMode(column, QHeaderView::ResizeToContents);
     policyLayout->addWidget(m_policyTable);
     contentLayout->addWidget(policyBox);
@@ -413,17 +412,16 @@ void ApplicationDetailDialog::renderPolicies(const ApplicationDetail::Snapshot &
         const int row = m_policyTable->rowCount();
         m_policyTable->insertRow(row);
 
-        const QString where = QStringLiteral("%1: %2").arg(policy.scope, policy.targetId);
+        const QString where = policy.targetId;
         auto *summary = item(policy.summary, where);
         if (policy.inForce)
             summary->setIcon(style()->standardIcon(QStyle::SP_DialogApplyButton));
         m_policyTable->setItem(row, 0, summary);
-        m_policyTable->setItem(row, 1, item(policy.scope, where));
+        m_policyTable->setItem(row, 1, item(policy.targetId, where));
         m_policyTable->setItem(row, 2, item(policy.action));
-        m_policyTable->setItem(row, 3, item(policy.direction));
-        m_policyTable->setItem(row, 4, item(policy.state));
-        m_policyTable->setItem(row, 5, item(policy.origin));
-        m_policyTable->setItem(row, 6, item(expiresText(policy.expiration)));
+        m_policyTable->setItem(row, 3, item(policy.state));
+        m_policyTable->setItem(row, 4, item(policy.origin));
+        m_policyTable->setItem(row, 5, item(expiresText(policy.expiration)));
     }
     sizeTable(m_policyTable, kVisiblePolicyRows);
 }

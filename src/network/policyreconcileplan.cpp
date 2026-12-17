@@ -49,12 +49,6 @@ ReconciliationAction reportAction(const QString &message, const QString &policyI
     return action;
 }
 
-bool wantsDownload(const NetworkPolicy &policy)
-{
-    return policy.direction == NetworkDirection::Download ||
-           policy.direction == NetworkDirection::Both;
-}
-
 } // namespace
 
 // ─── Report ─────────────────────────────────────────────────────────────────
@@ -123,7 +117,6 @@ QString reconciledPolicyId(const QString &ruleDescription)
 
 ReconciliationReport planPolicyReconciliation(
     const QList<NetworkPolicy> &policies,
-    const QHash<QString, QStringList> &groupPaths,
     const PolicyObservation &observed,
     const QDateTime &now)
 {
@@ -141,39 +134,20 @@ ReconciliationReport planPolicyReconciliation(
         const PolicyChannels channels = plannedChannels(policy);
         if (!channels.any()) continue;
 
-        const QString scope = policy.scope.trimmed().toLower();
-        QStringList paths;
-        if (scope == QLatin1String("path") || scope == QLatin1String("executable")) {
-            if (!policy.targetId.trimmed().isEmpty()) paths << policy.targetId;
-        } else if (scope == QLatin1String("group")) {
-            paths = groupPaths.value(policy.targetId);
-            if (paths.isEmpty()) {
-                report.actions << reportAction(
-                    QStringLiteral("Group \"%1\" has no running members; nothing to verify")
-                        .arg(policy.targetId), policy.id);
-                continue;
-            }
-        } else {
+        // Every canonical policy targets one executable path.
+        const QString path = policy.targetId.trimmed();
+        if (path.isEmpty()) {
             ++report.unresolved;
             report.actions << reportAction(
-                QStringLiteral("Policy scope \"%1\" cannot be resolved to running processes in this build")
-                    .arg(policy.scope), policy.id);
+                QStringLiteral("Policy has no executable path to verify"), policy.id);
             continue;
         }
 
-        if (paths.isEmpty()) {
-            ++report.unresolved;
-            report.actions << reportAction(
-                QStringLiteral("Policy has no target to verify"), policy.id);
-            continue;
-        }
+        const QString key = normalizedPath(path);
+        if (key.isEmpty()) continue;
 
-        for (const QString &path : paths) {
-            const QString key = normalizedPath(path);
-            if (key.isEmpty()) continue;
-
-            if (channels.firewall) {
-                if (firewallConflicts.contains(key)) continue;
+        if (channels.firewall) {
+            if (!firewallConflicts.contains(key)) {
                 const bool block = policy.action == NetworkPolicy::Action::Block;
                 const auto existing = desiredFirewall.constFind(key);
                 if (existing != desiredFirewall.constEnd() && existing->block != block) {
@@ -190,12 +164,12 @@ ReconciliationReport planPolicyReconciliation(
                     desiredFirewall.insert(key, DesiredFirewall{path, block, policy.id});
                 }
             }
+        }
 
-            if (channels.throttle && !desiredThrottle.contains(key)) {
-                // Path-keyed limits have no per-policy identity, so the first
-                // policy owns the limit for this path.
-                desiredThrottle.insert(key, DesiredThrottle{path, policy});
-            }
+        if (channels.throttle && !desiredThrottle.contains(key)) {
+            // Path-keyed limits have no per-policy identity, so the first
+            // policy owns the limit for this path.
+            desiredThrottle.insert(key, DesiredThrottle{path, policy});
         }
     }
 
@@ -272,8 +246,7 @@ ReconciliationReport planPolicyReconciliation(
             observed.downloadLimits.contains(it.key()) &&
             observed.downloadLimits.value(it.key()) != it->policy.rateBitsPerSecond;
 
-        if (throttled && !rateMismatch &&
-            (!wantsDownload(it->policy) || downloadLimited)) {
+        if (throttled && !rateMismatch && downloadLimited) {
             // The enforced limit is right, but a different policy may have
             // asked for it originally. Hand ownership over without touching
             // QoS, so a later withdrawal follows the policy that wants it now.

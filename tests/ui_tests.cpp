@@ -624,59 +624,29 @@ void testApplicationDetailModel()
     query.publisher = QStringLiteral("Google LLC");
 
     NetworkPolicy pathPolicy;
-    pathPolicy.scope = QStringLiteral("path");
     pathPolicy.targetId = QStringLiteral("c:/apps/google/googleupdater.exe");
     check(policyTargets(pathPolicy, query, 0),
-          QStringLiteral("an executable path matches a path policy case-insensitively"));
+          QStringLiteral("an executable path matches a policy case-insensitively"));
 
-    NetworkPolicy pidPolicy;
-    pidPolicy.scope = QStringLiteral("pid");
-    pidPolicy.targetId = QStringLiteral("4321");
-    check(policyTargets(pidPolicy, query, 4321),
-          QStringLiteral("a pid policy matches the running process"));
-    check(!policyTargets(pidPolicy, query, 0),
-          QStringLiteral("a pid policy matches no other process"));
-    check(!policyTargets(pidPolicy, query, 9999),
-          QStringLiteral("a different pid is not covered"));
-
-    NetworkPolicy groupPolicy;
-    groupPolicy.scope = QStringLiteral("group");
-    groupPolicy.targetId = QStringLiteral("GROUP-GOOGLE");
-    check(policyTargets(groupPolicy, query, 0),
-          QStringLiteral("a group policy matches its group id case-insensitively"));
-
-    NetworkPolicy servicePolicy;
-    servicePolicy.scope = QStringLiteral("service");
-    servicePolicy.targetId = QStringLiteral("WUAUSERV");
-    check(policyTargets(servicePolicy, query, 0),
-          QStringLiteral("a service policy matches the service key"));
-
-    NetworkPolicy publisherPolicy;
-    publisherPolicy.scope = QStringLiteral("publisher");
-    publisherPolicy.targetId = QStringLiteral("google llc");
-    check(policyTargets(publisherPolicy, query, 0),
-          QStringLiteral("a publisher policy matches case-insensitively"));
-
-    NetworkPolicy packagePolicy;
-    packagePolicy.scope = QStringLiteral("package");
-    packagePolicy.targetId = QStringLiteral("SpotifyAB.SpotifyMusic");
-    check(!policyTargets(packagePolicy, query, 0),
-          QStringLiteral("a package scope is not claimed from process evidence"));
+    // A stored target that is not an executable path (an old publisher or
+    // service token) must not be matched against unrelated application data.
+    NetworkPolicy tokenPolicy;
+    tokenPolicy.targetId = QStringLiteral("google llc");
+    check(!policyTargets(tokenPolicy, query, 0),
+          QStringLiteral("a non-path target matches nothing"));
 
     NetworkPolicy emptyTarget;
-    emptyTarget.scope = QStringLiteral("path");
     check(!policyTargets(emptyTarget, query, 0),
           QStringLiteral("a policy without a target matches nothing"));
 
     NetworkPolicy described;
-    described.scope = QStringLiteral("path");
     described.targetId = QStringLiteral("C:/Apps/a.exe");
     described.description = QStringLiteral("Nightly package downloads");
     checkEqual(policySummaryText(described), QStringLiteral("Nightly package downloads"),
                QStringLiteral("the description is the policy summary when present"));
     described.description.clear();
-    checkEqual(policySummaryText(described), QStringLiteral("path: C:/Apps/a.exe"),
-               QStringLiteral("the scope and target are the summary when there is no description"));
+    checkEqual(policySummaryText(described), QStringLiteral("C:/Apps/a.exe"),
+               QStringLiteral("the target is the summary when there is no description"));
 
     // ── Destinations ──
     Destination dns;
@@ -775,25 +745,22 @@ void testApplicationDetailModel()
 
     NetworkPolicy activePolicy;
     activePolicy.id = QStringLiteral("policy-active");
-    activePolicy.scope = QStringLiteral("path");
     activePolicy.targetId = input.executablePath;
     activePolicy.description = QStringLiteral("Chrome updates");
     activePolicy.action = NetworkPolicy::Action::Throttle;
-    activePolicy.direction = NetworkDirection::Download;
+    activePolicy.rateBitsPerSecond = 400000;
     activePolicy.source = QStringLiteral("user");
     activePolicy.expiration = now.addSecs(3600);
 
     NetworkPolicy expiredPolicy;
     expiredPolicy.id = QStringLiteral("policy-expired");
-    expiredPolicy.scope = QStringLiteral("group");
-    expiredPolicy.targetId = input.groupId;
+    expiredPolicy.targetId = input.executablePath;
     expiredPolicy.action = NetworkPolicy::Action::Block;
     expiredPolicy.source = QStringLiteral("automatic");
     expiredPolicy.expiration = now.addSecs(-60);
 
     NetworkPolicy unrelatedPolicy;
     unrelatedPolicy.id = QStringLiteral("policy-unrelated");
-    unrelatedPolicy.scope = QStringLiteral("path");
     unrelatedPolicy.targetId = QStringLiteral("C:/Other/other.exe");
 
     input.policies = {activePolicy, expiredPolicy, unrelatedPolicy};
@@ -1137,44 +1104,35 @@ void testEvidenceExport()
                6, QStringLiteral("an empty attribution CSV is metadata plus a header"));
 }
 
-// ─── NG-053: scope, effect, duration, and enforcement wording ─────────────
+// ─── NG-053: effect, duration, and enforcement wording ────────────────────
 void testPolicyScopePresentation()
 {
-    PolicyScopeKind parsed = PolicyScopeKind::Service;
-    check(policyScopeKindFromKey(QStringLiteral(" group "), &parsed) &&
-              parsed == PolicyScopeKind::ApplicationGroup,
-          QStringLiteral("a padded group key parses to the group scope"));
-    check(!policyScopeKindFromKey(QStringLiteral("package"), &parsed),
-          QStringLiteral("a scope the editor cannot represent is reported as unknown"));
-
-    check(policyScopeIsBroad(PolicyScopeKind::Publisher),
-          QStringLiteral("publisher scope is broad"));
-    check(policyScopeIsBroad(PolicyScopeKind::ApplicationGroup),
-          QStringLiteral("application-group scope is broad"));
-    check(!policyScopeIsBroad(PolicyScopeKind::Pid) &&
-              !policyScopeIsBroad(PolicyScopeKind::ExecutablePath),
-          QStringLiteral("PID and path scopes are not broad"));
-
-    check(policyScopeRequiresConfirmation(PolicyScopeKind::Publisher, true),
-          QStringLiteral("an enabled publisher policy is confirmed"));
-    check(policyScopeRequiresConfirmation(PolicyScopeKind::ApplicationGroup, true),
-          QStringLiteral("an enabled group policy is confirmed"));
-    check(!policyScopeRequiresConfirmation(PolicyScopeKind::Publisher, false),
-          QStringLiteral("a disabled broad policy does not interrupt"));
-    check(!policyScopeRequiresConfirmation(PolicyScopeKind::ExecutablePath, true),
-          QStringLiteral("a narrow policy is saved without a confirmation"));
+    check(policyActionIsSupported(NetworkPolicy::Action::Allow)
+              && policyActionIsSupported(NetworkPolicy::Action::Block)
+              && policyActionIsSupported(NetworkPolicy::Action::Throttle),
+          QStringLiteral("allow, block, and throttle are the canonical actions"));
+    check(!policyActionIsSupported(NetworkPolicy::Action::Notify)
+              && !policyActionIsSupported(NetworkPolicy::Action::Ask)
+              && !policyActionIsSupported(NetworkPolicy::Action::Schedule)
+              && !policyActionIsSupported(NetworkPolicy::Action::NoAction),
+          QStringLiteral("removed actions cannot be created as active policies"));
 
     checkEqual(policyRateText(400000), QStringLiteral("0.40 Mbit/s"),
                QStringLiteral("a stored rate is shown in Mbit/s"));
     checkEqual(policyRateText(409600), QStringLiteral("0.41 Mbit/s"),
                QStringLiteral("the default throttle rate formats the same way"));
-    checkEqual(policyEffectSummary(NetworkPolicy::Action::Throttle, NetworkDirection::Both,
-                                   400000),
-               QStringLiteral("Throttle to 0.40 Mbit/s, both directions"),
-               QStringLiteral("a throttle effect names the rate and direction"));
-    checkEqual(policyEffectSummary(NetworkPolicy::Action::Block, NetworkDirection::Download, 0),
-               QStringLiteral("Block, downloads"),
-               QStringLiteral("a block effect names the direction"));
+    checkEqual(policyEffectSummary(NetworkPolicy::Action::Allow, 0),
+               QStringLiteral("Allow all traffic"),
+               QStringLiteral("an allow effect covers all traffic"));
+    checkEqual(policyEffectSummary(NetworkPolicy::Action::Block, 0),
+               QStringLiteral("Block all traffic"),
+               QStringLiteral("a block effect covers all traffic"));
+    checkEqual(policyEffectSummary(NetworkPolicy::Action::Throttle, 400000),
+               QStringLiteral("Throttle to 0.40 Mbit/s"),
+               QStringLiteral("a throttle effect names the rate without a direction"));
+    checkEqual(policyEffectSummary(NetworkPolicy::Action::Schedule, 0),
+               QStringLiteral("No effect"),
+               QStringLiteral("a removed action has no enforceable effect"));
 
     checkEqual(humanizedPolicyDuration(45), QStringLiteral("45 s"),
                QStringLiteral("seconds are shown below a minute"));
@@ -1195,92 +1153,84 @@ void testPolicyScopePresentation()
                QStringLiteral("Expired 2 h ago (2026-11-12 07:00)"),
                QStringLiteral("an expired policy shows how long ago"));
 
-    PolicyImpact publisher;
-    publisher.scope = PolicyScopeKind::Publisher;
-    publisher.target = QStringLiteral("Contoso Ltd.");
-    publisher.action = NetworkPolicy::Action::Throttle;
-    publisher.direction = NetworkDirection::Both;
-    publisher.rateBitsPerSecond = 400000;
-    publisher.expiration = now.addSecs(3600);
+    PolicyImpact impactInput;
+    impactInput.target = QStringLiteral("C:/Apps/browser.exe");
+    impactInput.action = NetworkPolicy::Action::Throttle;
+    impactInput.rateBitsPerSecond = 400000;
+    impactInput.expiration = now.addSecs(3600);
 
-    const QString impact = policyImpactSummary(publisher, now);
-    check(impact.contains(QStringLiteral("Scope: This publisher (Broad)")),
-          QStringLiteral("the preview states the scope and its breadth"));
-    check(impact.contains(QStringLiteral("Target: Contoso Ltd.")),
-          QStringLiteral("the preview states the target"));
+    const QString impact = policyImpactSummary(impactInput, now);
+    check(impact.contains(QStringLiteral("Application: C:/Apps/browser.exe")),
+          QStringLiteral("the preview names one executable path"));
+    check(impact.contains(QStringLiteral("Traffic: inbound and outbound")),
+          QStringLiteral("the preview states that both directions are covered"));
     check(impact.contains(
-              QStringLiteral("Effect: Throttle to 0.40 Mbit/s, both directions.")),
+              QStringLiteral("Effect: Throttle to 0.40 Mbit/s.")),
           QStringLiteral("the preview states the effect and rate"));
     check(impact.contains(QStringLiteral("Duration: Expires in 1 h (2026-11-12 10:00).")),
           QStringLiteral("the preview states the duration"));
     check(impact.contains(QStringLiteral("State: enabled.")),
           QStringLiteral("the preview states the enabled switch"));
-    check(impact.contains(
-              QStringLiteral("Enforcement: Stored only: this build cannot resolve "
-                             "publisher policies")),
-          QStringLiteral("the preview admits a stored-only scope"));
-    check(!impact.contains(QStringLiteral("0.41 Mbit/s")),
-          QStringLiteral("the preview no longer claims a different applied rate"));
-    check(impact.contains(QStringLiteral("processes that appear later")),
-          QStringLiteral("the preview says the scope reaches future processes"));
-    check(!impact.contains(QStringLiteral("Window:")),
-          QStringLiteral("no recurring-window line without a schedule"));
+    check(impact.contains(QStringLiteral("Enforcement: Enforced")),
+          QStringLiteral("a canonical app-path policy is enforced"));
+    check(!impact.contains(QStringLiteral("Scope:"))
+              && !impact.contains(QStringLiteral("Window:")),
+          QStringLiteral("the preview has no scope or recurring-window line"));
 
-    publisher.schedule = QStringLiteral("work-hours");
-    const QString windowed = policyImpactSummary(publisher, now);
-    check(windowed.contains(QStringLiteral("Window: work-hours (in force now? yes).")),
-          QStringLiteral("a recurring window says whether it is in force now"));
-
-    const QString confirmation = policyConfirmationText(publisher, now);
-    check(confirmation.startsWith(
-              QStringLiteral("Apply this policy to every process signed by "
-                             "\"Contoso Ltd.\"?")),
-          QStringLiteral("the confirmation names what the broad scope covers"));
-    check(confirmation.contains(QStringLiteral("Effect: Throttle to 0.40 Mbit/s")),
-          QStringLiteral("the confirmation repeats the impact"));
-
-    PolicyImpact group = publisher;
-    group.scope = PolicyScopeKind::ApplicationGroup;
-    group.schedule.clear();
-    check(policyConfirmationText(group, now).startsWith(
-              QStringLiteral("Apply this policy to every member of the group")),
-          QStringLiteral("a group confirmation names future members"));
-
-    publisher.enabled = false;
-    check(policyImpactSummary(publisher, now).contains(
-              QStringLiteral("State: disabled by the user")),
-          QStringLiteral("a disabled policy says it is not enforced"));
+    impactInput.enabled = false;
+    const QString disabledImpact = policyImpactSummary(impactInput, now);
+    check(disabledImpact.contains(QStringLiteral("State: disabled by the user")),
+          QStringLiteral("a disabled policy says the user switched it off"));
+    check(disabledImpact.contains(QStringLiteral("Enforcement: Not enforced (disabled)")),
+          QStringLiteral("a disabled policy reports that it is not enforced"));
 
     NetworkPolicy pathPolicy;
-    pathPolicy.scope = QStringLiteral("path");
+    pathPolicy.id = QStringLiteral("p-path");
+    pathPolicy.targetId = QStringLiteral("C:/Apps/browser.exe");
     pathPolicy.action = NetworkPolicy::Action::Allow;
     checkEqual(policyEnforcementSummary(pathPolicy), QStringLiteral("Enforced"),
-               QStringLiteral("a path policy is enforced by this build"));
-    // The stored rate is now the enforced rate, so a policy with any rate is
-    // simply enforced rather than flagged as an approximation.
+               QStringLiteral("an app-path policy is enforced by this build"));
     pathPolicy.action = NetworkPolicy::Action::Throttle;
     pathPolicy.rateBitsPerSecond = 400000;
     checkEqual(policyEnforcementSummary(pathPolicy), QStringLiteral("Enforced"),
                QStringLiteral("a throttle policy enforces its own stored rate"));
 
-    NetworkPolicy publisherPolicy;
-    publisherPolicy.scope = QStringLiteral("publisher");
-    check(policyEnforcementSummary(publisherPolicy).startsWith(QStringLiteral("Stored only")),
-          QStringLiteral("a publisher policy is listed as stored only"));
-    check(policyEnforcementSummary(publisherPolicy).contains(QStringLiteral("publisher scope")),
-          QStringLiteral("the stored-only line names the unresolved scope"));
-    publisherPolicy.enabled = false;
-    checkEqual(policyEnforcementSummary(publisherPolicy), QStringLiteral("Not enforced (disabled)"),
+    pathPolicy.expiration = QDateTime::currentDateTime().addSecs(-60);
+    checkEqual(policyEnforcementSummary(pathPolicy), QStringLiteral("Not enforced (expired)"),
+               QStringLiteral("an expired policy is reported as not enforced"));
+    pathPolicy.expiration = QDateTime();
+    pathPolicy.enabled = false;
+    checkEqual(policyEnforcementSummary(pathPolicy), QStringLiteral("Not enforced (disabled)"),
                QStringLiteral("a disabled policy is reported as not enforced"));
 
-    NetworkPolicy packagePolicy;
-    packagePolicy.scope = QStringLiteral("package");
-    check(policyEnforcementSummary(packagePolicy).contains(
-              QStringLiteral("not known to this build")),
-          QStringLiteral("an unknown stored scope is not guessed at"));
+    NetworkPolicy unsupported;
+    unsupported.id = QStringLiteral("p-unsupported");
+    unsupported.targetId = QStringLiteral("C:/Apps/browser.exe");
+    unsupported.action = NetworkPolicy::Action::Schedule;
+    check(policyEnforcementSummary(unsupported).startsWith(QStringLiteral("Stored only")),
+          QStringLiteral("a removed action is stored only, never enforced"));
+    check(policyEnforcementSummary(unsupported).contains(QStringLiteral("Schedule")),
+          QStringLiteral("the stored-only line names the unsupported action"));
 
-    check(policyScopeRiskSummary(PolicyScopeKind::Publisher).contains(QStringLiteral("Broad")),
-          QStringLiteral("the risk summary still starts from the breadth"));
+    NetworkPolicy noTarget;
+    noTarget.id = QStringLiteral("p-no-target");
+    noTarget.action = NetworkPolicy::Action::Block;
+    check(policyEnforcementSummary(noTarget).contains(QStringLiteral("no executable path")),
+          QStringLiteral("a policy without a path is not enforced"));
+
+    check(policyActivationAt(pathPolicy, now) == PolicyActivationState::Disabled,
+          QStringLiteral("a disabled policy is Disabled"));
+    NetworkPolicy expired = pathPolicy;
+    expired.enabled = true;
+    expired.expiration = now.addSecs(-60);
+    check(policyActivationAt(expired, now) == PolicyActivationState::Expired,
+          QStringLiteral("a lapsed policy is Expired"));
+    check(policyActivationAt(pathPolicy, now) == PolicyActivationState::Disabled,
+          QStringLiteral("disabled is reported before expired"));
+    NetworkPolicy active = pathPolicy;
+    active.enabled = true;
+    check(policyActivationAt(active, now) == PolicyActivationState::Active,
+          QStringLiteral("an enabled policy without expiry is Active"));
 }
 
 // ─── NG-054: dashboard ranking, controls, unresolved traffic ──────────────
@@ -1352,33 +1302,27 @@ void testTopConsumers()
 
     NetworkPolicy block;
     block.id = QStringLiteral("p-block");
-    block.scope = QStringLiteral("path");
     block.targetId = QStringLiteral("C:/Apps/chrome.exe");
     block.action = NetworkPolicy::Action::Block;
     block.description = QStringLiteral("Block Chrome");
     block.expiration = now.addSecs(3600);
-    block.scheduleType = NetworkPolicy::ScheduleType::Expiration;
 
-    NetworkPolicy publisher;
-    publisher.id = QStringLiteral("p-publisher");
-    publisher.scope = QStringLiteral("publisher");
-    publisher.targetId = QStringLiteral("Contoso");
-    publisher.action = NetworkPolicy::Action::Allow;
+    NetworkPolicy allowed;
+    allowed.id = QStringLiteral("p-allowed");
+    allowed.targetId = QStringLiteral("C:/Apps/allowed.exe");
+    allowed.action = NetworkPolicy::Action::Allow;
 
     NetworkPolicy expired;
     expired.id = QStringLiteral("p-expired");
-    expired.scope = QStringLiteral("path");
     expired.targetId = QStringLiteral("C:/Apps/old.exe");
     expired.expiration = now.addSecs(-60);
-    expired.scheduleType = NetworkPolicy::ScheduleType::Expiration;
 
     NetworkPolicy disabled;
     disabled.id = QStringLiteral("p-disabled");
-    disabled.scope = QStringLiteral("path");
     disabled.targetId = QStringLiteral("C:/Apps/off.exe");
     disabled.enabled = false;
 
-    const QList<NetworkPolicy> policies{block, publisher, expired, disabled};
+    const QList<NetworkPolicy> policies{block, allowed, expired, disabled};
     const TopConsumers::Summary summary =
         TopConsumers::build(consumers, policies, now, 3);
 
@@ -1413,12 +1357,14 @@ void testTopConsumers()
                QStringLiteral("only policies in force count as active controls"));
     checkEqual(summary.controls.value(0).policyId, QStringLiteral("p-block"),
                QStringLiteral("an in-force block is listed first when it is stored first"));
-    checkEqual(summary.controls.value(0).effect, QStringLiteral("Block, downloads"),
+    checkEqual(summary.controls.value(0).effect, QStringLiteral("Block all traffic"),
                QStringLiteral("a control states its effect"));
     check(summary.controls.value(0).temporary,
           QStringLiteral("a control with an expiration is temporary"));
-    check(summary.controls.value(1).enforcement.contains(QStringLiteral("Stored only")),
-          QStringLiteral("a stored-only control admits it is not enforced"));
+    checkEqual(summary.controls.value(1).effect, QStringLiteral("Allow all traffic"),
+               QStringLiteral("an allow control covers all traffic"));
+    checkEqual(summary.controls.value(1).enforcement, QStringLiteral("Enforced"),
+               QStringLiteral("a canonical control is enforced"));
     checkEqual(summary.controlSummary, QStringLiteral("2 controls in force (1 temporary)"),
                QStringLiteral("the control line counts what is in force"));
 

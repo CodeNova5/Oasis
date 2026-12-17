@@ -14,7 +14,6 @@ NetworkPolicy makePolicy(const QString &id, const QString &source,
 {
     NetworkPolicy policy;
     policy.id = id;
-    policy.scope = QStringLiteral("path");
     policy.targetId = QStringLiteral("C:/Apps/%1.exe").arg(id);
     policy.action = action;
     policy.source = source;
@@ -209,10 +208,9 @@ void testEmergencyRestoreStoreRoundTrip()
     policies << makePolicy(QStringLiteral("user-1"), QStringLiteral("user"),
                            NetworkPolicy::Action::Block);
     policies << makePolicy(QStringLiteral("system-1"), QStringLiteral("system"),
-                           NetworkPolicy::Action::Schedule);
+                           NetworkPolicy::Action::Allow);
     policies << makePolicy(QStringLiteral("unknown-1"), QString(),
                            NetworkPolicy::Action::Allow);
-    policies[1].direction = NetworkDirection::Upload;
     policies[1].rateBitsPerSecond = 123456;
     policies[1].description = QStringLiteral("keep me");
 
@@ -243,8 +241,6 @@ void testEmergencyRestoreStoreRoundTrip()
         if (policy.id != QStringLiteral("user-1")) continue;
         checkEqual(policy.source, QStringLiteral("user"),
                    QStringLiteral("the preserved policy keeps its source"));
-        checkEqual(static_cast<int>(policy.direction), static_cast<int>(NetworkDirection::Upload),
-                   QStringLiteral("the preserved policy keeps its direction"));
         checkEqual(policy.rateBitsPerSecond, static_cast<quint64>(123456),
                    QStringLiteral("the preserved policy keeps its rate"));
         checkEqual(policy.description, QStringLiteral("keep me"),
@@ -315,7 +311,6 @@ void testReconciledPolicyId()
 void testReconciliationFirewall()
 {
     const QDateTime now(QDate(2026, 11, 9), QTime(12, 0));
-    const QHash<QString, QStringList> noGroups;
     const QString blockedPath = QStringLiteral("C:/Apps/Blocked.exe");
 
     NetworkPolicy block = makePolicy(QStringLiteral("p-block"), QStringLiteral("user"),
@@ -323,7 +318,7 @@ void testReconciliationFirewall()
     block.targetId = blockedPath;
 
     ReconciliationReport report =
-        planPolicyReconciliation({block}, noGroups, PolicyObservation(), now);
+        planPolicyReconciliation({block}, PolicyObservation(), now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::CreateFirewallRule), 1,
                QStringLiteral("an active block policy with no rules creates them"));
     const ReconciliationAction *create =
@@ -342,7 +337,7 @@ void testReconciliationFirewall()
                                           blockedPath, true, false, QStringLiteral("p-block"))
                           << observedRule(QStringLiteral("Oasis_Blocked_BLOCK_IN"),
                                           blockedPath, true, true, QStringLiteral("p-block"));
-    report = planPolicyReconciliation({block}, noGroups, covered, now);
+    report = planPolicyReconciliation({block}, covered, now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::CreateFirewallRule), 0,
                QStringLiteral("attributed rules in both directions cover the policy"));
     checkEqual(actionCount(report, ReconciliationAction::Kind::RemoveFirewallRule), 0,
@@ -357,7 +352,7 @@ void testReconciliationFirewall()
                                             blockedPath, true, false, QString())
                             << observedRule(QStringLiteral("Oasis_Blocked_BLOCK_IN"),
                                             blockedPath, true, true, QString());
-    report = planPolicyReconciliation({block}, noGroups, userRules, now);
+    report = planPolicyReconciliation({block}, userRules, now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::CreateFirewallRule), 1,
                QStringLiteral("an unattributed rule is rewritten with the policy id"));
     checkEqual(report.unattributed, 0,
@@ -369,7 +364,7 @@ void testReconciliationFirewall()
                                        blockedPath, true, false, QStringLiteral("p-block"))
                        << observedRule(QStringLiteral("Oasis_Blocked_BLOCK_IN"),
                                        blockedPath, true, true, QStringLiteral("p-block"), false);
-    report = planPolicyReconciliation({block}, noGroups, half, now);
+    report = planPolicyReconciliation({block}, half, now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::CreateFirewallRule), 1,
                QStringLiteral("a disabled rule does not cover the policy"));
     create = firstAction(report, ReconciliationAction::Kind::CreateFirewallRule);
@@ -393,7 +388,7 @@ void testReconciliationFirewall()
                         << observedRule(QStringLiteral("Oasis_Custom_BLOCK_OUT"),
                                         QStringLiteral("C:/Apps/Custom.exe"), true, false,
                                         QString());
-    report = planPolicyReconciliation({other}, noGroups, stale, now);
+    report = planPolicyReconciliation({other}, stale, now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::RemoveFirewallRule), 2,
                QStringLiteral("both directions of a stale attributed rule are removed"));
     checkEqual(actionCount(report, ReconciliationAction::Kind::CreateFirewallRule), 1,
@@ -414,7 +409,7 @@ void testReconciliationFirewall()
                                              allow.targetId, true, false, QStringLiteral("p-same"))
                              << observedRule(QStringLiteral("Oasis_Same_BLOCK_IN"),
                                              allow.targetId, true, true, QStringLiteral("p-same"));
-    report = planPolicyReconciliation({allow}, noGroups, wasBlocked, now);
+    report = planPolicyReconciliation({allow}, wasBlocked, now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::CreateFirewallRule), 1,
                QStringLiteral("switching to allow creates an allow rule"));
     checkEqual(actionCount(report, ReconciliationAction::Kind::RemoveFirewallRule), 2,
@@ -426,7 +421,7 @@ void testReconciliationFirewall()
     // Disabled and expired policies want nothing; their rules are withdrawn.
     NetworkPolicy disabled = block;
     disabled.enabled = false;
-    report = planPolicyReconciliation({disabled}, noGroups, covered, now);
+    report = planPolicyReconciliation({disabled}, covered, now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::CreateFirewallRule), 0,
                QStringLiteral("a disabled policy creates no rules"));
     checkEqual(actionCount(report, ReconciliationAction::Kind::RemoveFirewallRule), 2,
@@ -434,7 +429,7 @@ void testReconciliationFirewall()
 
     NetworkPolicy expired = block;
     expired.expiration = now.addSecs(-60);
-    report = planPolicyReconciliation({expired}, noGroups, covered, now);
+    report = planPolicyReconciliation({expired}, covered, now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::CreateFirewallRule), 0,
                QStringLiteral("an expired policy creates no rules"));
     checkEqual(actionCount(report, ReconciliationAction::Kind::RemoveFirewallRule), 2,
@@ -443,7 +438,7 @@ void testReconciliationFirewall()
     // Two policies wanting the same action agree; the first keeps ownership.
     NetworkPolicy second = block;
     second.id = QStringLiteral("p-block-2");
-    report = planPolicyReconciliation({block, second}, noGroups, PolicyObservation(), now);
+    report = planPolicyReconciliation({block, second}, PolicyObservation(), now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::CreateFirewallRule), 1,
                QStringLiteral("policies that agree need only one rule"));
     create = firstAction(report, ReconciliationAction::Kind::CreateFirewallRule);
@@ -454,47 +449,15 @@ void testReconciliationFirewall()
     NetworkPolicy opposite = block;
     opposite.id = QStringLiteral("p-opposite");
     opposite.action = NetworkPolicy::Action::Allow;
-    report = planPolicyReconciliation({block, opposite}, noGroups, PolicyObservation(), now);
+    report = planPolicyReconciliation({block, opposite}, PolicyObservation(), now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::CreateFirewallRule), 0,
                QStringLiteral("a conflict creates no rule"));
     checkEqual(actionCount(report, ReconciliationAction::Kind::RemoveFirewallRule), 0,
                QStringLiteral("a conflict removes no rule"));
     checkEqual(report.unresolved, 1, QStringLiteral("a conflict is reported as unresolved"));
 
-    // Group scope expands to the cached running members.
-    NetworkPolicy group = makePolicy(QStringLiteral("p-group"), QStringLiteral("user"),
-                                     NetworkPolicy::Action::Block);
-    group.scope = QStringLiteral("group");
-    group.targetId = QStringLiteral("group-1");
-    QHash<QString, QStringList> groups;
-    groups.insert(QStringLiteral("group-1"), QStringList{blockedPath});
-    report = planPolicyReconciliation({group}, groups, PolicyObservation(), now);
-    checkEqual(actionCount(report, ReconciliationAction::Kind::CreateFirewallRule), 1,
-               QStringLiteral("a group policy repairs each running member"));
-    create = firstAction(report, ReconciliationAction::Kind::CreateFirewallRule);
-    checkEqual(create ? create->path : QString(), blockedPath,
-               QStringLiteral("the group member path is used, not the group id"));
-
-    report = planPolicyReconciliation({group}, noGroups, PolicyObservation(), now);
-    checkEqual(actionCount(report, ReconciliationAction::Kind::CreateFirewallRule), 0,
-               QStringLiteral("a group with no running members changes nothing"));
-    checkEqual(static_cast<int>(report.actions.size()), 1,
-               QStringLiteral("a group with no running members is explained"));
-    check(report.actions.first().message.contains(QStringLiteral("no running members")),
-          QStringLiteral("the group note names the reason"));
-
-    // Scopes this build cannot resolve are reported, never guessed at.
-    NetworkPolicy publisher = makePolicy(QStringLiteral("p-pub"), QStringLiteral("user"),
-                                         NetworkPolicy::Action::Block);
-    publisher.scope = QStringLiteral("publisher");
-    publisher.targetId = QStringLiteral("Google LLC");
-    report = planPolicyReconciliation({publisher}, noGroups, PolicyObservation(), now);
-    checkEqual(actionCount(report, ReconciliationAction::Kind::CreateFirewallRule), 0,
-               QStringLiteral("an unresolved scope creates no rule"));
-    checkEqual(report.unresolved, 1, QStringLiteral("an unresolved scope is counted"));
-
     // The rendered report mentions the created rule.
-    report = planPolicyReconciliation({block}, noGroups, PolicyObservation(), now);
+    report = planPolicyReconciliation({block}, PolicyObservation(), now);
     checkEqual(static_cast<int>(report.lines().size()), 1,
                QStringLiteral("one line per action"));
     check(!report.lines().isEmpty() &&
@@ -505,15 +468,13 @@ void testReconciliationFirewall()
 void testReconciliationThrottle()
 {
     const QDateTime now(QDate(2026, 11, 9), QTime(12, 0));
-    const QHash<QString, QStringList> noGroups;
 
     NetworkPolicy throttle = makePolicy(QStringLiteral("p-throttle"), QStringLiteral("user"),
                                         NetworkPolicy::Action::Throttle);
-    throttle.direction = NetworkDirection::Both;
     throttle.rateBitsPerSecond = 1000000;
 
     ReconciliationReport report =
-        planPolicyReconciliation({throttle}, noGroups, PolicyObservation(), now);
+        planPolicyReconciliation({throttle}, PolicyObservation(), now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::ApplyThrottle), 1,
                QStringLiteral("an active throttle policy requests a limit"));
     const ReconciliationAction *apply =
@@ -534,13 +495,13 @@ void testReconciliationThrottle()
     PolicyObservation limited;
     limited.throttledPaths.insert(key);
     limited.downloadLimits.insert(key, 1000000);
-    report = planPolicyReconciliation({throttle}, noGroups, limited, now);
+    report = planPolicyReconciliation({throttle}, limited, now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::ApplyThrottle), 0,
                QStringLiteral("an existing upload and download limit covers the policy"));
 
     PolicyObservation throttledOnly;
     throttledOnly.throttledPaths.insert(key);
-    report = planPolicyReconciliation({throttle}, noGroups, throttledOnly, now);
+    report = planPolicyReconciliation({throttle}, throttledOnly, now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::ApplyThrottle), 1,
                QStringLiteral("a missing download limit is requested again"));
     apply = firstAction(report, ReconciliationAction::Kind::ApplyThrottle);
@@ -551,7 +512,7 @@ void testReconciliationThrottle()
     PolicyObservation staleRate;
     staleRate.throttledPaths.insert(key);
     staleRate.downloadLimits.insert(key, 409600);
-    report = planPolicyReconciliation({throttle}, noGroups, staleRate, now);
+    report = planPolicyReconciliation({throttle}, staleRate, now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::ApplyThrottle), 1,
                QStringLiteral("a limit at a different rate is requested again"));
     apply = firstAction(report, ReconciliationAction::Kind::ApplyThrottle);
@@ -560,17 +521,10 @@ void testReconciliationThrottle()
     check(apply && apply->message.contains(QStringLiteral("rate differs")),
           QStringLiteral("the re-apply explains that the enforced rate changed"));
 
-    NetworkPolicy upload = throttle;
-    upload.direction = NetworkDirection::Upload;
-    report = planPolicyReconciliation({upload}, noGroups, throttledOnly, now);
-    checkEqual(actionCount(report, ReconciliationAction::Kind::ApplyThrottle), 0,
-               QStringLiteral("an upload-only policy needs no download limit"));
-
     NetworkPolicy automatic = makePolicy(QStringLiteral("p-auto"),
                                          QStringLiteral("automatic"),
                                          NetworkPolicy::Action::Throttle);
-    automatic.direction = NetworkDirection::Both;
-    report = planPolicyReconciliation({automatic}, noGroups, PolicyObservation(), now);
+    report = planPolicyReconciliation({automatic}, PolicyObservation(), now);
     apply = firstAction(report, ReconciliationAction::Kind::ApplyThrottle);
     check(apply && apply->automatic,
           QStringLiteral("an automatically created policy's limit may be withdrawn later"));
@@ -581,7 +535,7 @@ void testReconciliationThrottle()
     PolicyObservation staleAuto;
     staleAuto.throttledPaths.insert(automaticKey);
     staleAuto.autoAppliedPaths.insert(automaticKey);
-    report = planPolicyReconciliation({}, noGroups, staleAuto, now);
+    report = planPolicyReconciliation({}, staleAuto, now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::RemoveThrottle), 1,
                QStringLiteral("a stale automatic limit is removed"));
     checkEqual(report.unattributed, 0,
@@ -591,7 +545,7 @@ void testReconciliationThrottle()
     PolicyObservation attributedGone;
     attributedGone.throttledPaths.insert(key);
     attributedGone.throttlePolicyIds.insert(key, QStringLiteral("p-gone"));
-    report = planPolicyReconciliation({}, noGroups, attributedGone, now);
+    report = planPolicyReconciliation({}, attributedGone, now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::RemoveThrottle), 1,
                QStringLiteral("a limit attributed to a deleted policy is removed"));
     checkEqual(report.unattributed, 0,
@@ -609,7 +563,7 @@ void testReconciliationThrottle()
     PolicyObservation attributedPaused;
     attributedPaused.throttledPaths.insert(key);
     attributedPaused.throttlePolicyIds.insert(key, QStringLiteral("p-throttle"));
-    report = planPolicyReconciliation({paused}, noGroups, attributedPaused, now);
+    report = planPolicyReconciliation({paused}, attributedPaused, now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::ApplyThrottle), 0,
                QStringLiteral("a disabled throttle policy does not request a limit"));
     checkEqual(actionCount(report, ReconciliationAction::Kind::RemoveThrottle), 1,
@@ -620,7 +574,7 @@ void testReconciliationThrottle()
     otherOwner.throttledPaths.insert(key);
     otherOwner.downloadLimits.insert(key, 1000000);
     otherOwner.throttlePolicyIds.insert(key, QStringLiteral("p-old-owner"));
-    report = planPolicyReconciliation({throttle}, noGroups, otherOwner, now);
+    report = planPolicyReconciliation({throttle}, otherOwner, now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::RemoveThrottle), 0,
                QStringLiteral("a still-wanted path keeps its limit"));
     checkEqual(actionCount(report, ReconciliationAction::Kind::ApplyThrottle), 0,
@@ -638,7 +592,7 @@ void testReconciliationThrottle()
     sameOwner.throttledPaths.insert(key);
     sameOwner.downloadLimits.insert(key, 1000000);
     sameOwner.throttlePolicyIds.insert(key, QStringLiteral("p-throttle"));
-    report = planPolicyReconciliation({throttle}, noGroups, sameOwner, now);
+    report = planPolicyReconciliation({throttle}, sameOwner, now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::ReassignThrottle), 0,
                QStringLiteral("a limit already owned by the active policy is left alone"));
 
@@ -646,7 +600,7 @@ void testReconciliationThrottle()
     PolicyObservation manualLimit;
     manualLimit.throttledPaths.insert(key);
     manualLimit.downloadLimits.insert(key, 1000000);
-    report = planPolicyReconciliation({throttle}, noGroups, manualLimit, now);
+    report = planPolicyReconciliation({throttle}, manualLimit, now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::ReassignThrottle), 0,
                QStringLiteral("a manual limit is not adopted by a policy"));
     checkEqual(actionCount(report, ReconciliationAction::Kind::RemoveThrottle), 0,
@@ -657,7 +611,7 @@ void testReconciliationThrottle()
     automaticOwner.throttledPaths.insert(automaticKey);
     automaticOwner.downloadLimits.insert(automaticKey, 1000000);
     automaticOwner.throttlePolicyIds.insert(automaticKey, QStringLiteral("p-old-owner"));
-    report = planPolicyReconciliation({automatic}, noGroups, automaticOwner, now);
+    report = planPolicyReconciliation({automatic}, automaticOwner, now);
     reassign = firstAction(report, ReconciliationAction::Kind::ReassignThrottle);
     check(reassign && reassign->automatic,
           QStringLiteral("an automatic policy takes over the limit as automatic"));
@@ -665,7 +619,7 @@ void testReconciliationThrottle()
     // A limit that cannot be attributed is reported, not removed.
     PolicyObservation unattributedLimit;
     unattributedLimit.throttledPaths.insert(key);
-    report = planPolicyReconciliation({}, noGroups, unattributedLimit, now);
+    report = planPolicyReconciliation({}, unattributedLimit, now);
     checkEqual(actionCount(report, ReconciliationAction::Kind::RemoveThrottle), 0,
                QStringLiteral("an unattributed limit is not removed"));
     checkEqual(report.unattributed, 1,
@@ -728,6 +682,279 @@ void testFirewallRuleNames()
           QStringLiteral("shortening the base name keeps distinct paths distinct"));
 }
 
+// ─── Canonical app-path policies and preserved legacy records ──────────────
+void testCanonicalPolicyContractAndStore()
+{
+    QSettings().clear();
+
+    NetworkPolicy allow = makePolicy(QStringLiteral("p-allow"), QStringLiteral("user"),
+                                     NetworkPolicy::Action::Allow);
+    allow.targetId = QStringLiteral("C:/Apps/allow.exe");
+    NetworkPolicy block = makePolicy(QStringLiteral("p-block"), QStringLiteral("user"),
+                                     NetworkPolicy::Action::Block);
+    block.targetId = QStringLiteral("C:/Apps/block.exe");
+    NetworkPolicy throttle = makePolicy(QStringLiteral("p-throttle"), QStringLiteral("user"),
+                                        NetworkPolicy::Action::Throttle);
+    throttle.targetId = QStringLiteral("C:/Apps/throttle.exe");
+    throttle.rateBitsPerSecond = 400000;
+    throttle.expiration = QDateTime(QDate(2026, 12, 1), QTime(12, 0), QTimeZone::UTC);
+
+    check(PolicyStore::savePolicies({allow, block, throttle}),
+          QStringLiteral("canonical app-path policies are saved"));
+    const QList<NetworkPolicy> loaded = PolicyStore::loadPolicies();
+    checkEqual(static_cast<int>(loaded.size()), 3,
+               QStringLiteral("allow, block, and throttle all round-trip"));
+    for (const NetworkPolicy &policy : loaded) {
+        if (policy.id == QStringLiteral("p-allow")) {
+            check(policy.action == NetworkPolicy::Action::Allow,
+                  QStringLiteral("the allow action is stored"));
+        } else if (policy.id == QStringLiteral("p-block")) {
+            check(policy.action == NetworkPolicy::Action::Block,
+                  QStringLiteral("the block action is stored"));
+        } else if (policy.id == QStringLiteral("p-throttle")) {
+            check(policy.action == NetworkPolicy::Action::Throttle,
+                  QStringLiteral("the throttle action is stored"));
+            checkEqual(policy.rateBitsPerSecond, static_cast<quint64>(400000),
+                       QStringLiteral("the throttle rate is stored"));
+            checkEqual(policy.expiration,
+                       QDateTime(QDate(2026, 12, 1), QTime(12, 0), QTimeZone::UTC),
+                       QStringLiteral("the one-time expiration is stored"));
+        }
+    }
+
+    // The stored form has no removed fields and cannot hold an unsupported action.
+    const QString rawBefore = PolicyStore::exportPoliciesJson();
+    check(!rawBefore.contains(QStringLiteral("\"scope\""))
+              && !rawBefore.contains(QStringLiteral("\"direction\""))
+              && !rawBefore.contains(QStringLiteral("\"scheduleType\"")),
+          QStringLiteral("the stored policy shape has no scope, direction, or schedule"));
+    NetworkPolicy ask = makePolicy(QStringLiteral("p-ask"), QStringLiteral("user"),
+                                   NetworkPolicy::Action::Ask);
+    check(PolicyStore::savePolicies({ask, allow}),
+          QStringLiteral("a save with an unsupported action succeeds for the valid entries"));
+    const QList<NetworkPolicy> afterAsk = PolicyStore::loadPolicies();
+    checkEqual(static_cast<int>(afterAsk.size()), 1,
+               QStringLiteral("an unsupported action is never written as an active policy"));
+    checkEqual(afterAsk.value(0).id, QStringLiteral("p-allow"),
+               QStringLiteral("the canonical policy survives the refused entry"));
+    check(!PolicyStore::exportPoliciesJson().contains(QStringLiteral("p-ask")),
+          QStringLiteral("the refused policy is absent from storage"));
+
+    // Import refuses removed forms and leaves the store unchanged.
+    QJsonObject publisher;
+    publisher[QStringLiteral("id")] = QStringLiteral("legacy-import");
+    publisher[QStringLiteral("scope")] = QStringLiteral("publisher");
+    publisher[QStringLiteral("targetId")] = QStringLiteral("Google LLC");
+    publisher[QStringLiteral("action")] = static_cast<int>(NetworkPolicy::Action::Block);
+    QJsonArray legacyImport;
+    legacyImport.append(publisher);
+    check(!PolicyStore::importPoliciesJson(
+              QString::fromUtf8(QJsonDocument(legacyImport).toJson(QJsonDocument::Compact))),
+          QStringLiteral("a legacy publisher record cannot be imported as a rule"));
+    checkEqual(static_cast<int>(PolicyStore::loadPolicies().size()), 1,
+               QStringLiteral("a refused import leaves canonical policies unchanged"));
+
+    QSettings().clear();
+}
+
+void testLegacyPoliciesStayHiddenAndPreserved()
+{
+    QSettings().clear();
+
+    NetworkPolicy canonical = makePolicy(QStringLiteral("p-canonical"), QStringLiteral("user"),
+                                         NetworkPolicy::Action::Block);
+    canonical.targetId = QStringLiteral("C:/Apps/canonical.exe");
+
+    auto legacyObject = [](const QString &id, const QString &scope,
+                           const QString &target, int action) {
+        QJsonObject obj;
+        obj[QStringLiteral("id")] = id;
+        obj[QStringLiteral("scope")] = scope;
+        obj[QStringLiteral("targetId")] = target;
+        obj[QStringLiteral("action")] = action;
+        obj[QStringLiteral("source")] = QStringLiteral("user");
+        obj[QStringLiteral("enabled")] = true;
+        return obj;
+    };
+
+    QJsonObject legacyPublisher = legacyObject(QStringLiteral("legacy-publisher"),
+                                               QStringLiteral("publisher"),
+                                               QStringLiteral("Google LLC"),
+                                               static_cast<int>(NetworkPolicy::Action::Block));
+    QJsonObject legacyPid = legacyObject(QStringLiteral("legacy-pid"),
+                                         QStringLiteral("pid"), QStringLiteral("4321"),
+                                         static_cast<int>(NetworkPolicy::Action::Block));
+    QJsonObject legacySchedule = legacyObject(QStringLiteral("legacy-schedule"),
+                                              QStringLiteral("path"),
+                                              QStringLiteral("C:/Apps/scheduled.exe"),
+                                              static_cast<int>(NetworkPolicy::Action::Block));
+    legacySchedule[QStringLiteral("scheduleType")] = 1;
+    legacySchedule[QStringLiteral("schedule")] = QStringLiteral("overnight");
+    QJsonObject legacyAction = legacyObject(QStringLiteral("legacy-action"),
+                                            QStringLiteral("path"),
+                                            QStringLiteral("C:/Apps/legacyaction.exe"),
+                                            static_cast<int>(NetworkPolicy::Action::Schedule));
+
+    QJsonArray seeded;
+    seeded.append(QJsonDocument::fromJson(toJson(canonical).toUtf8()).object());
+    seeded << legacyPublisher << legacyPid << legacySchedule << legacyAction;
+    QSettings seed;
+    seed.setValue(QStringLiteral("Oasis/Policies/formatVersion"), 2);
+    seed.setValue(QStringLiteral("Oasis/Policies/policies"),
+                  QString::fromUtf8(QJsonDocument(seeded).toJson(QJsonDocument::Compact)));
+    seed.sync();
+
+    // A save writes canonical policies, drops the replaced canonical entry, and
+    // preserves every legacy record verbatim.
+    NetworkPolicy replacement = canonical;
+    replacement.description = QStringLiteral("updated");
+    check(PolicyStore::savePolicies({replacement}),
+          QStringLiteral("saving mixed storage succeeds"));
+    const QList<NetworkPolicy> visible = PolicyStore::loadPolicies();
+    checkEqual(static_cast<int>(visible.size()), 1,
+               QStringLiteral("legacy records are never returned by the store"));
+    checkEqual(visible.value(0).id, QStringLiteral("p-canonical"),
+               QStringLiteral("the canonical policy is still loaded"));
+
+    auto storedArray = []() {
+        QSettings s;
+        return QJsonDocument::fromJson(
+            s.value(QStringLiteral("Oasis/Policies/policies")).toString().toUtf8()).array();
+    };
+    QJsonArray stored = storedArray();
+    checkEqual(static_cast<int>(stored.size()), 5,
+               QStringLiteral("the replacement plus four legacy records are stored"));
+    auto findById = [&stored](const QString &id) {
+        for (const QJsonValue &value : stored) {
+            if (value.toObject().value(QStringLiteral("id")).toString() == id)
+                return value.toObject();
+        }
+        return QJsonObject();
+    };
+    checkEqual(findById(QStringLiteral("legacy-publisher")).value(QStringLiteral("scope")).toString(),
+               QStringLiteral("publisher"),
+               QStringLiteral("the legacy publisher record keeps its scope"));
+    checkEqual(findById(QStringLiteral("legacy-pid")).value(QStringLiteral("targetId")).toString(),
+               QStringLiteral("4321"),
+               QStringLiteral("the legacy pid record keeps its target"));
+    checkEqual(findById(QStringLiteral("legacy-schedule")).value(QStringLiteral("schedule")).toString(),
+               QStringLiteral("overnight"),
+               QStringLiteral("the legacy schedule record keeps its window"));
+    checkEqual(findById(QStringLiteral("legacy-action")).value(QStringLiteral("action")).toInt(),
+               static_cast<int>(NetworkPolicy::Action::Schedule),
+               QStringLiteral("the legacy action record is not rewritten"));
+
+    // Clearing all canonical policies still never deletes or widens legacy ones.
+    check(PolicyStore::savePolicies({}), QStringLiteral("clearing canonical policies succeeds"));
+    check(PolicyStore::loadPolicies().isEmpty(),
+          QStringLiteral("no legacy record becomes visible after the clear"));
+    stored = storedArray();
+    checkEqual(static_cast<int>(stored.size()), 4,
+               QStringLiteral("all four legacy records remain after clearing"));
+    checkEqual(findById(QStringLiteral("legacy-publisher")).value(QStringLiteral("targetId")).toString(),
+               QStringLiteral("Google LLC"),
+               QStringLiteral("a legacy publisher target is never turned into a path or app-wide rule"));
+    checkEqual(findById(QStringLiteral("legacy-schedule")).value(QStringLiteral("targetId")).toString(),
+               QStringLiteral("C:/Apps/scheduled.exe"),
+               QStringLiteral("a legacy scheduled record is not re-targeted"));
+
+    // Importing a legacy record is refused even when storage is otherwise empty.
+    QJsonArray legacyImport;
+    legacyImport.append(legacyPublisher);
+    check(!PolicyStore::importPoliciesJson(
+              QString::fromUtf8(QJsonDocument(legacyImport).toJson(QJsonDocument::Compact))),
+          QStringLiteral("a legacy record cannot be re-imported into the active set"));
+    check(PolicyStore::loadPolicies().isEmpty(),
+          QStringLiteral("the refused import leaves the active set empty"));
+
+    QSettings().clear();
+}
+
+void testLegacyMapMigrationPreservesRecords()
+{
+    QSettings().clear();
+    QSettings seed;
+    seed.beginGroup(QStringLiteral("Oasis/Policies"));
+    seed.setValue(QStringLiteral("formatVersion"), 1);
+
+    QVariantMap pathFields;
+    pathFields[QStringLiteral("id")] = QStringLiteral("m-path");
+    pathFields[QStringLiteral("scope")] = QStringLiteral("path");
+    pathFields[QStringLiteral("targetId")] = QStringLiteral("C:/Apps/Path.exe");
+    pathFields[QStringLiteral("action")] = static_cast<int>(NetworkPolicy::Action::Block);
+    pathFields[QStringLiteral("source")] = QStringLiteral("user");
+    pathFields[QStringLiteral("enabled")] = true;
+
+    QVariantMap publisherFields;
+    publisherFields[QStringLiteral("id")] = QStringLiteral("m-publisher");
+    publisherFields[QStringLiteral("scope")] = QStringLiteral("publisher");
+    publisherFields[QStringLiteral("targetId")] = QStringLiteral("Contoso Ltd.");
+    publisherFields[QStringLiteral("action")] = static_cast<int>(NetworkPolicy::Action::Block);
+    publisherFields[QStringLiteral("source")] = QStringLiteral("user");
+    publisherFields[QStringLiteral("enabled")] = true;
+
+    QVariantMap scheduleFields;
+    scheduleFields[QStringLiteral("id")] = QStringLiteral("m-schedule");
+    scheduleFields[QStringLiteral("scope")] = QStringLiteral("path");
+    scheduleFields[QStringLiteral("targetId")] = QStringLiteral("C:/Apps/Scheduled.exe");
+    scheduleFields[QStringLiteral("action")] = static_cast<int>(NetworkPolicy::Action::Block);
+    scheduleFields[QStringLiteral("scheduleType")] = 1;
+    scheduleFields[QStringLiteral("schedule")] = QStringLiteral("overnight");
+    scheduleFields[QStringLiteral("source")] = QStringLiteral("user");
+    scheduleFields[QStringLiteral("enabled")] = true;
+
+    QVariantMap oldStore;
+    oldStore[QStringLiteral("m-path")] = pathFields;
+    oldStore[QStringLiteral("m-publisher")] = publisherFields;
+    oldStore[QStringLiteral("m-schedule")] = scheduleFields;
+    seed.setValue(QStringLiteral("policies"), oldStore);
+    seed.endGroup();
+    seed.sync();
+
+    check(PolicyStore::migrateOldFormat(seed),
+          QStringLiteral("the version 1 map migrates to the array format"));
+    const QList<NetworkPolicy> visible = PolicyStore::loadPolicies();
+    checkEqual(static_cast<int>(visible.size()), 1,
+               QStringLiteral("only the canonical path policy becomes active"));
+    checkEqual(visible.value(0).id, QStringLiteral("m-path"),
+               QStringLiteral("the canonical path policy keeps its id"));
+    checkEqual(visible.value(0).targetId, QStringLiteral("C:/Apps/Path.exe"),
+               QStringLiteral("the canonical path policy keeps its target"));
+
+    QSettings checkStore;
+    checkEqual(checkStore.value(QStringLiteral("Oasis/Policies/formatVersion")).toInt(), 2,
+               QStringLiteral("storage is now at format version 2"));
+    const QJsonArray stored = QJsonDocument::fromJson(
+        checkStore.value(QStringLiteral("Oasis/Policies/policies")).toString().toUtf8()).array();
+    checkEqual(static_cast<int>(stored.size()), 3,
+               QStringLiteral("migration writes the path policy and keeps two legacy records"));
+    bool sawPublisher = false;
+    bool sawSchedule = false;
+    for (const QJsonValue &value : stored) {
+        const QJsonObject obj = value.toObject();
+        const QString id = obj.value(QStringLiteral("id")).toString();
+        if (id == QStringLiteral("m-publisher")) {
+            sawPublisher = true;
+            checkEqual(obj.value(QStringLiteral("scope")).toString(),
+                       QStringLiteral("publisher"),
+                       QStringLiteral("the legacy publisher record keeps its scope"));
+            checkEqual(obj.value(QStringLiteral("targetId")).toString(),
+                       QStringLiteral("Contoso Ltd."),
+                       QStringLiteral("the legacy publisher target is preserved verbatim"));
+        }
+        if (id == QStringLiteral("m-schedule")) {
+            sawSchedule = true;
+            checkEqual(obj.value(QStringLiteral("schedule")).toString(),
+                       QStringLiteral("overnight"),
+                       QStringLiteral("the legacy schedule window is preserved verbatim"));
+        }
+    }
+    check(sawPublisher && sawSchedule,
+          QStringLiteral("neither legacy record is deleted or re-targeted by migration"));
+
+    QSettings().clear();
+}
+
 void runPolicyTests()
 {
     testPolicyOriginClassification();
@@ -738,4 +965,7 @@ void runPolicyTests()
     testReconciliationFirewall();
     testReconciliationThrottle();
     testFirewallRuleNames();
+    testCanonicalPolicyContractAndStore();
+    testLegacyPoliciesStayHiddenAndPreserved();
+    testLegacyMapMigrationPreservesRecords();
 }

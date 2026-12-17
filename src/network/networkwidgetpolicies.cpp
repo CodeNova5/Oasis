@@ -35,17 +35,6 @@ static bool explicitPolicyCovers(const ActivityQuery &query, quint32 pid)
     return false;
 }
 
-// Scopes the policy editor can represent. A stored policy in any other scope
-// has no field the form could populate, so editing it would silently rewrite
-// its scope; it is refused with an explanation instead.
-static bool editorSupportsScope(const QString &key)
-{
-    const QString scope = key.trimmed().toLower();
-    return scope == QLatin1String("pid") || scope == QLatin1String("path") ||
-           scope == QLatin1String("executable") || scope == QLatin1String("publisher") ||
-           scope == QLatin1String("service") || scope == QLatin1String("group");
-}
-
 // NG-052: the identity and path searches overlap (an event may be stored with
 // both), so identical records are folded before the view sees them.
 static QList<AuditEvent> mergeAuditEvents(const QList<AuditEvent> &first,
@@ -100,47 +89,17 @@ ActivityQuery NetworkWidget::queryAndActivityFor(quint32 pid, const QString &pro
 }
 
 PolicyTarget NetworkWidget::policyTargetFor(quint32 pid, const QString &processName,
-                                            const QString &executablePath,
-                                            const QString &groupId) const
+                                            const QString &executablePath) const
 {
     PolicyTarget target;
-    target.pid = pid;
-    target.processName = processName;
-    target.executablePath = executablePath;
+    target.processName = processName.trimmed();
+    target.executablePath = executablePath.trimmed();
 
-    // Prefer the passed group; otherwise find the group whose membership
-    // contains this executable, which is how a notification without a model row
-    // still gets a group-scoped option.
-    QString effectiveGroup = groupId;
-    if (effectiveGroup.isEmpty() && m_monitor && !executablePath.isEmpty()) {
-        for (const Oasis::ProcessGroup &group : m_monitor->processGroups()) {
-            if (group.contains(Oasis::GroupMemberType::ExecutablePath, executablePath)) {
-                effectiveGroup = group.id;
-                break;
-            }
-        }
+    const int row = (m_model && pid != 0) ? m_model->rowForPid(pid) : -1;
+    if (row >= 0) {
+        const ProcessRowSnapshot snapshot = m_model->snapshotForRow(row);
+        if (target.processName.isEmpty()) target.processName = snapshot.name;
     }
-    target.groupId = effectiveGroup;
-
-    if (!effectiveGroup.isEmpty() && m_monitor) {
-        for (const Oasis::ProcessGroup &group : m_monitor->processGroups()) {
-            if (group.id != effectiveGroup) continue;
-            target.groupName = group.name;
-            for (const Oasis::GroupMember &member : group.members) {
-                if (member.type == Oasis::GroupMemberType::ExecutablePath &&
-                    member.value.compare(executablePath, Qt::CaseInsensitive) == 0) {
-                    target.publisher = member.publisher;
-                    if (target.processName.isEmpty() && !member.displayName.isEmpty())
-                        target.processName = member.displayName;
-                } else if (member.type == Oasis::GroupMemberType::Service &&
-                           target.serviceName.isEmpty()) {
-                    target.serviceName = member.value;
-                }
-            }
-            break;
-        }
-    }
-
     return target;
 }
 
@@ -159,7 +118,7 @@ void NetworkWidget::createPolicyForTarget(const PolicyTarget &target)
 
     AuditEvent audit;
     audit.type = AuditEvent::EventType::PolicyChange;
-    audit.scope = dlg.policy().scope;
+    audit.scope = dlg.policy().targetId;
     audit.reason = QStringLiteral("user created a policy");
     audit.result = QStringLiteral("saved");
     audit.relatedPolicyId = dlg.policy().id;
@@ -203,7 +162,7 @@ void NetworkWidget::verifyPolicies()
     }
 
     ui->lblStatus->setText(QStringLiteral("Verifying policy rules..."));
-    m_policyReconciler->requestReconciliation(m_runningGroupPaths);
+    m_policyReconciler->requestReconciliation();
 }
 
 void NetworkWidget::setPolicyEnabled(const QString &policyId, bool enabled)
@@ -337,17 +296,6 @@ bool NetworkWidget::editPolicy(const QString &policyId, QWidget *dialogParent)
     }
 
     const NetworkPolicy stored = policies.at(index);
-    if (!editorSupportsScope(stored.scope)) {
-        QMessageBox::information(
-            parent, QStringLiteral("Policies"),
-            QStringLiteral("A policy with the scope \"%1\" cannot be edited in this "
-                           "build. Delete it and create a replacement instead.")
-                .arg(stored.scope));
-        return false;
-    }
-
-    // The editor is handed the stored policy, not a copy of the form state, so
-    // a field the editor does not show (a legacy schedule, say) round-trips.
     PolicyEditorDialog dialog(stored, parent);
     if (dialog.exec() != QDialog::Accepted)
         return false;
@@ -374,7 +322,6 @@ bool NetworkWidget::editPolicy(const QString &policyId, QWidget *dialogParent)
     // different rate, so the applied set has to be re-derived rather than
     // patched: forget what was re-applied, re-evaluate activation, and let the
     // reconciler withdraw or rewrite the rules attributed to this policy id.
-    m_enforcement->forgetReappliedPolicies();
     m_policyScheduler->evaluateNow();
     schedulePolicyReconciliation();
     refreshDashboard();
@@ -602,10 +549,8 @@ bool NetworkWidget::applyApplicationRule(quint32 pid, const QString &executableP
                                          const QString &processName, const QString &rule)
 {
     const QString wanted = rule.trimmed().toLower();
-    if (wanted != QLatin1String("allow") && wanted != QLatin1String("ask")
-        && wanted != QLatin1String("block")) {
+    if (wanted != QLatin1String("allow") && wanted != QLatin1String("block"))
         return false;
-    }
 
     QString name = processName.trimmed();
     QString path = executablePath.trimmed();
@@ -614,84 +559,77 @@ bool NetworkWidget::applyApplicationRule(quint32 pid, const QString &executableP
         name = m_model->snapshotForRow(modelRow).name;
     if (path.isEmpty())
         path = getExactProcessPath(pid, name);
-    if (path.isEmpty() || !m_firewall)
+    if (path.isEmpty())
         return false;
 
-    // Allow and Ask both lift a direct firewall block; Block applies one. A
-    // wider stored Block policy is left alone: the per-row control reflects
-    // it but does not silently delete the user's broader decision.
-    const bool blocked = m_firewall && m_firewall->isBlocked(path);
-    if (wanted == QLatin1String("block") && !blocked && m_firewall) {
+    if (wanted == QLatin1String("block")) {
         const QString prompt = QStringLiteral(
             "Block all internet access for this executable?\n\n%1\n\n"
-            "This is path-wide and affects every running and future instance.").arg(path);
+            "This rule applies to every running and future instance of the app.")
+            .arg(path);
         if (QMessageBox::question(this, QStringLiteral("Block internet access"), prompt,
                                   QMessageBox::Yes | QMessageBox::No,
                                   QMessageBox::No) != QMessageBox::Yes) {
             return false;
         }
-        if (!m_firewall->blockApp(path)) {
-            QMessageBox::warning(this, QStringLiteral("Firewall rule not applied"),
-                                 m_firewall->lastError().isEmpty()
-                                     ? QStringLiteral("The firewall rule could not be created.")
-                                     : m_firewall->lastError());
-            return false;
-        }
-    } else if (wanted != QLatin1String("block") && blocked && m_firewall) {
-        const QString prompt = QStringLiteral(
-            "Allow internet access again for this executable?\n\n%1").arg(path);
-        if (QMessageBox::question(this, QStringLiteral("Restore internet access"), prompt,
-                                  QMessageBox::Yes | QMessageBox::No,
-                                  QMessageBox::No) != QMessageBox::Yes) {
-            return false;
-        }
-        m_firewall->removeAppRules(path);
     }
 
-    // Ask is advisory, so it is represented by a stored policy. One per-app
-    // rule owns every path-scoped Ask policy for the executable: switching to
-    // Allow or Block removes them rather than leaving a stale Ask behind.
+    // One user Allow/Block policy owns the rule for this executable path.
+    // Switching between Allow and Block updates that policy instead of leaving
+    // a stale rule behind. The reconciler applies the saved rule.
     const QString absolute = QFileInfo(path).absoluteFilePath();
+    const NetworkPolicy::Action action = wanted == QLatin1String("block")
+        ? NetworkPolicy::Action::Block : NetworkPolicy::Action::Allow;
     QList<NetworkPolicy> policies = PolicyStore::loadPolicies();
     QList<NetworkPolicy> kept;
     kept.reserve(policies.size() + 1);
-    bool hasAsk = false;
+    bool updated = false;
     for (const NetworkPolicy &policy : policies) {
-        const QString scope = policy.scope.trimmed().toLower();
-        const bool pathScoped = scope == QLatin1String("path")
-                                || scope == QLatin1String("executable");
-        const bool targetsPath = pathScoped && !policy.targetId.trimmed().isEmpty()
-                                 && QFileInfo(policy.targetId).absoluteFilePath().compare(
-                                        absolute, Qt::CaseInsensitive) == 0;
-        if (targetsPath && policy.action == NetworkPolicy::Action::Ask) {
-            if (wanted == QLatin1String("ask")) {
-                hasAsk = true;
-                kept.append(policy);
+        const bool targetsPath = !policy.targetId.trimmed().isEmpty()
+            && QFileInfo(policy.targetId).absoluteFilePath().compare(
+                   absolute, Qt::CaseInsensitive) == 0;
+        const bool userRule = policy.source.trimmed().toLower() == QLatin1String("user")
+            && (policy.action == NetworkPolicy::Action::Allow
+                || policy.action == NetworkPolicy::Action::Block);
+        if (targetsPath && userRule) {
+            if (!updated) {
+                NetworkPolicy replacement = policy;
+                replacement.action = action;
+                replacement.rateBitsPerSecond = 0;
+                replacement.enabled = true;
+                kept.append(replacement);
+                updated = true;
             }
             continue;
         }
         kept.append(policy);
     }
-    if (wanted == QLatin1String("ask") && !hasAsk) {
+    if (!updated) {
         NetworkPolicy policy;
         policy.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        policy.scope = QStringLiteral("path");
         policy.targetId = absolute;
-        policy.direction = NetworkDirection::Both;
-        policy.action = NetworkPolicy::Action::Ask;
+        policy.action = action;
         policy.source = QStringLiteral("user");
         policy.enabled = true;
         policy.description = name.isEmpty()
-            ? QStringLiteral("Ask before allowing network access")
-            : QStringLiteral("Ask before allowing network access for %1").arg(name);
+            ? QStringLiteral("%1 network access").arg(action == NetworkPolicy::Action::Block
+                                                          ? QStringLiteral("Block")
+                                                          : QStringLiteral("Allow"))
+            : QStringLiteral("%1 network access for %2")
+                  .arg(action == NetworkPolicy::Action::Block
+                           ? QStringLiteral("Block")
+                           : QStringLiteral("Allow"), name);
         kept.append(policy);
     }
-    if (kept.size() != policies.size()
-        || (wanted == QLatin1String("ask") && !hasAsk)) {
-        PolicyStore::savePolicies(kept);
-        if (m_policyScheduler)
-            m_policyScheduler->evaluateNow();
+
+    if (!PolicyStore::savePolicies(kept)) {
+        QMessageBox::warning(this, QStringLiteral("Rule not saved"),
+                             QStringLiteral("The rule could not be saved."));
+        return false;
     }
+    if (m_policyScheduler)
+        m_policyScheduler->evaluateNow();
+    schedulePolicyReconciliation();
 
     AuditEvent audit;
     audit.type = AuditEvent::EventType::PolicyChange;
@@ -1091,7 +1029,7 @@ void NetworkWidget::schedulePolicyReconciliation()
         if (!m_policyReconciler || !m_firewall || !m_firewall->isInitialized()) return;
         // Queued, not inline: rule enumeration and repair run on the
         // reconciler's own thread.
-        m_policyReconciler->requestReconciliation(m_runningGroupPaths);
+        m_policyReconciler->requestReconciliation();
     });
 }
 
@@ -1121,7 +1059,7 @@ void NetworkWidget::onPolicyActivationChanged(const NetworkPolicy &policy,
                                               const QString &reason)
 {
     if (state != PolicyActivationState::Active) {
-        // The policy left its window or expired. Firewall rules created by a
+        // The policy expired or was disabled. Firewall rules created by a
         // policy carry its id, so reconciliation can withdraw those safely; a
         // bandwidth limit cannot yet be attributed to a policy, so it is left
         // in place and reported.
@@ -1130,24 +1068,8 @@ void NetworkWidget::onPolicyActivationChanged(const NetworkPolicy &policy,
         return;
     }
 
-    const QString scope = policy.scope.trimmed().toLower();
-    if (scope == QStringLiteral("group")) {
-        const QStringList running = m_runningGroupPaths.value(policy.targetId);
-        if (!running.isEmpty()) {
-            m_enforcement->reapplyGroupPolicies(policy.targetId, running,
-                                                QList<NetworkPolicy>{policy});
-        }
-        return;
-    }
-
-    if (scope == QStringLiteral("path") || scope == QStringLiteral("executable")) {
-        const QString path = policy.targetId.trimmed();
-        if (!path.isEmpty()) m_enforcement->applyPolicy(policy, path);
-        return;
-    }
-
-    // Publisher, service, and package scopes need the identity mapping, which
-    // policy enforcement does not resolve yet.
+    const QString path = policy.targetId.trimmed();
+    if (!path.isEmpty()) m_enforcement->applyPolicy(policy, path);
 }
 
 void NetworkWidget::toggleInternetAccess(const QString &procName, const QString &path)

@@ -82,16 +82,6 @@ QString actionLabel(NetworkPolicy::Action action)
     return QStringLiteral("Unknown");
 }
 
-QString directionLabel(NetworkDirection direction)
-{
-    switch (direction) {
-    case NetworkDirection::Download: return QStringLiteral("Download");
-    case NetworkDirection::Upload: return QStringLiteral("Upload");
-    case NetworkDirection::Both: return QStringLiteral("Both");
-    }
-    return QStringLiteral("Unknown");
-}
-
 QString signerLabel(ApplicationIdentity::SignerStatus status)
 {
     switch (status) {
@@ -116,37 +106,21 @@ QString originLabel(const QString &source)
 
 bool policyTargets(const NetworkPolicy &policy, const ActivityQuery &query, quint32 pid)
 {
-    const QString scope = policy.scope.trimmed().toLower();
+    Q_UNUSED(pid);
     const QString target = policy.targetId.trimmed();
     if (target.isEmpty()) return false;
 
     const QString path = query.executablePath.trimmed();
-    if (scope == QLatin1String("pid"))
-        return pid != 0 && target == QString::number(pid);
-    if (scope == QLatin1String("path") || scope == QLatin1String("executable")) {
-        return !path.isEmpty()
-               && QFileInfo(target).absoluteFilePath().compare(
-                      QFileInfo(path).absoluteFilePath(), Qt::CaseInsensitive) == 0;
-    }
-    if (scope == QLatin1String("group"))
-        return !query.groupId.isEmpty()
-               && target.compare(query.groupId, Qt::CaseInsensitive) == 0;
-    if (scope == QLatin1String("service"))
-        return !query.serviceName.isEmpty()
-               && target.compare(query.serviceName, Qt::CaseInsensitive) == 0;
-    if (scope == QLatin1String("publisher"))
-        return !query.publisher.isEmpty()
-               && target.compare(query.publisher, Qt::CaseInsensitive) == 0;
-    // package, port, and protocol scopes cannot be matched from this evidence;
-    // they are simply not claimed as covering the application.
-    return false;
+    return !path.isEmpty()
+           && QFileInfo(target).absoluteFilePath().compare(
+                  QFileInfo(path).absoluteFilePath(), Qt::CaseInsensitive) == 0;
 }
 
 QString policySummaryText(const NetworkPolicy &policy)
 {
     const QString description = policy.description.trimmed();
     if (!description.isEmpty()) return description;
-    return QStringLiteral("%1: %2").arg(orDash(policy.scope), orDash(policy.targetId));
+    return orDash(policy.targetId);
 }
 
 QString auditSummaryLine(const AuditEvent &event)
@@ -460,10 +434,8 @@ Snapshot build(const Input &input)
         PolicyEntry entry;
         entry.id = policy.id;
         entry.summary = policySummaryText(policy);
-        entry.scope = policy.scope;
         entry.targetId = policy.targetId;
         entry.action = actionLabel(policy.action);
-        entry.direction = directionLabel(policy.direction);
         // policyActivationName() is the lower-case token used by the scheduler;
         // the view sentence-capitalises it so a table cell reads as a state.
         entry.state = policyActivationName(state);

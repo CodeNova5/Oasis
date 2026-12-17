@@ -78,12 +78,10 @@ struct RelatedProcess
 struct PolicyEntry
 {
     QString id;
-    QString summary;           // description when present, else scope + target
-    QString scope;
-    QString targetId;
+    QString summary;           // description when present, else the executable path
+    QString targetId;          // executable path
     QString action;
-    QString direction;
-    QString state;             // Active / Inactive / Expired / Disabled / Unsupported
+    QString state;             // Active / Expired / Disabled
     QString origin;            // user / automatic / unknown
     QDateTime expiration;
     bool inForce = false;
@@ -168,15 +166,14 @@ struct Snapshot
 Snapshot build(const Input &input);
 
 // ─── Pure rules (also used by the harness) ──────────────────────────────────
-/// Exact target match: pid, path/executable, group, service, or publisher. The
+/// Executable-path match: a policy covers one application (one path). The
 /// caller decides whether an enabled or unexpired policy is also in force.
 bool policyTargets(const NetworkPolicy &policy, const ActivityQuery &query, quint32 pid);
 
-/// Human summary of a policy: its description, else "scope: target".
+/// Human summary of a policy: its description, else the executable path.
 QString policySummaryText(const NetworkPolicy &policy);
 
 QString actionLabel(NetworkPolicy::Action action);
-QString directionLabel(NetworkDirection direction);
 QString signerLabel(ApplicationIdentity::SignerStatus status);
 QString originLabel(const QString &source);
 

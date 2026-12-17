@@ -80,59 +80,6 @@ QList<EnforcementResult> EnforcementCoordinator::applyAllPolicies(
 }
 
 // ──────────────────────────────────────────────────────────────────────
-//  Group re-application (NG-025)
-//
-//  Groups are rebuilt from the processes that own traffic, so a member that
-//  exits and is replaced shows up as a membership change: the old PID is no
-//  longer running and a new executable path may appear. This is the only place
-//  that decides whether a control must be applied again, so a replacement is
-//  handled the same way whether the group was automatic or created by the user.
-// ──────────────────────────────────────────────────────────────────────
-QList<EnforcementResult> EnforcementCoordinator::reapplyGroupPolicies(
-    const QString &groupId, const QStringList &executablePaths,
-    const QList<NetworkPolicy> &policies)
-{
-    QList<EnforcementResult> results;
-    if (groupId.isEmpty() || executablePaths.isEmpty()) return results;
-
-    for (const NetworkPolicy &policy : policies) {
-        if (!policy.enabled || policy.id.isEmpty()) continue;
-        if (policy.scope.trimmed().compare(QStringLiteral("group"), Qt::CaseInsensitive) != 0)
-            continue;
-        if (policy.targetId != groupId) continue;
-
-        const PolicyChannels channels = plannedChannels(policy);
-        if (!channels.any()) continue;  // advisory policy: nothing to re-apply
-
-        for (const QString &path : executablePaths) {
-            const QString executable = path.trimmed();
-            if (executable.isEmpty()) continue;
-
-            const QString pairKey = groupId + QLatin1Char('\n') + policy.id +
-                                    QLatin1Char('\n') + executable.toLower();
-            if (m_reappliedPairs.contains(pairKey)) continue;
-
-            const EnforcementResult result = applyPolicy(policy, executable);
-            if (result.status == EnforcementResult::Status::Failed) {
-                // Do not remember a hard failure: the next snapshot retries it,
-                // which is how a transient firewall initialization failure heals.
-                continue;
-            }
-
-            m_reappliedPairs.insert(pairKey);
-            results.append(result);
-        }
-    }
-
-    return results;
-}
-
-void EnforcementCoordinator::forgetReappliedPolicies()
-{
-    m_reappliedPairs.clear();
-}
-
-// ──────────────────────────────────────────────────────────────────────
 //  Emergency restore (NG-026)
 //
 //  Only policies whose source marks them as the product's own are removed. A
@@ -149,10 +96,6 @@ EmergencyRestoreReport EnforcementCoordinator::emergencyRestore()
     bool storeWritten = true;
     if (!plan.automatic.isEmpty())
         storeWritten = PolicyStore::savePolicies(plan.preserved);
-
-    // The stored policy set changed, so a later group refresh must not assume
-    // the previous re-applications are still in place.
-    m_reappliedPairs.clear();
 
     const bool throttleAttached = m_throttle != nullptr;
     const QString throttleNote = throttleAttached
@@ -261,7 +204,7 @@ EnforcementResult EnforcementCoordinator::routeToThrottle(const NetworkPolicy &p
         return result;
     }
 
-    if (policy.rateBitsPerSecond == 0 && policy.action != NetworkPolicy::Action::Schedule) {
+    if (policy.rateBitsPerSecond == 0) {
         result.status = EnforcementResult::Status::NotApplied;
         result.message = QStringLiteral("Policy has no rate limit, so there was nothing to throttle");
         return result;

@@ -1,5 +1,4 @@
 /**
-
   * @file   policy.cpp
   * @brief  Telemetry contracts and Qt metatypes implementation for observations, identities, attribution, policies, and audit events (NG-002).
   * @author Codebuff
@@ -14,6 +13,8 @@
 #include <QMutex>
 #include <QMutexLocker>
 #include <QSettings>
+#include <QSet>
+#include <QVariantMap>
 
 namespace {
 
@@ -31,6 +32,118 @@ bool schemaVersionOk(const QJsonObject &object)
     qWarning() << "policy: rejecting payload with unsupported contract schema version"
                << version;
     return false;
+}
+
+// ─── Canonical vs legacy policy records ────────────────────────────────────
+// Version 1 records carried a scope, a direction, and a schedule. The
+// simplified model only knows one application target (path), the three
+// canonical actions, an optional rate, and a one-time expiration. A record
+// that uses a removed concept is legacy: it stays in storage untouched, but
+// the simplified system must never show it or enforce it, and must never widen
+// it into an app-wide rule.
+bool actionIsCanonical(int actionValue)
+{
+    switch (static_cast<NetworkPolicy::Action>(actionValue)) {
+    case NetworkPolicy::Action::Allow:
+    case NetworkPolicy::Action::Block:
+    case NetworkPolicy::Action::Throttle:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool rawObjectIsLegacy(const QJsonObject &obj)
+{
+    const QString scope = obj.value(QStringLiteral("scope")).toString().trimmed().toLower();
+    if (!scope.isEmpty() && scope != QLatin1String("path")
+        && scope != QLatin1String("executable")) {
+        return true;
+    }
+
+    // ScheduleType in version 1: 0 None, 1 Recurring, 2 Expiration, 3 Both.
+    const int scheduleType = obj.value(QStringLiteral("scheduleType")).toInt(0);
+    if (scheduleType == 1 || scheduleType == 3) return true;
+
+    const QString schedule = obj.value(QStringLiteral("schedule")).toString().trimmed().toLower();
+    if (!schedule.isEmpty() && schedule != QLatin1String("always")
+        && schedule != QLatin1String("*")) {
+        return true;
+    }
+
+    if (obj.contains(QStringLiteral("action"))) {
+        const QJsonValue action = obj.value(QStringLiteral("action"));
+        if (!action.isDouble() || !actionIsCanonical(action.toInt(-1))) return true;
+    } else {
+        // No action means the record cannot be a usable policy.
+        return true;
+    }
+
+    return false;
+}
+
+NetworkPolicy canonicalPolicyFromObject(const QJsonObject &obj)
+{
+    NetworkPolicy policy;
+    policy.id = obj.value(QStringLiteral("id")).toString();
+    policy.targetId = obj.value(QStringLiteral("targetId")).toString();
+    policy.action = static_cast<NetworkPolicy::Action>(
+        obj.value(QStringLiteral("action")).toInt(
+            static_cast<int>(NetworkPolicy::Action::Allow)));
+    policy.rateBitsPerSecond = static_cast<quint64>(
+        obj.value(QStringLiteral("rateBitsPerSecond")).toDouble());
+    policy.expiration = QDateTime::fromString(
+        obj.value(QStringLiteral("expiration")).toString(), Qt::ISODate);
+    policy.source = obj.value(QStringLiteral("source")).toString();
+    policy.enabled = obj.value(QStringLiteral("enabled")).toBool(true);
+    policy.description = obj.value(QStringLiteral("description")).toString();
+    return policy;
+}
+
+bool canonicalPolicyIsValid(const NetworkPolicy &policy)
+{
+    return !policy.id.trimmed().isEmpty()
+        && !policy.targetId.trimmed().isEmpty()
+        && policyActionIsSupported(policy.action);
+}
+
+QJsonObject policyObjectFromMap(const QVariantMap &fields)
+{
+    return QJsonObject::fromVariantMap(fields);
+}
+
+// Reads the raw records currently stored, separating canonical candidates from
+// legacy records that must be preserved verbatim. Version 1 stores a map keyed
+// by policy id; version 2 stores a JSON array.
+void readStoredRecords(const QString &jsonOrMapKey, const QVariantMap &legacyMap,
+                       bool legacyMapFormat,
+                       QList<QJsonObject> *canonical,
+                       QJsonArray *legacy)
+{
+    Q_UNUSED(jsonOrMapKey);
+    if (legacyMapFormat) {
+        for (auto it = legacyMap.constBegin(); it != legacyMap.constEnd(); ++it) {
+            const QJsonObject obj = policyObjectFromMap(it.value().toMap());
+            if (rawObjectIsLegacy(obj)) {
+                legacy->append(obj);
+            } else {
+                canonical->append(obj);
+            }
+        }
+        return;
+    }
+
+    const QJsonDocument doc = QJsonDocument::fromJson(jsonOrMapKey.toUtf8());
+    if (!doc.isArray()) return;
+    for (const QJsonValue &value : doc.array()) {
+        if (!value.isObject()) continue;
+        const QJsonObject obj = value.toObject();
+        if (rawObjectIsLegacy(obj)) {
+            legacy->append(obj);
+        } else {
+            canonical->append(obj);
+        }
+    }
 }
 
 // ─── Parsed policy cache ───────────────────────────────────────────────────
@@ -63,6 +176,13 @@ void invalidatePolicyCache()
 }
 
 } // namespace
+
+bool policyActionIsSupported(NetworkPolicy::Action action)
+{
+    return action == NetworkPolicy::Action::Allow
+        || action == NetworkPolicy::Action::Block
+        || action == NetworkPolicy::Action::Throttle;
+}
 
 // ─── Application Identity serialization ─────────────────────────────────────
 
@@ -189,13 +309,9 @@ QString toJson(const NetworkPolicy &policy)
     QJsonObject obj;
     obj[QLatin1String(PolicyContract::kSchemaVersionKey)] = PolicyContract::kSchemaVersion;
     obj[QStringLiteral("id")] = policy.id;
-    obj[QStringLiteral("scope")] = policy.scope;
     obj[QStringLiteral("targetId")] = policy.targetId;
-    obj[QStringLiteral("direction")] = static_cast<int>(policy.direction);
     obj[QStringLiteral("action")] = static_cast<int>(policy.action);
     obj[QStringLiteral("rateBitsPerSecond")] = static_cast<qint64>(policy.rateBitsPerSecond);
-    obj[QStringLiteral("schedule")] = policy.schedule;
-    obj[QStringLiteral("scheduleType")] = static_cast<int>(policy.scheduleType);
     obj[QStringLiteral("expiration")] = policy.expiration.toString(Qt::ISODate);
     obj[QStringLiteral("source")] = policy.source;
     obj[QStringLiteral("enabled")] = policy.enabled;
@@ -212,133 +328,43 @@ NetworkPolicy fromJsonNetworkPolicy(const QString &json)
         qWarning() << "Invalid JSON for NetworkPolicy";
         return policy;
     }
-    QJsonObject obj = doc.object();
-    policy.id = obj.value("id").toString();
-    policy.scope = obj.value("scope").toString();
-    policy.targetId = obj.value("targetId").toString();
-    policy.direction = static_cast<NetworkDirection>(
-        obj.value("direction").toInt());
-    policy.action = static_cast<NetworkPolicy::Action>(
-        obj.value("action").toInt());
-    policy.rateBitsPerSecond = static_cast<quint64>(
-        obj.value("rateBitsPerSecond").toDouble());
-    policy.schedule = obj.value("schedule").toString();
-    policy.scheduleType = static_cast<NetworkPolicy::ScheduleType>(obj.value("scheduleType").toInt());
-    policy.expiration = QDateTime::fromString(
-        obj.value("expiration").toString(), Qt::ISODate);
-    policy.source = obj.value("source").toString();
-    policy.enabled = obj.value("enabled").toBool();
-    policy.description = obj.value("description").toString();
-    return policy;
-}
-
-// ─── Scope matching ─────────────────────────────────────────────────────────
-// Check if a policy's scope matches the given executable scope identifier.
-// Group scope acts as a persistent learned category - once a group has learned
-// a category, new members inherit it (read-only inspection, never changes the group).
-bool scopeMatches(const NetworkPolicy &policy, const QString &scopeIdentifier)
-{
-    if (scopeIdentifier.isEmpty()) return false;
-    const QString policyScope = policy.scope;
-    // Exact match
-    if (policyScope == scopeIdentifier) return true;
-    // Group scope: if policy is scope "group" and identifier starts with "group:"
-    if (policyScope == QStringLiteral("group") && scopeIdentifier.startsWith(QStringLiteral("group:"))) return true;
-    // Publisher scope
-    if (policyScope == QStringLiteral("publisher") && scopeIdentifier == QStringLiteral("publisher")) return true;
-    // Service scope
-    if (policyScope == QStringLiteral("service") && scopeIdentifier == QStringLiteral("service")) return true;
-    // Package scope
-    if (policyScope == QStringLiteral("package") && scopeIdentifier == QStringLiteral("package")) return true;
-    // Executable (path) scope
-    if (policyScope == QStringLiteral("executable") || policyScope == QStringLiteral("path"))
-    {
-        // Simple substring match for path/executable
-        if (scopeIdentifier.contains(policyScope, Qt::CaseInsensitive) ||
-            policyScope.contains(scopeIdentifier, Qt::CaseInsensitive))
-            return true;
-    }
-    return false;
+    return canonicalPolicyFromObject(doc.object());
 }
 
 // ─── Policy reconciliation ─────────────────────────────────────────────────────
-// Reconcile stored policies against current format and validity.
+// Reconcile stored canonical policies against current format and validity.
 // Returns a pair: (validPolicies, invalidPolicyIds) where invalidPolicyIds
-// are those that are malformed, have missing required fields, or are from
-// an unsupported old format that cannot be auto-migrated.
-// After calling this, call savePolicies() to persist the cleaned set.
+// are canonical entries that are malformed. Legacy records are preserved in
+// the store by savePolicies(), so they are neither returned nor reported as
+// invalid here.
 std::pair<QList<NetworkPolicy>, QList<QString>> reconcilePolicies()
 {
     QList<NetworkPolicy> valid;
     QList<QString> invalid;
     QSettings settings;
-    // Read format version first (outside any group to avoid QSettings::value() no-arg issues)
-    int version = settings.value("Oasis/Policies/formatVersion", 1).toInt();
+    const int version = settings.value("Oasis/Policies/formatVersion", 1).toInt();
     settings.beginGroup("Oasis/Policies");
-    // Read policies sub-group
-    if (version == PolicyStore::kLegacyStoreVersion)
-    {
-        // Legacy format: QVariantMap where each value is a QVariantMap of policy fields,
-        // keyed by policy id under the "policies" group.
+
+    QList<QJsonObject> canonical;
+    QJsonArray legacy;
+    if (version == PolicyStore::kLegacyStoreVersion) {
         const QVariantMap store = settings.value("policies").toMap();
-        for (auto it = store.constBegin(); it != store.constEnd(); ++it)
-        {
-            const QString policyId = it.key();
-            const QVariantMap fields = it.value().toMap();
-            NetworkPolicy p;
-            p.id = fields.value("id").toString();
-            p.scope = fields.value("scope").toString();
-            p.targetId = fields.value("targetId").toString();
-            p.direction = static_cast<NetworkDirection>(
-                fields.value("direction").toInt());
-            p.action = static_cast<NetworkPolicy::Action>(
-                fields.value("action").toInt());
-            p.rateBitsPerSecond = static_cast<quint64>(
-                fields.value("rateBitsPerSecond").toLongLong());
-            p.schedule = fields.value("schedule").toString();
-            p.expiration = QDateTime::fromString(fields.value("expiration").toString(), Qt::ISODate);
-            p.source = fields.value("source").toString();
-            p.enabled = fields.value("enabled").toBool();
-            p.description = fields.value("description").toString();
-            // Validate required fields
-            if (!p.id.isEmpty() && !p.scope.isEmpty())
-            {
-                valid.append(p);
-            }
-            else
-            {
-                invalid.append(policyId);
-            }
-        }
-    }
-    else
-    {
-        // Version 2: JSON array under "policies" key
+        readStoredRecords(QString(), store, true, &canonical, &legacy);
+    } else {
         const QString json = settings.value("policies").toString();
-        QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
-        if (doc.isArray())
-        {
-            const QJsonArray arr = doc.array();
-            for (const QJsonValue &val : arr)
-            {
-                if (!val.isObject()) continue;
-                NetworkPolicy p = fromJsonNetworkPolicy(QJsonDocument(val.toObject()).toJson(QJsonDocument::Compact));
-                // Validate required fields
-                if (!p.id.isEmpty() && !p.scope.isEmpty())
-                {
-                    // Preserve the id from the stored data if the JSON one is empty
-                    if (p.id.isEmpty()) p.id = val.toObject().value("id").toString();
-                    valid.append(p);
-                }
-                else
-                {
-                    invalid.append(val.toObject().value("id").toString());
-                }
-            }
-        }
+        readStoredRecords(json, QVariantMap(), false, &canonical, &legacy);
     }
     settings.endGroup();
-    settings.endGroup();
+
+    for (const QJsonObject &obj : canonical) {
+        NetworkPolicy policy = canonicalPolicyFromObject(obj);
+        if (canonicalPolicyIsValid(policy)) {
+            valid.append(policy);
+        } else {
+            const QString id = obj.value(QStringLiteral("id")).toString();
+            if (!id.isEmpty()) invalid.append(id);
+        }
+    }
     return {valid, invalid};
 }
 
@@ -458,73 +484,30 @@ QList<NetworkPolicy> PolicyStore::loadPolicies()
 
     QList<NetworkPolicy> result;
     QSettings settings;
-    // Read format version first (outside any group to avoid QSettings::value() no-arg issues)
-    int version = settings.value("Oasis/Policies/formatVersion", 1).toInt();
+    const int version = settings.value("Oasis/Policies/formatVersion", 1).toInt();
     settings.beginGroup("Oasis/Policies");
 
-    if (version == PolicyStore::kLegacyStoreVersion)
-    {
-        // Legacy format: QVariantMap where each value is a QVariantMap of policy fields,
-        // keyed by policy id under the "policies" group.
+    QList<QJsonObject> rawCanonical;
+    QJsonArray legacy;
+    if (version == PolicyStore::kLegacyStoreVersion) {
         const QVariantMap store = settings.value("policies").toMap();
-        for (auto it = store.constBegin(); it != store.constEnd(); ++it)
-        {
-            const QString policyId = it.key();
-            const QVariantMap fields = it.value().toMap();
-            NetworkPolicy p;
-            p.id = fields.value("id").toString();
-            p.scope = fields.value("scope").toString();
-            p.targetId = fields.value("targetId").toString();
-            p.direction = static_cast<NetworkDirection>(
-                fields.value("direction").toInt());
-            p.action = static_cast<NetworkPolicy::Action>(
-                fields.value("action").toInt());
-            p.rateBitsPerSecond = static_cast<quint64>(
-                fields.value("rateBitsPerSecond").toLongLong());
-            p.schedule = fields.value("schedule").toString();
-            p.expiration = QDateTime::fromString(
-                fields.value("expiration").toString(), Qt::ISODate);
-            p.source = fields.value("source").toString();
-            p.enabled = fields.value("enabled").toBool();
-            p.description = fields.value("description").toString();
-            // Validate required fields
-            if (!p.id.isEmpty() && !p.scope.isEmpty())
-            {
-                result.append(p);
-            }
-            else
-            {
-                qWarning() << "PolicyStore: skipping malformed policy id" << policyId;
-            }
-        }
-    }
-    else
-    {
-        // Version 2: JSON array under "policies" key
+        readStoredRecords(QString(), store, true, &rawCanonical, &legacy);
+    } else {
         const QString json = settings.value("policies").toString();
-        QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
-        if (doc.isArray())
-        {
-            const QJsonArray arr = doc.array();
-            for (const QJsonValue &val : arr)
-            {
-                if (!val.isObject()) continue;
-                NetworkPolicy p = fromJsonNetworkPolicy(QJsonDocument(val.toObject()).toJson(QJsonDocument::Compact));
-                // Validate required fields
-                if (!p.id.isEmpty() && !p.scope.isEmpty())
-                {
-                    // Preserve the id from the stored data if the JSON one is empty
-                    if (p.id.isEmpty()) p.id = val.toObject().value("id").toString();
-                    result.append(p);
-                }
-                else
-                {
-                    qWarning() << "PolicyStore: skipping malformed policy from JSON";
-                }
-            }
-        }
+        readStoredRecords(json, QVariantMap(), false, &rawCanonical, &legacy);
     }
     settings.endGroup();
+
+    for (const QJsonObject &obj : rawCanonical) {
+        NetworkPolicy p = canonicalPolicyFromObject(obj);
+        if (canonicalPolicyIsValid(p)) {
+            result.append(p);
+        } else {
+            qWarning() << "PolicyStore: skipping malformed policy from storage";
+        }
+    }
+    // Legacy records stay in storage (savePolicies writes them back) but are
+    // deliberately not returned, shown, or enforced by the simplified model.
 
     {
         QMutexLocker locker(&cache.mutex);
@@ -539,13 +522,59 @@ bool PolicyStore::savePolicies(const QList<NetworkPolicy> &policies)
     // Format version 2 is a JSON array, which is what loadPolicies() and
     // exportPoliciesJson() read. Writing a QVariantMap here would make every
     // saved policy unreadable.
-    QJsonArray array;
-    for (const NetworkPolicy &p : policies)
-        array.append(QJsonDocument::fromJson(toJson(p).toUtf8()).object());
-
     QSettings settings;
     settings.beginGroup("Oasis/Policies");
-    settings.setValue("formatVersion", PolicyStore::kCurrentStoreVersion);
+
+    // Keep every legacy record that is in storage right now, verbatim. A save
+    // only manages canonical policies; it never deletes a legacy record or
+    // re-targets it into an app-wide rule.
+    QJsonArray legacy;
+    const int currentVersion = settings.value("formatVersion", 1).toInt();
+    if (currentVersion == kLegacyStoreVersion) {
+        const QVariantMap store = settings.value("policies").toMap();
+        for (auto it = store.constBegin(); it != store.constEnd(); ++it) {
+            QJsonObject obj = policyObjectFromMap(it.value().toMap());
+            if (rawObjectIsLegacy(obj)) {
+                if (obj.value(QStringLiteral("id")).toString().trimmed().isEmpty())
+                    obj[QStringLiteral("id")] = it.key();
+                legacy.append(obj);
+            }
+        }
+    } else {
+        const QJsonDocument doc = QJsonDocument::fromJson(
+            settings.value("policies").toString().toUtf8());
+        if (doc.isArray()) {
+            for (const QJsonValue &value : doc.array()) {
+                if (!value.isObject()) continue;
+                const QJsonObject obj = value.toObject();
+                if (rawObjectIsLegacy(obj)) legacy.append(obj);
+            }
+        }
+    }
+
+    QJsonArray array;
+    QSet<QString> writtenIds;
+    for (const NetworkPolicy &p : policies) {
+        // The simplified model only stores canonical app-path policies. A form
+        // that uses a removed action is refused rather than written as an
+        // active rule; legacy records already in storage are preserved below.
+        if (!canonicalPolicyIsValid(p)) {
+            qWarning() << "PolicyStore: refusing to store a non-canonical policy";
+            continue;
+        }
+        array.append(QJsonDocument::fromJson(toJson(p).toUtf8()).object());
+        if (!p.id.isEmpty()) writtenIds.insert(p.id);
+    }
+    // Preserve legacy records, but never duplicate a canonical id if one now
+    // uses the same id.
+    for (const QJsonValue &value : legacy) {
+        const QJsonObject obj = value.toObject();
+        const QString id = obj.value(QStringLiteral("id")).toString();
+        if (!id.isEmpty() && writtenIds.contains(id)) continue;
+        array.append(obj);
+    }
+
+    settings.setValue("formatVersion", kCurrentStoreVersion);
     settings.setValue("policies",
                       QString::fromUtf8(QJsonDocument(array).toJson(QJsonDocument::Compact)));
     settings.endGroup();
@@ -571,47 +600,40 @@ QString PolicyStore::exportPoliciesJson()
 bool PolicyStore::importPoliciesJson(const QString &json)
 {
     bool changed = false;
-    QSettings settings;
-    settings.beginGroup("Oasis/Policies");
-
-    // Read existing policies to merge into
-    QList<NetworkPolicy> existing = loadPolicies();
     QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
-    if (doc.isArray())
-    {
-        const QJsonArray arr = doc.array();
-        for (const QJsonValue &val : arr)
-        {
-            if (!val.isObject()) continue;
-            NetworkPolicy p = fromJsonNetworkPolicy(QJsonDocument(val.toObject()).toJson(QJsonDocument::Compact));
-            if (p.id.isEmpty())
-            {
-                qWarning() << "PolicyStore: cannot import policy without id";
-                continue;
-            }
-            // Find existing policy with same id, or append
-            bool found = false;
-            for (NetworkPolicy &ep : existing)
-            {
-                if (ep.id == p.id)
-                {
-                    ep = p; // replace
-                    found = true;
-                    break;
-                }
-            }
-            if (!found)
-            {
-                existing.append(p);
-            }
-            changed = true;
+    if (!doc.isArray()) return false;
+
+    QList<NetworkPolicy> existing = loadPolicies();
+    for (const QJsonValue &val : doc.array()) {
+        if (!val.isObject()) continue;
+        const QJsonObject obj = val.toObject();
+        if (rawObjectIsLegacy(obj)) {
+            qWarning() << "PolicyStore: refusing to import a legacy policy form";
+            continue;
         }
+        const NetworkPolicy p = canonicalPolicyFromObject(obj);
+        if (p.id.isEmpty()) {
+            qWarning() << "PolicyStore: cannot import policy without id";
+            continue;
+        }
+        if (!canonicalPolicyIsValid(p)) {
+            qWarning() << "PolicyStore: refusing to import an incomplete policy";
+            continue;
+        }
+        bool found = false;
+        for (NetworkPolicy &ep : existing) {
+            if (ep.id == p.id) {
+                ep = p; // replace
+                found = true;
+                break;
+            }
+        }
+        if (!found) existing.append(p);
+        changed = true;
     }
 
-    // Write back the merged list
-    const bool saved = savePolicies(existing);
-    settings.endGroup();
-    return changed && saved;
+    if (!changed) return false;
+    return savePolicies(existing);
 }
 
 bool PolicyStore::migrateOldFormat(QSettings &settings)
@@ -620,48 +642,36 @@ bool PolicyStore::migrateOldFormat(QSettings &settings)
     if (settings.value("Oasis/Policies/migrated").toBool()) return false;
     settings.beginGroup("Oasis/Policies");
     int version = settings.value("formatVersion", 1).toInt();
-    if (version >= PolicyStore::kCurrentStoreVersion)
-    {
+    if (version >= PolicyStore::kCurrentStoreVersion) {
         settings.endGroup();
         return false;
     }
-    // Legacy format: QVariantMap under "policies" key, keyed by policy id
-    settings.beginGroup("policies");
-    const QVariantMap legacy = settings.value(QString()).toMap();
-    QList<NetworkPolicy> result;
-    for (auto it = legacy.constBegin(); it != legacy.constEnd(); ++it)
-    {
+
+    // Legacy format: QVariantMap under "policies" key, keyed by policy id.
+    // Canonical path policies are migrated; everything else is kept verbatim in
+    // the new JSON array so it is never lost or widened.
+    const QVariantMap legacy = settings.value(QStringLiteral("policies")).toMap();
+
+    // savePolicies() writes canonical policies in the new format and keeps
+    // every legacy record from the old map verbatim, so nothing is deleted or
+    // widened into an app-wide rule.
+    QList<NetworkPolicy> canonical;
+    for (auto it = legacy.constBegin(); it != legacy.constEnd(); ++it) {
         const QString policyId = it.key();
-        const QVariantMap fields = it.value().toMap();
-        NetworkPolicy p;
-        p.id = fields.value("id").toString();
-        p.scope = fields.value("scope").toString();
-        p.targetId = fields.value("targetId").toString();
-        p.direction = static_cast<NetworkDirection>(
-            fields.value("direction").toInt());
-        p.action = static_cast<NetworkPolicy::Action>(
-            fields.value("action").toInt());
-        p.rateBitsPerSecond = static_cast<quint64>(
-            fields.value("rateBitsPerSecond").toLongLong());
-        p.schedule = fields.value("schedule").toString();
-        p.expiration = QDateTime::fromString(
-            fields.value("expiration").toString(), Qt::ISODate);
-        p.source = fields.value("source").toString();
-        p.enabled = fields.value("enabled").toBool();
-        p.description = fields.value("description").toString();
-        if (!p.id.isEmpty() && !p.scope.isEmpty())
-        {
-            result.append(p);
-        }
-        else
-        {
+        const QJsonObject obj = policyObjectFromMap(it.value().toMap());
+        if (rawObjectIsLegacy(obj)) continue;
+        const NetworkPolicy p = canonicalPolicyFromObject(obj);
+        if (canonicalPolicyIsValid(p)) {
+            canonical.append(p);
+        } else {
             qWarning() << "PolicyStore: skipping malformed policy during migration id" << policyId;
         }
     }
     settings.endGroup();
-    settings.endGroup();
-    // Now save in new format
-    savePolicies(result);
-    settings.setValue("Oasis/Policies/migrated", true);
+
+    savePolicies(canonical);
+
+    QSettings flagSettings;
+    flagSettings.setValue("Oasis/Policies/migrated", true);
     return true;
 }

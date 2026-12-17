@@ -153,7 +153,7 @@ Summary build(const QList<Consumer> &consumers, const QList<NetworkPolicy> &poli
         control.policyId = policy.id;
         control.summary = ApplicationDetail::policySummaryText(policy);
         control.effect = policyEffectSummary(
-            policy.action, policy.direction,
+            policy.action,
             policy.action == NetworkPolicy::Action::Throttle
                 ? policy.rateBitsPerSecond : 0);
         control.state = policyActivationName(PolicyActivationState::Active);

@@ -1,17 +1,12 @@
 /**
  * @file   policylistdialog.h
- * @brief  Saved policies at a glance, with edit and delete (NG-022 follow-up).
+ * @brief  Saved application rules at a glance, with edit and delete.
  *
- * The editor can create a policy, but a stored policy is invisible unless
- * something lists it. This dialog reads `PolicyStore` on open and after every
- * change, shows the scope, target, effect, and derived activation state of each
- * policy, and routes edit through the same `PolicyEditorDialog` used for
- * creation. Deletion asks for confirmation because it cannot be undone.
- *
- * Deleting or editing a policy does not withdraw enforcement directly here;
- * the caller schedules NG-024 reconciliation, which removes the rules and
- * bandwidth limits attributed to the policy. Limits applied outside a policy
- * are left in place, and **Limits...** shows who owns each active limit.
+ * The list reads PolicyStore on open and after every change, shows the
+ * executable path, action, rate, activation state, and expiration of each
+ * canonical policy, and routes edit through the same PolicyEditorDialog used
+ * for creation. Legacy records are not returned by the store, so they never
+ * appear here and cannot be edited or re-targeted from this list.
  *
  * @author Codebuff
  */
@@ -34,8 +29,8 @@ public:
     explicit PolicyListDialog(QWidget *parent = nullptr);
 
     // True when a policy was deleted here, so the caller can re-evaluate
-    // activation and forget stale re-application bookkeeping. Edits go through
-    // editRequested(), so the caller performs and accounts for them.
+    // activation. Edits go through editRequested(), so the caller performs
+    // and accounts for them.
     bool changed() const { return m_changed; }
 
     // Re-reads the store. Called by the host after an edit it performed, so the
@@ -43,11 +38,7 @@ public:
     void reload();
 
 signals:
-    // The dialog is a view over the store: it asks the owner (which holds the
-    // policy editor, scheduler and reconciliation) to edit one policy.
     void editRequested(const QString &policyId);
-    // NG-024: the caller owns the enforcement managers, so it performs the
-    // verification and shows the result while this dialog is open.
     void verifyRequested();
 
 private slots:

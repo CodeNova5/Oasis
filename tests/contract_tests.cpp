@@ -103,36 +103,34 @@ void testNetworkPolicyRoundTrip()
 {
     NetworkPolicy in;
     in.id = QStringLiteral("policy-chrome-temporary");
-    in.scope = QStringLiteral("path");
     in.targetId = QStringLiteral("C:/Program Files/Google/Chrome/chrome.exe");
-    in.direction = NetworkDirection::Both;
     in.action = NetworkPolicy::Action::Throttle;
-    in.scheduleType = NetworkPolicy::ScheduleType::Expiration;
     in.rateBitsPerSecond = 8000000ULL;
-    in.schedule = QStringLiteral("work-hours");
     in.expiration = QDateTime(QDate(2026, 12, 1), QTime(0, 0), QTimeZone::UTC);
     in.source = QStringLiteral("user");
     in.enabled = false;
-    in.description = QStringLiteral("limit Chrome during work hours");
+    in.description = QStringLiteral("limit Chrome until the end of the day");
 
     const QString json = toJson(in);
     checkEqual(objectOf(json).value(QLatin1String(PolicyContract::kSchemaVersionKey)).toInt(),
                PolicyContract::kSchemaVersion,
                QStringLiteral("NetworkPolicy payload carries the schema version"));
 
+    // The canonical shape carries no scope, direction, schedule, or schedule type.
+    const QJsonObject stored = objectOf(json);
+    check(!stored.contains(QStringLiteral("scope"))
+              && !stored.contains(QStringLiteral("direction"))
+              && !stored.contains(QStringLiteral("schedule"))
+              && !stored.contains(QStringLiteral("scheduleType")),
+          QStringLiteral("NetworkPolicy payload omits removed concepts"));
+
     const NetworkPolicy out = fromJsonNetworkPolicy(json);
     checkEqual(out.id, in.id, QStringLiteral("NetworkPolicy.id"));
-    checkEqual(out.scope, in.scope, QStringLiteral("NetworkPolicy.scope"));
     checkEqual(out.targetId, in.targetId, QStringLiteral("NetworkPolicy.targetId"));
-    checkEqual(static_cast<int>(out.direction), static_cast<int>(in.direction),
-               QStringLiteral("NetworkPolicy.direction"));
     checkEqual(static_cast<int>(out.action), static_cast<int>(in.action),
                QStringLiteral("NetworkPolicy.action"));
-    checkEqual(static_cast<int>(out.scheduleType), static_cast<int>(in.scheduleType),
-               QStringLiteral("NetworkPolicy.scheduleType"));
     checkEqual(out.rateBitsPerSecond, in.rateBitsPerSecond,
                QStringLiteral("NetworkPolicy.rateBitsPerSecond"));
-    checkEqual(out.schedule, in.schedule, QStringLiteral("NetworkPolicy.schedule"));
     checkEqual(out.expiration, in.expiration, QStringLiteral("NetworkPolicy.expiration"));
     checkEqual(out.source, in.source, QStringLiteral("NetworkPolicy.source"));
     checkEqual(out.enabled, in.enabled, QStringLiteral("NetworkPolicy.enabled"));
@@ -211,8 +209,7 @@ void testSchemaVersionGate()
     // Pre-versioning data (written before NG-002 added the key) must still load.
     NetworkPolicy legacy;
     legacy.id = QStringLiteral("legacy-policy");
-    legacy.scope = QStringLiteral("publisher");
-    legacy.targetId = QStringLiteral("Google LLC");
+    legacy.targetId = QStringLiteral("C:/Apps/legacy.exe");
 
     QJsonObject legacyObject = objectOf(toJson(legacy));
     legacyObject.remove(QLatin1String(PolicyContract::kSchemaVersionKey));

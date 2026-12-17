@@ -80,7 +80,7 @@ struct Control
 {
     QString policyId;
     QString summary;
-    QString effect;             // "Block, downloads"
+    QString effect;             // "Block all traffic"
     QString state;              // "active"
     QString enforcement;        // NG-053 summary, so partial enforcement shows here too
     QDateTime expiration;

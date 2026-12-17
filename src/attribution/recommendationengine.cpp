@@ -126,8 +126,8 @@ QString recommendationActionDisplayName(RecommendationAction action)
 
 bool Recommendation::hasSuggestedPolicy() const
 {
-    return !suggestedPolicy.scope.trimmed().isEmpty() &&
-           !suggestedPolicy.targetId.trimmed().isEmpty();
+    return !suggestedPolicy.targetId.trimmed().isEmpty()
+        && policyActionIsSupported(suggestedPolicy.action);
 }
 
 QString Recommendation::confidenceName() const
@@ -194,7 +194,7 @@ RecommendationAction RecommendationEngine::recommendedActionFor(CatalogCategory 
     case CatalogCategory::Security:
         return RecommendationAction::Throttle;
     case CatalogCategory::CloudSync:
-        return RecommendationAction::Schedule;
+        return RecommendationAction::Throttle;
     case CatalogCategory::GameLauncher:
         return RecommendationAction::Pause;
     case CatalogCategory::DeveloperTool:
@@ -358,35 +358,21 @@ Recommendation RecommendationEngine::recommend(const RecommendationContext &cont
     result.reversalAction = reversalFor(action);
 
     if (action == RecommendationAction::Throttle ||
-        action == RecommendationAction::Pause ||
-        action == RecommendationAction::Schedule) {
+        action == RecommendationAction::Pause) {
         const ActivityPolicyTarget target = context.activity.preferredPolicyTarget();
         if (!target.targetId.trimmed().isEmpty()) {
             NetworkPolicy policy;
-            policy.scope = target.scope;
             policy.targetId = target.targetId;
-            policy.direction = NetworkDirection::Both;
             policy.source = QStringLiteral("user");
             policy.enabled = true;
             policy.description = QStringLiteral("Recommended: %1").arg(result.title);
 
-            switch (action) {
-            case RecommendationAction::Throttle:
+            if (action == RecommendationAction::Throttle) {
                 policy.action = NetworkPolicy::Action::Throttle;
                 policy.rateBitsPerSecond = rateBits;
-                break;
-            case RecommendationAction::Pause:
+            } else {
                 policy.action = NetworkPolicy::Action::Block;
-                policy.scheduleType = NetworkPolicy::ScheduleType::Expiration;
                 policy.expiration = QDateTime::currentDateTimeUtc().addSecs(3600);
-                break;
-            case RecommendationAction::Schedule:
-                policy.action = NetworkPolicy::Action::Schedule;
-                policy.scheduleType = NetworkPolicy::ScheduleType::Recurring;
-                policy.schedule = QStringLiteral("overnight");
-                break;
-            default:
-                break;
             }
             result.suggestedPolicy = policy;
         }

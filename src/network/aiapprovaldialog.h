@@ -1,8 +1,8 @@
 /**
  * @file    aiapprovaldialog.h
  * @brief   AI approval flow (NG-046): review the local recommendation and an
- *          optional AI explanation, then approve or reject one policy with an
- *          explicit scope and duration.
+ *          optional AI explanation, then approve or reject one policy for one
+ *          application with an explicit duration.
  * @author  Oasis
  *
  * Nothing is sent to a provider until the user presses the send button, and the
@@ -10,7 +10,7 @@
  * presses Approve policy: rejection closes the dialog and leaves stored policies
  * and enforcement state untouched.
  *
- * The policy's action, rate, and schedule come from the deterministic NG-042
+ * The policy's action and rate come from the deterministic NG-042
  * recommendation. The provider contributes explanation text only, so it cannot
  * choose or widen an enforcement action.
  */
@@ -55,14 +55,14 @@ private:
     void saveProviderSettings();
     void requestExplanation();
     void onExplanationReady();
-    void updateScopeDescription();
+    void updateTargetDescription();
     void updateApprovalState();
 
     RecommendationContext m_context;
     const RecommendationEngine *m_engine = nullptr;
     AiAssistant *m_assistant = nullptr;
     Recommendation m_recommendation;
-    QList<AiApprovalScopeOption> m_scopeOptions;
+    QList<AiApprovalOption> m_appOptions;
 
     bool m_approved = false;
     bool m_explanationUsed = false;
@@ -82,8 +82,8 @@ private:
     QLineEdit *m_model = nullptr;
     QLabel *m_providerStatus = nullptr;
 
-    QComboBox *m_scopeCombo = nullptr;
-    QLabel *m_scopeRisk = nullptr;
+    QComboBox *m_appCombo = nullptr;
+    QLabel *m_appNote = nullptr;
     QLabel *m_actionText = nullptr;
     QComboBox *m_durationCombo = nullptr;
     QLabel *m_durationText = nullptr;

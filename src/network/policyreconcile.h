@@ -87,11 +87,10 @@ Q_DECLARE_METATYPE(ReconciliationReport)
 // "Oasis policy <id>" -> "<id>"; anything else -> empty.
 QString reconciledPolicyId(const QString &ruleDescription);
 
-// Pure plan: compares active policies (with the running paths of any groups
-// they target) with the observed state. Performs no I/O and calls no manager.
+// Pure plan: compares active app-path policies with the observed state.
+// Performs no I/O and calls no manager.
 ReconciliationReport planPolicyReconciliation(
     const QList<NetworkPolicy> &policies,
-    const QHash<QString, QStringList> &groupPaths,
     const PolicyObservation &observed,
     const QDateTime &now);
 

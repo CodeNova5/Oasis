@@ -131,7 +131,7 @@ export function getApplicationDetail({ executable, pid } = {}) {
 }
 
 /**
- * Applies one application rule (allow, ask, or block) through the native
+ * Applies one application rule (allow or block) through the native
  * confirmation flow. The native side may show a confirmation dialog and may
  * refuse the change; `result.applied` reports whether it took effect.
  */

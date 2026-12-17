@@ -42,7 +42,6 @@ public:
     // by the owner of ThrottlePolicyManager; the worker only fills in the
     // firewall half and executes the firewall actions.
     void runAndReport(const QList<NetworkPolicy> &policies,
-                      const QHash<QString, QStringList> &groupPaths,
                       const PolicyObservation &observed,
                       const QDateTime &now);
 
@@ -51,7 +50,6 @@ signals:
 
 private:
     ReconciliationReport runReconciliation(const QList<NetworkPolicy> &policies,
-                                           const QHash<QString, QStringList> &groupPaths,
                                            const PolicyObservation &observed,
                                            const QDateTime &now);
 
@@ -70,14 +68,14 @@ public:
     // through reconciliationFinished(). A request made while a pass is running
     // is remembered and run once afterwards, so a burst of state changes still
     // ends by verifying the latest state.
-    void requestReconciliation(const QHash<QString, QStringList> &groupPaths);
+    void requestReconciliation();
     bool isBusy() const { return m_busy; }
 
 signals:
     void reconciliationFinished(const ReconciliationReport &report);
 
 private:
-    void startPass(const QHash<QString, QStringList> &groupPaths);
+    void startPass();
     void deliverReport(const ReconciliationReport &report);
 
     ThrottlePolicyManager *m_throttle = nullptr;
@@ -85,5 +83,4 @@ private:
     QThread *m_thread = nullptr;
     bool m_busy = false;
     bool m_rerun = false;
-    QHash<QString, QStringList> m_pendingGroupPaths;
 };

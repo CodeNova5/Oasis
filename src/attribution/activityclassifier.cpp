@@ -50,24 +50,13 @@ QList<ActivityPolicyTarget> policyTargetsFor(const ActivityQuery &query)
         targets.append(target);
     };
 
+    // A rule is always for one application (one executable path). Other
+    // identity evidence still describes the activity, but no longer offers a
+    // rule target of its own.
     if (!query.executablePath.trimmed().isEmpty()) {
         add(QStringLiteral("path"), query.executablePath.trimmed(),
             QStringLiteral("Executable \"%1\"")
                 .arg(QFileInfo(query.executablePath).fileName()));
-    }
-    if (!query.groupId.trimmed().isEmpty()) {
-        add(QStringLiteral("group"), query.groupId.trimmed(),
-            query.groupName.trimmed().isEmpty()
-                ? QStringLiteral("Its activity group")
-                : QStringLiteral("Activity group \"%1\"").arg(query.groupName.trimmed()));
-    }
-    if (!query.serviceName.trimmed().isEmpty()) {
-        add(QStringLiteral("service"), query.serviceName.trimmed(),
-            QStringLiteral("Windows service \"%1\"").arg(query.serviceName.trimmed()));
-    }
-    if (!query.publisher.trimmed().isEmpty()) {
-        add(QStringLiteral("publisher"), query.publisher.trimmed(),
-            QStringLiteral("Publisher \"%1\"").arg(query.publisher.trimmed()));
     }
     return targets;
 }

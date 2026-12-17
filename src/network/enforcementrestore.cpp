@@ -38,25 +38,22 @@ PolicyChannels plannedChannels(const NetworkPolicy &policy)
         channels.firewall = true;
         break;
     case NetworkPolicy::Action::Throttle:
-    case NetworkPolicy::Action::Schedule:
         channels.throttle = true;
         break;
     case NetworkPolicy::Action::Notify:
     case NetworkPolicy::Action::Ask:
+    case NetworkPolicy::Action::Schedule:
     case NetworkPolicy::Action::NoAction:
-        // Advisory: the user or a later policy makes the decision. A port or
-        // protocol scope does not change that; mapping it to the firewall would
-        // create an allow rule nobody asked for.
+        // Not part of the simplified policy model; advisory or legacy actions
+        // never reach an enforcement channel.
         break;
     }
 
+    // Every policy covers both inbound and outbound traffic, so a throttle
+    // shapes upload and download together.
     if (channels.throttle) {
-        channels.uploadShaping =
-            policy.direction == NetworkDirection::Upload ||
-            policy.direction == NetworkDirection::Both;
-        channels.downloadShaping =
-            policy.direction == NetworkDirection::Download ||
-            policy.direction == NetworkDirection::Both;
+        channels.uploadShaping = true;
+        channels.downloadShaping = true;
     }
 
     return channels;

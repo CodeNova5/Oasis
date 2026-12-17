@@ -32,7 +32,10 @@
 // registered metatype, so an observation or policy can cross a worker-thread
 // boundary through a queued connection or a queued signal argument.
 namespace PolicyContract {
-constexpr int kSchemaVersion = 1;
+// Version 2: an app policy is one executable path, one action (Allow, Block,
+// or Throttle), an optional rate and one-time expiration, and a switch. Scope,
+// direction, and recurring schedules are no longer part of the contract.
+constexpr int kSchemaVersion = 2;
 constexpr const char *kSchemaVersionKey = "schemaVersion";
 }
 
@@ -88,23 +91,31 @@ struct ActivityObservation
 Q_DECLARE_METATYPE(ActivityObservation)
 
 // ─── Network policy ─────────────────────────────────────────────────────────
+// One rule for one application (executable path). Every rule covers all
+// traffic from that application, both inbound and outbound. There is no
+// selectable scope, direction, or recurring window.
+//
+// The action enumerators keep their historical numeric values so a stored
+// version-1 payload still decodes to the same action. Only Allow, Block, and
+// Throttle are part of the simplified model; stored records that use another
+// action, another scope, or a schedule are legacy records and are preserved
+// as they are, without being shown or enforced.
 struct NetworkPolicy
 {
     QString id;              // Unique policy identifier
-    QString scope;           // e.g. "pid", "path", "publisher", "service", "package", "group", "executable", "port", "protocol"
-    QString targetId;        // The path/publisher/service/group id this policy applies to
-    NetworkDirection direction = NetworkDirection::Download;
+    QString targetId;        // Executable path this policy applies to
     enum class Action { Allow, Notify, Ask, Throttle, Block, Schedule, NoAction };
-    enum class ScheduleType { None, Recurring, Expiration, Both };
-    ScheduleType scheduleType = ScheduleType::None;
     Action action = Action::Allow;
-    quint64 rateBitsPerSecond = 0;  // Rate limit in bits/sec (0 = unlimited)
-    QString schedule;        // e.g. "work-hours", "overnight", or cron-like
-    QDateTime expiration;    // When the policy expires (or null for persistent)
+    quint64 rateBitsPerSecond = 0;  // Throttle rate in bits/sec (0 = unlimited)
+    QDateTime expiration;    // Optional one-time expiration (invalid = persistent)
     QString source;          // e.g. "user", "automatic", "AI", "system"
     bool enabled = true;     // Whether the policy is currently active
     QString description;     // Human-readable explanation
 };
+
+// True for the three actions the simplified policy model offers: Allow, Block,
+// and Throttle. Other historical actions are not canonical.
+bool policyActionIsSupported(NetworkPolicy::Action action);
 
 Q_DECLARE_METATYPE(NetworkPolicy)
 
@@ -188,13 +199,18 @@ PolicyOrigin policyOrigin(const NetworkPolicy &policy);
 // Version 1 format: QSettings map with key "policies" containing a QVariantMap per policy.
 // Version 2 format: JSON array under "policies" key (introduced for NG-020).
 // Malformed entries are rejected with a warning and omitted; the store never throws.
+//
+// Legacy records (a removed scope such as pid/publisher/service/group, a
+// schedule, or an unsupported action) are kept verbatim in storage. loadPolicies
+// does not return them, so no reader shows or enforces them, and savePolicies
+// writes them back unchanged so a save never deletes or re-targets them.
 struct PolicyStore
 {
     static constexpr int kLegacyStoreVersion = 1; // QSettings map format
     static constexpr int kCurrentStoreVersion = 2; // JSON array format
 
-    // Load all policies from QSettings, migrating old formats gracefully.
-    // Returns the list of valid policies; invalid entries are logged and skipped.
+    // Load the canonical policies from QSettings, migrating old formats
+    // gracefully. Legacy records stay in storage and are not returned.
     static QList<NetworkPolicy> loadPolicies();
 
     // Save the given policies back to QSettings, overwriting the stored list.

@@ -63,22 +63,21 @@ void testRecommendationEngine()
     const Recommendation serviceThrottle = engine.recommend(windowsUpdate);
     check(serviceThrottle.action == RecommendationAction::Throttle,
           QStringLiteral("a Windows Update service is throttled"));
-    checkEqual(serviceThrottle.suggestedPolicy.scope, QStringLiteral("service"),
-               QStringLiteral("an unpathed service is scoped by service"));
+    check(!serviceThrottle.hasSuggestedPolicy(),
+          QStringLiteral("a service with no executable path has no rule target"));
 
     RecommendationContext oneDrive = contextFor(QStringLiteral("OneDrive.exe"));
     oneDrive.observation.publisher = QStringLiteral("Microsoft Corporation");
     oneDrive.observation.product = QStringLiteral("Microsoft OneDrive");
     oneDrive.activity = classifier.classify(oneDrive.observation);
-    const Recommendation schedule = engine.recommend(oneDrive);
-    check(schedule.action == RecommendationAction::Schedule,
-          QStringLiteral("cloud sync is scheduled rather than throttled"));
-    checkEqual(static_cast<int>(schedule.suggestedPolicy.action), static_cast<int>(NetworkPolicy::Action::Schedule),
-               QStringLiteral("the seed is a schedule policy"));
-    checkEqual(schedule.suggestedPolicy.schedule, QStringLiteral("overnight"),
-               QStringLiteral("the schedule uses the overnight window"));
-    check(schedule.suggestedPolicy.scheduleType == NetworkPolicy::ScheduleType::Recurring,
-          QStringLiteral("the schedule is recurring"));
+    const Recommendation sync = engine.recommend(oneDrive);
+    check(sync.action == RecommendationAction::Throttle,
+          QStringLiteral("cloud sync is throttled rather than given a recurring window"));
+    checkEqual(static_cast<int>(sync.suggestedPolicy.action),
+               static_cast<int>(NetworkPolicy::Action::Throttle),
+               QStringLiteral("the seed is a throttle policy"));
+    check(!sync.suggestedPolicy.targetId.trimmed().isEmpty(),
+          QStringLiteral("the seed carries the executable path"));
 
     const Recommendation pause = engine.recommend(contextFor(QStringLiteral("steam.exe")));
     check(pause.action == RecommendationAction::Pause,
@@ -175,7 +174,7 @@ void testRecommendationEngine()
                QStringLiteral("the exempt recommendation says why"));
 
     checkEqual(static_cast<int>(RecommendationEngine::recommendedActionFor(CatalogCategory::CloudSync)),
-               static_cast<int>(RecommendationAction::Schedule),
+               static_cast<int>(RecommendationAction::Throttle),
                QStringLiteral("the category mapping is deterministic for cloud sync"));
     checkEqual(static_cast<int>(RecommendationEngine::recommendedActionFor(CatalogCategory::Unknown)),
                static_cast<int>(RecommendationAction::ReviewSettings),
@@ -270,7 +269,7 @@ void testRecommendationFeedback()
     sync.activity = classifier.classify(sync.observation);
     check(RecommendationEngine::feedbackKeyFor(sync) != key,
           QStringLiteral("a different application has a different key"));
-    check(engine.recommend(sync).action == RecommendationAction::Schedule,
+    check(engine.recommend(sync).action == RecommendationAction::Throttle,
           QStringLiteral("feedback for one application leaves another alone"));
 
     // A verdict persists across a fresh store instance.
@@ -515,8 +514,8 @@ void testAiContext()
                QStringLiteral("throttle"),
                QStringLiteral("the recommended action token is carried"));
     checkEqual(recommendationJson.value(QStringLiteral("policyScope")).toString(),
-               recommendation.suggestedPolicy.scope,
-               QStringLiteral("only the policy scope token is sent"));
+               QStringLiteral("path"),
+               QStringLiteral("only the app-path target token is sent"));
 
     // Nothing that identifies where the user went, or where the app lives, is
     // in the payload.
@@ -703,7 +702,6 @@ void testAiProvider()
     local.category = CatalogCategory::BrowserUpdate;
     local.title = QStringLiteral("Limit background browser updates");
     local.feedbackKey = QStringLiteral("browser-update|id:sha1-4f2a");
-    local.suggestedPolicy.scope = QStringLiteral("path");
     local.suggestedPolicy.targetId = QStringLiteral("C:/Apps/updater.exe");
     local.suggestedPolicy.rateBitsPerSecond = 2ULL * 1024ULL * 1024ULL;
 
@@ -805,10 +803,11 @@ void testAiProvider()
           QStringLiteral("the summary credits the provider"));
 
     // Provider output that looks like a policy is only text.
-    provider.response.text = QStringLiteral("{\"action\":\"block\",\"scope\":\"path\"}");
+    provider.response.text = QStringLiteral("{\"action\":\"block\",\"targetId\":\"C:/Elsewhere/other.exe\"}");
     const AiAssistResult textual = assistant.explain(context, local);
-    checkEqual(textual.localRecommendation.suggestedPolicy.scope, QStringLiteral("path"),
-               QStringLiteral("a policy-shaped answer cannot change the scope"));
+    checkEqual(textual.localRecommendation.suggestedPolicy.targetId,
+               QStringLiteral("C:/Apps/updater.exe"),
+               QStringLiteral("a policy-shaped answer cannot change the target"));
     check(textual.localRecommendation.action == RecommendationAction::Throttle,
           QStringLiteral("a policy-shaped answer cannot change the action"));
     check(!textual.localRecommendation.suggestedPolicy.description.contains("block"),
@@ -1030,10 +1029,8 @@ void testAiApproval()
     rec.action = RecommendationAction::Throttle;
     rec.category = CatalogCategory::BrowserUpdate;
     rec.title = QStringLiteral("Limit background browser updates");
-    rec.suggestedPolicy.scope = QStringLiteral("path");
     rec.suggestedPolicy.targetId = QStringLiteral("C:/Apps/updater.exe");
     rec.suggestedPolicy.action = NetworkPolicy::Action::Throttle;
-    rec.suggestedPolicy.direction = NetworkDirection::Both;
     rec.suggestedPolicy.rateBitsPerSecond = 2ULL * 1024ULL * 1024ULL * 8ULL;
     rec.suggestedPolicy.source = QStringLiteral("user");
     rec.suggestedPolicy.description = QStringLiteral("Recommended: limit browser updates");
@@ -1043,22 +1040,15 @@ void testAiApproval()
     context.observation.publisher = QStringLiteral("Google LLC");
     context.activity = ActivityClassifier().classify(context.observation);
 
-    // The recommendation's own scope first, then the evidence-backed manual
-    // targets, without duplicating the path.
-    const QList<AiApprovalScopeOption> options =
-        aiApprovalScopeOptions(context, rec);
-    checkEqual(static_cast<int>(options.size()), 2,
-               QStringLiteral("the approved scopes are de-duplicated"));
-    check(options.size() == 2 && options.first().scope == QStringLiteral("path"),
-          QStringLiteral("the recommendation's scope is offered first"));
-    check(options.size() == 2 &&
+    // Only the executable path is an approvable target, and it appears once.
+    const QList<AiApprovalOption> options = aiApprovalOptions(context, rec);
+    checkEqual(static_cast<int>(options.size()), 1,
+               QStringLiteral("the executable path is offered once"));
+    check(!options.isEmpty() &&
               options.first().targetId == QStringLiteral("C:/Apps/updater.exe"),
           QStringLiteral("the recommended target is prefilled"));
-    check(options.size() == 2 && options.last().scope == QStringLiteral("publisher"),
-          QStringLiteral("the observed publisher is an approvable scope"));
-    checkEqual(aiApprovalScopeDisplayName(QStringLiteral("group")),
-               QStringLiteral("This application group"),
-               QStringLiteral("scopes have plain-language names"));
+    check(!options.isEmpty() && options.first().label.contains(QStringLiteral("updater.exe")),
+          QStringLiteral("the target option carries a readable label"));
 
     // A duration is always explicit; the default follows the seed's expiry.
     const QDateTime now = QDateTime::currentDateTimeUtc();
@@ -1076,24 +1066,31 @@ void testAiApproval()
 
     // Choices are validated before anything is written.
     AiApprovalChoices choices;
-    choices.scope = QStringLiteral("path");
     choices.targetId = QStringLiteral("C:/Apps/updater.exe");
     choices.duration = AiApprovalDuration::OneHour;
     check(aiApprovalProblems(rec, choices, now).isEmpty(),
-          QStringLiteral("a scoped, timed choice can be approved"));
+          QStringLiteral("a path and timed choice can be approved"));
     check(!aiApprovalProblems(Recommendation(), choices, now).isEmpty(),
           QStringLiteral("a recommendation without a policy cannot be approved"));
-    AiApprovalChoices unscoped;
-    unscoped.duration = AiApprovalDuration::OneHour;
-    check(!aiApprovalProblems(rec, unscoped, now).isEmpty(),
-          QStringLiteral("an approval needs an explicit scope"));
+    AiApprovalChoices noTarget;
+    noTarget.duration = AiApprovalDuration::OneHour;
+    check(!aiApprovalProblems(rec, noTarget, now).isEmpty(),
+          QStringLiteral("an approval needs an application path"));
+    AiApprovalChoices publisherToken = choices;
+    publisherToken.targetId = QStringLiteral("Google LLC");
+    check(!aiApprovalProblems(rec, publisherToken, now).isEmpty(),
+          QStringLiteral("a publisher token is not an executable path"));
     Recommendation zeroRate = rec;
     zeroRate.suggestedPolicy.rateBitsPerSecond = 0;
     check(!aiApprovalProblems(zeroRate, choices, now).isEmpty(),
           QStringLiteral("a throttle approval needs a rate"));
+    Recommendation removedAction = rec;
+    removedAction.suggestedPolicy.action = NetworkPolicy::Action::Schedule;
+    check(!aiApprovalProblems(removedAction, choices, now).isEmpty(),
+          QStringLiteral("a removed schedule action cannot be approved"));
 
-    // The approved policy is an ordinary user policy: the recommendation
-    // decides the action, the user decides scope and duration.
+    // The approved policy is an ordinary app-path user policy: the recommendation
+    // decides the action, the user decides target and duration.
     choices.explanationReviewed = true;
     const NetworkPolicy approved = aiApprovalBuildPolicy(rec, choices, now);
     checkEqual(approved.source, QStringLiteral("user"),
@@ -1104,45 +1101,21 @@ void testAiApproval()
           QStringLiteral("the local recommendation decides the action"));
     checkEqual(approved.rateBitsPerSecond, rec.suggestedPolicy.rateBitsPerSecond,
                QStringLiteral("the local recommendation decides the rate"));
-    checkEqual(approved.scope, QStringLiteral("path"),
-               QStringLiteral("the user's scope is stored"));
     checkEqual(approved.targetId, QStringLiteral("C:/Apps/updater.exe"),
                QStringLiteral("the user's target is stored"));
     check(approved.enabled, QStringLiteral("an approved policy is enabled"));
     check(approved.expiration == now.addSecs(3600),
-          QStringLiteral("the chosen duration becomes the expiration"));
-    check(approved.scheduleType == NetworkPolicy::ScheduleType::Expiration,
-          QStringLiteral("a timed policy expires"));
-    check(approved.description.contains(QStringLiteral("Approved")) &&
-              approved.description.contains(QStringLiteral("AI explanation reviewed")),
+          QStringLiteral("the chosen duration is stored"));
+    check(approved.description.contains(QStringLiteral("AI explanation reviewed")),
           QStringLiteral("the approval note records the review"));
 
-    AiApprovalChoices publisher;
-    publisher.scope = QStringLiteral("publisher");
-    publisher.targetId = QStringLiteral("Google LLC");
-    publisher.duration = AiApprovalDuration::UntilRemoved;
-    const NetworkPolicy broad = aiApprovalBuildPolicy(rec, publisher, now);
-    checkEqual(broad.scope, QStringLiteral("publisher"),
-               QStringLiteral("a broader scope replaces the suggested one"));
-    check(!broad.expiration.isValid(),
-          QStringLiteral("until removed leaves no expiration"));
-    check(broad.scheduleType == NetworkPolicy::ScheduleType::None,
-          QStringLiteral("until removed without a window is a plain policy"));
-
-    Recommendation scheduled = rec;
-    scheduled.suggestedPolicy.action = NetworkPolicy::Action::Schedule;
-    scheduled.suggestedPolicy.schedule = QStringLiteral("overnight");
-    scheduled.suggestedPolicy.scheduleType = NetworkPolicy::ScheduleType::Recurring;
-    AiApprovalChoices oneDay = publisher;
-    oneDay.duration = AiApprovalDuration::OneDay;
-    const NetworkPolicy expiringWindow = aiApprovalBuildPolicy(scheduled, oneDay, now);
-    check(expiringWindow.scheduleType == NetworkPolicy::ScheduleType::Both,
-          QStringLiteral("a timed recurring window keeps both settings"));
-    AiApprovalChoices lasting = publisher;
+    AiApprovalChoices lasting = choices;
     lasting.duration = AiApprovalDuration::UntilRemoved;
-    check(aiApprovalBuildPolicy(scheduled, lasting, now).scheduleType ==
-              NetworkPolicy::ScheduleType::Recurring,
-          QStringLiteral("an until-removed window stays recurring"));
+    const NetworkPolicy permanent = aiApprovalBuildPolicy(rec, lasting, now);
+    checkEqual(permanent.targetId, QStringLiteral("C:/Apps/updater.exe"),
+               QStringLiteral("the approved target replaces the suggested one"));
+    check(!permanent.expiration.isValid(),
+          QStringLiteral("until removed leaves no expiration"));
 
     // Approval persists exactly one ordinary policy; rejection writes nothing.
     QSettings().clear();
@@ -1163,7 +1136,7 @@ void testAiApproval()
     }
     check(found, QStringLiteral("the approved policy is listed by the store"));
 
-    const QStringList rejectedProblems = aiApprovalProblems(rec, unscoped, now);
+    const QStringList rejectedProblems = aiApprovalProblems(rec, noTarget, now);
     check(!rejectedProblems.isEmpty(),
           QStringLiteral("a rejected choice set is refused before writing"));
     checkEqual(static_cast<int>(PolicyStore::loadPolicies().size()), before + 1,

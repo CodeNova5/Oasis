@@ -431,9 +431,9 @@ AiContext AiContext::forRecommendation(const RecommendationContext &context,
     if (recommendation.hasSuggestedPolicy()) {
         out.suggestedRateBitsPerSecond =
             recommendation.suggestedPolicy.rateBitsPerSecond;
-        // The scope is a token ("path", "group", ...). The target id can be an
-        // absolute path, so it is deliberately not copied.
-        out.policyScope = recommendation.suggestedPolicy.scope;
+        // The target is one application (an executable path); the path itself
+        // can identify the user's software, so it is deliberately not copied.
+        out.policyScope = QStringLiteral("path");
     }
     return out;
 }

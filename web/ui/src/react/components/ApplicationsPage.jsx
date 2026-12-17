@@ -52,8 +52,8 @@ const NATIVE_STATES = {
 
 const RULE_LABELS = {
   allow: "Allow",
-  ask: "Ask",
   block: "Block",
+  throttle: "Throttle",
   none: "No rule",
 };
 
@@ -231,8 +231,7 @@ function parseNativePolicies(policies) {
     return {
       id: policy.id || `policy-${index}`,
       label: String(policy.summary || policy.id || "Stored policy"),
-      scope: String(policy.scope || ""),
-      detail: [policy.action, policy.direction].filter(Boolean).join(" · "),
+      detail: [policy.action, policy.target].filter(Boolean).join(" · "),
       matched: expires ? `${state} · Expires ${expires}` : state,
     };
   });
@@ -1033,7 +1032,7 @@ function OverviewTab({ application }) {
                 <li key={policy.id} className="apps-policy">
                   <div className="apps-policy-head">
                     <strong>{policy.label}</strong>
-                    <span className="apps-policy-scope">{policy.scope}</span>
+                    <span className="apps-policy-scope">All traffic</span>
                   </div>
                   <p>{policy.detail}</p>
                   <span className="apps-policy-meta">{policy.matched}</span>
@@ -1296,7 +1295,7 @@ function ApplicationDetailPage({ application: row, onBack }) {
         <div className="apps-detail-actions">
           <span className="apps-actions-label">Rule</span>
           <div className="apps-rule-switch" role="group" aria-label="Application rule">
-            {["allow", "ask", "block"].map((rule) => (
+            {["allow", "block"].map((rule) => (
               <button
                 key={rule}
                 type="button"
