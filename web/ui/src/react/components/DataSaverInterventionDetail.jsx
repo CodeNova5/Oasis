@@ -3,16 +3,19 @@ import {
   Activity,
   AlertTriangle,
   ArrowLeft,
+  Blocks,
   CheckCircle2,
   ChevronDown,
   Clock,
   Database,
   Gauge,
+  Package,
   ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
 import { Button } from "./ui/button.jsx";
 import { isAvailable } from "../../bridge/client.js";
+import { domainIssueFor } from "../../data/domainLibrary.js";
 import { normalizeIntervention } from "../../state/interventionModel.js";
 
 /**
@@ -29,6 +32,11 @@ const CATEGORY_ICONS = {
   "high-bandwidth": Activity,
   background: Clock,
   consumption: Database,
+};
+
+const LIBRARY_ICONS = {
+  package: Package,
+  blocks: Blocks,
 };
 
 const ACTION_STATES = {
@@ -161,6 +169,8 @@ export function DataSaverInterventionDetail({
       model.direction.label !== "Not reported" ? model.direction.label : "",
       model.throttle.active ? model.throttle.label : "",
     ].filter(Boolean);
+    const entry = domainIssueFor(model.identity.domain);
+    const domain = model.identity.domain;
 
     items.push({
       key: model.key,
@@ -171,27 +181,40 @@ export function DataSaverInterventionDetail({
       actionResolved,
       marked,
       resolved,
-      title: model.title || `${model.category.label} activity`,
-      domain:
-        model.identity.domain ||
-        model.identity.executable ||
-        "Domain not reported",
+      title:
+        entry?.title || model.title || `${model.category.label} activity`,
+      domain: domain || model.identity.executable || "Domain not reported",
       summary:
+        entry?.summary ||
         model.explanation ||
         model.message ||
         "The native service did not describe this activity.",
       comingFrom:
-        model.explanation ||
-        (model.identity.domain
-          ? `Activity was observed for ${model.identity.domain}.`
-          : "The native service did not report the source of this activity."),
+        entry?.whereItComesFrom ||
+        (domain
+          ? [
+              model.explanation,
+              `Data Saver does not have details for ${domain} yet.`,
+            ]
+              .filter(Boolean)
+              .join(" ")
+          : model.explanation ||
+            "The native service did not report the source of this activity."),
       recommended:
+        entry?.recommendedApproach ||
         model.reason ||
         (model.nextSteps.length > 0
           ? "Review the recommended steps below and decide whether the activity is expected."
-          : "The native service did not report a recommended approach."),
+          : "Data Saver does not have a recommendation for this domain yet."),
+      steps: entry?.steps?.length ? [...entry.steps] : model.nextSteps,
+      note:
+        entry?.note ||
+        "Marking this issue as resolved records your review. It does not change the Data Saver policy.",
       meta,
-      icon: CATEGORY_ICONS[model.category.token] || ShieldAlert,
+      icon:
+        (entry?.icon && LIBRARY_ICONS[entry.icon]) ||
+        CATEGORY_ICONS[model.category.token] ||
+        ShieldAlert,
     });
   }
 
@@ -633,9 +656,9 @@ export function DataSaverInterventionDetail({
                         </p>
                       )}
 
-                      {item.model.nextSteps.length > 0 ? (
+                      {item.steps.length > 0 ? (
                         <ol className="intervention-steps">
-                          {item.model.nextSteps.map((step, index) => (
+                          {item.steps.map((step, index) => (
                             <li key={step}>
                               <span className="intervention-step-num">
                                 {index + 1}
@@ -729,7 +752,7 @@ export function DataSaverInterventionDetail({
                                   item.resolution,
                                   item.model.allowOnceTtlMinutes,
                                 )
-                              : "Marking this issue as resolved records your review. It does not change the Data Saver policy."}
+                              : item.note}
                         </span>
                         <button
                           type="button"

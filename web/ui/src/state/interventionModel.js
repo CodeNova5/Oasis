@@ -80,10 +80,10 @@ function categoryExplanation(category, app, foregroundToken) {
     return `${application} produced a short burst well above its recent rate${clause}. This is unusual for the app, but bursts can be normal downloads and are not evidence of malicious activity.`;
   }
   if (category === 'high-bandwidth') {
-    return `${application} sustained a heavy transfer above the high-bandwidth floor${clause}. Large downloads can be normal; the event is surfaced because sustained throughput can matter on a metered connection.`;
+    return `${application} sustained a heavy transfer above the high-bandwidth floor${clause}. Large downloads can be normal; the event is shown because sustained throughput is worth reviewing.`;
   }
   if (category === 'background') {
-    return `${application} moved a notable amount of data while it was not in the foreground. Background sync and updates can be expected, but this use is easy to miss on a limited data plan.`;
+    return `${application} moved a notable amount of data while it was not in the foreground. Background sync and updates can be expected, but this use is easy to miss.`;
   }
   if (category === 'consumption') {
     return `${application} crossed the app-level critical data-volume threshold within the rolling window. This event is about total data consumed, even when throughput is not continuously high.`;

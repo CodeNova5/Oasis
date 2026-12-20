@@ -69,8 +69,8 @@ export const PREVIEW_STATUS = {
         message: "Receive rate cap active",
       },
       nextSteps: [
-        "Let the update finish when the network is quiet.",
-        "Pin an allow rule if this update is urgent.",
+        "Open VS Code Settings with Ctrl+,",
+        "Set Update: Mode to none to stop automatic editor updates.",
       ],
     },
     {
@@ -171,6 +171,18 @@ export const PREVIEW_INTERVENTIONS = {
       policyId: "preview_dsauto_01",
     },
     {
+      key: "preview:extensions:code.exe",
+      title: "Data Saver limited code.exe",
+      message:
+        "Data Saver limited code.exe to 50 KiB/s for download.\nTrigger: Background Usage (42.3 MiB)",
+      priority: "warning",
+      actions: ["allow_once", "always_allow"],
+      allowOnceTtlMinutes: 60,
+      suppressedCount: 0,
+      identityId: "preview_id_code",
+      policyId: "preview_dsauto_02",
+    },
+    {
       key: "preview:background:backup-agent.exe",
       title: "Data Saver notice: backup-agent.exe",
       message:
@@ -216,8 +228,32 @@ export const PREVIEW_INTERVENTIONS = {
       observationId: "preview_obs_spike",
       flowId: "preview_flow_spike",
       nextSteps: [
-        "Let the update finish when the network is quiet.",
-        "Pin an allow rule if this update is urgent.",
+        "Open VS Code Settings with Ctrl+,",
+        "Set Update: Mode to none to stop automatic editor updates.",
+      ],
+    },
+    "preview:extensions:code.exe": {
+      executable: "code.exe",
+      domain: "marketplace.visualstudio.com",
+      activityCategory: "background",
+      activityEventId: "preview_evt_extensions",
+      activityVolumeBytes: Math.round(42.3 * MB),
+      activityPeakBytesPerSecond: Math.round(2.6 * MB),
+      action: "throttle",
+      direction: "download",
+      rateBitsPerSecond: 409600,
+      reason: "Extension downloads ran in the background.",
+      status: "applied",
+      enforcementMessage: "Receive rate cap active",
+      enforcementChannels: "WinDivert download",
+      policyId: "preview_dsauto_02",
+      identityId: "preview_id_code",
+      decisionId: "preview_dec_extensions",
+      observationId: "preview_obs_extensions",
+      flowId: "preview_flow_extensions",
+      nextSteps: [
+        "Open VS Code Settings with Ctrl+,",
+        "Clear Extensions: Auto Update to stop automatic extension updates.",
       ],
     },
     "preview:background:backup-agent.exe": {
@@ -319,9 +355,8 @@ export const PREVIEW_SCENARIOS = {
       enforcementMessage: "Receive rate cap active",
       enforcementChannels: "WinDivert download",
       nextSteps: [
-        "Review automatic updates in the application.",
-        "Let the update finish when the network is quiet.",
-        "Pin an allow rule if this update is urgent.",
+        "Open VS Code Settings with Ctrl+,",
+        "Set Update: Mode to none to stop automatic editor updates.",
       ],
     }),
   },
