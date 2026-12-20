@@ -1,30 +1,35 @@
 import { useEffect, useState } from "react";
 import {
+  Activity,
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Database,
-  DownloadCloud,
-  History,
-  Info,
+  Gauge,
   ShieldAlert,
-  ShieldBan,
-  Wrench,
+  ShieldCheck,
 } from "lucide-react";
 import { Button } from "./ui/button.jsx";
 import { isAvailable } from "../../bridge/client.js";
 import { normalizeIntervention } from "../../state/interventionModel.js";
 
 /**
- * The single-application intervention page: one Data Saver notice in full,
- * with the evidence behind it, the action to choose, the recommended steps, and
- * the decision timeline.
+ * The single-application intervention page.
  *
- * Everything is derived from the native notice and evidence summary. The
- * timeline has no clock times because the notice contract carries none, and the
- * impact tile reports observed traffic rather than a claimed saving.
+ * It follows the focused "application investigation" layout: one application,
+ * its live issues, an application-level handling choice, recommended steps per
+ * issue, and a resolution history. Every value comes from the native notice
+ * and evidence summary; nothing is inferred.
  */
+
+const CATEGORY_ICONS = {
+  spike: Activity,
+  "high-bandwidth": Activity,
+  background: Clock,
+  consumption: Database,
+};
 
 const ACTION_STATES = {
   failed: {
@@ -43,6 +48,17 @@ const ACTION_STATES = {
   },
 };
 
+const EVIDENCE_MESSAGES = {
+  missing:
+    "The native service did not report evidence for this issue. The notice and its actions are still current.",
+  expired:
+    "The evidence for this issue is no longer retained by the native service, so it cannot be shown.",
+  "bridge-unavailable":
+    "The native Data Saver service is unavailable, so the evidence could not be read.",
+  unavailable:
+    "The native service did not report evidence for this issue. The notice and its actions are still current.",
+};
+
 function resolutionMessage(resolution, allowOnceTtlMinutes) {
   if (!resolution || resolution.phase !== "resolved") return "";
   if (resolution.message) return resolution.message;
@@ -52,111 +68,41 @@ function resolutionMessage(resolution, allowOnceTtlMinutes) {
   return `Allowed for ${allowOnceTtlMinutes} minutes. This flow is paused; other transfers are still checked.`;
 }
 
-function actionTakenText(model, resolution) {
-  if (resolution?.phase === "resolved") {
-    return resolutionMessage(resolution, model.allowOnceTtlMinutes);
-  }
-  if (model.action.token === "notify") {
-    return "Data Saver applied no limit; this notice is advisory.";
-  }
-  if (model.action.token === "throttle" && model.enforcement.status === "applied") {
-    return "Data Saver applied the throttle. Your files and application settings were not changed.";
-  }
-  if (model.action.token === "block" && model.enforcement.status === "applied") {
-    return "Data Saver blocked this traffic. Your files and application settings were not changed.";
-  }
-  if (model.enforcement.message) return model.enforcement.message;
-  return `Enforcement is ${model.enforcement.label.toLowerCase()}.`;
+function applicationName(executable) {
+  const raw = typeof executable === "string" ? executable.trim() : "";
+  if (!raw) return "Application";
+  const base = raw.split(/[\\/]/).pop().replace(/\.exe$/i, "").trim();
+  if (!base) return "Application";
+  return base.charAt(0).toUpperCase() + base.slice(1);
 }
 
-/**
- * Honest phases of this notice. The native summary carries no timestamps, so
- * each entry describes a state rather than inventing a time.
- */
-function timelineFor(model, evidenceState, resolution) {
-  const items = [
-    {
-      label: "Notice received",
-      detail:
-        model.message || "Data Saver requested a decision for this application.",
-      tone: "notice",
-    },
-  ];
-
-  if (evidenceState === "ready") {
-    items.push({
-      label: `${model.category.label} evidence`,
-      detail:
-        model.reason ||
-        `The native service reported ${model.category.label.toLowerCase()} activity for this application.`,
-      tone: "evidence",
+function formatTime(time) {
+  try {
+    return new Date(time).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
     });
+  } catch {
+    return "";
   }
-
-  if (model.enforcement.label !== "Not reported") {
-    items.push({
-      label: `Enforcement: ${model.enforcement.label}`,
-      detail: model.enforcement.message || model.enforcement.channels || "",
-      tone: model.enforcement.failed ? "warning" : "enforcement",
-    });
-  }
-
-  items.push(
-    resolution?.phase === "resolved"
-      ? {
-          label: "Decision recorded",
-          detail: resolutionMessage(resolution, model.allowOnceTtlMinutes),
-          tone: "success",
-        }
-      : {
-          label: "Waiting for your decision",
-          detail:
-            "Choose a temporary allowance, a pinned rule, or keep the current limit.",
-          tone: "pending",
-        },
-  );
-
-  return items;
-}
-
-function DecisionOption({ option, busy, pendingToken, onChoose }) {
-  const Icon = option.icon;
-  return (
-    <button
-      type="button"
-      className={`intervention-decision${option.primary ? " is-primary" : ""}`}
-      disabled={busy}
-      onClick={() => onChoose(option.token)}
-    >
-      <span className="intervention-decision-head">
-        <span className={`intervention-decision-icon is-${option.tone}`}>
-          <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
-        </span>
-        <span className="intervention-decision-state">
-          {pendingToken === option.token ? "Working…" : option.state}
-        </span>
-      </span>
-      <span className="intervention-decision-title">{option.title}</span>
-      <span className="intervention-decision-copy">{option.copy}</span>
-    </button>
-  );
 }
 
 export function DataSaverInterventionDetail({
-  notice,
-  evidence,
-  evidenceState = "ready",
-  resolution,
+  issues = [],
+  currentKey = "",
   onAction,
   onDismiss,
   onRetryEvidence,
   onBack,
 }) {
+  const [collapsed, setCollapsed] = useState({});
+  const [markedResolved, setMarkedResolved] = useState({});
+  const [pendingResolve, setPendingResolve] = useState(null);
+  const [confirmAllow, setConfirmAllow] = useState(false);
   const [pendingToken, setPendingToken] = useState("");
-  const [lastToken, setLastToken] = useState("");
-  const [confirmingAlwaysAllow, setConfirmingAlwaysAllow] = useState(false);
-  const [error, setError] = useState("");
+  const [selectedPolicy, setSelectedPolicy] = useState("keep");
   const [kept, setKept] = useState(false);
+  const [error, setError] = useState("");
   const [scenarios, setScenarios] = useState(null);
   const [scenarioId, setScenarioId] = useState("spike");
 
@@ -177,414 +123,711 @@ export function DataSaverInterventionDetail({
     };
   }, []);
 
+  useEffect(() => {
+    if (!pendingResolve && !confirmAllow) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setPendingResolve(null);
+        setConfirmAllow(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pendingResolve, confirmAllow]);
+
+  const primaryIssue =
+    issues.find((issue) => issue.key === currentKey) || issues[0] || null;
   const showScenarioPicker =
-    Boolean(scenarios) && notice?.key === "preview:spike:code.exe";
-  const scenario = showScenarioPicker ? scenarios[scenarioId] : null;
-  const effectiveNotice = scenario
-    ? { ...notice, message: scenario.message }
-    : notice;
-  const effectiveEvidence = scenario ? scenario.evidence : evidence;
+    Boolean(scenarios) && primaryIssue?.notice?.key === "preview:spike:code.exe";
 
-  const model = normalizeIntervention({
-    notice: effectiveNotice,
-    evidence: effectiveEvidence,
-  });
-  if (!model) return null;
+  const items = [];
+  for (const issue of issues) {
+    const isPrimary = issue.key === primaryIssue?.key;
+    const scenario = showScenarioPicker && isPrimary ? scenarios[scenarioId] : null;
+    const notice = scenario
+      ? { ...issue.notice, message: scenario.message }
+      : issue.notice;
+    const evidence = scenario ? scenario.evidence : issue.evidence;
+    const model = normalizeIntervention({ notice, evidence });
+    if (!model) continue;
 
-  const actionState = resolution?.phase || "";
-  const resolved = actionState === "resolved";
-  const displayStatus = resolved
-    ? resolution.action === "always_allow"
-      ? "Allowed · Pinned rule"
-      : `Allowed for ${model.allowOnceTtlMinutes} minutes`
-    : model.statusLabel;
-  const statusTone = resolved ? "active" : model.category.tone;
+    const resolution = issue.resolution || null;
+    const actionState = resolution?.phase || "";
+    const actionResolved = actionState === "resolved";
+    const marked = markedResolved[model.key] || null;
+    const resolved = Boolean(marked) || actionResolved;
+    const meta = [
+      model.action.label !== "Not reported" ? model.action.label : "",
+      model.direction.label !== "Not reported" ? model.direction.label : "",
+      model.throttle.active ? model.throttle.label : "",
+    ].filter(Boolean);
+
+    items.push({
+      key: model.key,
+      model,
+      evidenceState: issue.evidenceState || "ready",
+      resolution,
+      actionState,
+      actionResolved,
+      marked,
+      resolved,
+      title: model.title || `${model.category.label} activity`,
+      domain:
+        model.identity.domain ||
+        model.identity.executable ||
+        "Domain not reported",
+      summary:
+        model.explanation ||
+        model.message ||
+        "The native service did not describe this activity.",
+      comingFrom:
+        model.explanation ||
+        (model.identity.domain
+          ? `Activity was observed for ${model.identity.domain}.`
+          : "The native service did not report the source of this activity."),
+      recommended:
+        model.reason ||
+        (model.nextSteps.length > 0
+          ? "Review the recommended steps below and decide whether the activity is expected."
+          : "The native service did not report a recommended approach."),
+      meta,
+      icon: CATEGORY_ICONS[model.category.token] || ShieldAlert,
+    });
+  }
+
+  if (items.length === 0) return null;
+
+  const primaryItem = items.find((item) => item.key === primaryIssue?.key) || items[0];
+  const executable = primaryItem.model.identity.executable;
+  const appName = applicationName(executable);
+  const appMeta = executable ? `${executable} · Application` : "Application";
+  const resolvedCount = items.filter((item) => item.resolved).length;
+  const openCount = items.length - resolvedCount;
+  const allowOnceTtlMinutes =
+    items.find((item) => item.model.actions.includes("allow_once"))?.model
+      .allowOnceTtlMinutes ||
+    primaryItem.model.allowOnceTtlMinutes ||
+    60;
+  const canAlwaysAllow = items.some(
+    (item) => !item.marked && item.model.actions.includes("always_allow"),
+  );
+  const canAllowOnce = items.some(
+    (item) => !item.marked && item.model.actions.includes("allow_once"),
+  );
+  const throttleActive = primaryItem.model.throttle.active;
+  const throttleLabel = primaryItem.model.throttle.label;
   const busy = Boolean(pendingToken);
-  const evidenceNeedsAttention =
-    evidenceState !== "ready" && evidenceState !== "loading";
-  const retryToken =
-    actionState === "failed" || actionState === "bridge-unavailable"
-      ? resolution?.action || lastToken
-      : "";
 
-  const run = async (token) => {
+  const historyItems = items
+    .filter((item) => item.resolved)
+    .map((item) => ({
+      key: item.key,
+      title: item.title,
+      detail: item.marked
+        ? `Marked resolved at ${formatTime(item.marked.time)}`
+        : resolutionMessage(item.resolution, item.model.allowOnceTtlMinutes),
+    }));
+
+  const applyToken = async (token) => {
+    const targets = items.filter(
+      (item) => !item.marked && item.model.actions.includes(token),
+    );
+    if (targets.length === 0) return;
+    setPendingToken(token);
+    setSelectedPolicy(token);
+    setError("");
+    try {
+      for (const target of targets) {
+        await onAction?.(target.key, token, {
+          confirmed: token === "always_allow",
+        });
+      }
+      setKept(false);
+    } catch (actionError) {
+      setError(actionError.message || "The action could not be applied.");
+    } finally {
+      setPendingToken("");
+    }
+  };
+
+  const choosePolicy = (token) => {
     if (token === "keep") {
+      setSelectedPolicy("keep");
       setKept(true);
       setError("");
       return;
     }
-    if (token === "always_allow" && !confirmingAlwaysAllow) {
-      setConfirmingAlwaysAllow(true);
+    if (token === "always_allow") {
+      if (!canAlwaysAllow || busy) return;
       setError("");
+      setConfirmAllow(true);
       return;
     }
+    if (token === "allow_once" && canAllowOnce && !busy) {
+      applyToken("allow_once");
+    }
+  };
 
-    setLastToken(token);
+  const retryIssue = async (item, token) => {
     setPendingToken(token);
     setError("");
     try {
-      await onAction?.(model.key, token, {
+      await onAction?.(item.key, token, {
         confirmed: token === "always_allow",
       });
     } catch (actionError) {
       setError(actionError.message || "The action could not be applied.");
     } finally {
       setPendingToken("");
-      setConfirmingAlwaysAllow(false);
     }
   };
 
-  const meta = [
-    model.action.label !== "Not reported" ? model.action.label : "",
-    model.direction.label !== "Not reported" ? model.direction.label : "",
-    model.throttle.active ? model.throttle.label : "",
-  ].filter(Boolean);
+  const confirmResolve = () => {
+    if (!pendingResolve) return;
+    const { key, title } = pendingResolve;
+    setMarkedResolved((previous) => ({
+      ...previous,
+      [key]: { title, time: Date.now() },
+    }));
+    setPendingResolve(null);
+  };
 
-  const decisions = [];
-  if (model.actions.includes("always_allow")) {
-    decisions.push({
-      token: "always_allow",
-      icon: DownloadCloud,
-      tone: "green",
-      state: "Persistent",
-      title: "Always allow",
-      copy: "Create a pinned rule that survives Data Saver Off.",
-    });
-  }
-  if (model.actions.includes("allow_once")) {
-    decisions.push({
-      token: "allow_once",
-      icon: Clock,
-      tone: "blue",
-      state: `${model.allowOnceTtlMinutes} minutes`,
-      title: `Allow for ${model.allowOnceTtlMinutes} minutes`,
-      copy: "Pause this flow only. Other transfers remain checked.",
-      primary: true,
-    });
-  }
-  decisions.push({
-    token: "keep",
-    icon: ShieldBan,
-    tone: "amber",
-    state: model.throttle.active ? "Enforced" : "Current",
-    title: model.throttle.active ? "Keep throttled" : "Keep current limit",
-    copy: model.throttle.active
-      ? `Maintain the ${model.throttle.label} cap while you investigate.`
-      : "Keep the current Data Saver handling for this application.",
-  });
+  const confirmAlwaysAllowAction = () => {
+    setConfirmAllow(false);
+    applyToken("always_allow");
+  };
 
-  const timeline = timelineFor(model, evidenceState, resolution);
+  const closeModal = () => {
+    setPendingResolve(null);
+    setConfirmAllow(false);
+  };
 
   return (
-    <article
-      className={`intervention-detail is-${model.category.tone}${
-        resolved ? " is-resolved" : ""
-      }`}
-      aria-labelledby="intervention-detail-title"
-    >
-      <div className="intervention-detail-toolbar">
-        <Button type="button" variant="ghost" size="sm" onClick={onBack}>
-          <ArrowLeft size={15} strokeWidth={1.8} aria-hidden="true" />
-          Data Saver overview
-        </Button>
-        {import.meta.env.DEV && showScenarioPicker ? (
-          <label className="intervention-scenario">
-            Preview scenario
-            <select
-              value={scenarioId}
-              onChange={(event) => setScenarioId(event.target.value)}
-            >
-              {Object.entries(scenarios).map(([id, item]) => (
-                <option key={id} value={id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : onDismiss ? (
-          <Button type="button" variant="ghost" size="sm" onClick={() => onDismiss(model.key)}>
-            Dismiss notice
+    <>
+      <article
+        className={`intervention-detail is-${primaryItem.model.category.tone}${
+          openCount === 0 ? " is-resolved" : ""
+        }`}
+        aria-labelledby="intervention-detail-title"
+      >
+        <div className="intervention-detail-toolbar">
+          <Button type="button" variant="ghost" size="sm" onClick={onBack}>
+            <ArrowLeft size={15} strokeWidth={1.8} aria-hidden="true" />
+            Data Saver overview
           </Button>
-        ) : null}
-      </div>
-
-      <header className="intervention-detail-identity">
-        <div className="intervention-detail-app">
-          <span className="intervention-detail-mark" aria-hidden="true">
-            <ShieldAlert size={24} strokeWidth={1.8} />
-          </span>
-          <div className="intervention-detail-app-copy">
-            <div className="intervention-detail-title-row">
-              <h2 id="intervention-detail-title">
-                {model.identity.executable || "Unknown application"}
-              </h2>
-              <span className={`intervention-status is-${statusTone}`}>
-                {displayStatus}
-              </span>
-            </div>
-            <p className="intervention-detail-meta">
-              {model.identity.identityId
-                ? `Identity ${model.identity.identityId}`
-                : "Application identity not reported"}
-              {model.identity.domain ? (
-                <span className="intervention-detail-domain">
-                  {model.identity.domain}
-                </span>
-              ) : null}
-            </p>
-          </div>
-        </div>
-        {model.volume.label ? (
-          <div className="intervention-detail-impact">
-            <span className="intervention-detail-impact-icon" aria-hidden="true">
-              <Database size={17} strokeWidth={1.8} />
-            </span>
-            <div>
-              <span className="intervention-detail-impact-label">
-                Observed traffic
-              </span>
-              <strong>{model.volume.label}</strong>
-            </div>
-          </div>
-        ) : null}
-      </header>
-
-      <div className="intervention-detail-body">
-        <section className="intervention-detail-section" aria-label="Detection evidence">
-          <div className="intervention-detail-section-head">
-            <div className="intervention-detail-section-title">
-              <h3>Detection evidence</h3>
-              <span className={`intervention-category is-${model.category.tone}`}>
-                {model.category.label}
-              </span>
-            </div>
-            {meta.length > 0 ? (
-              <span className="saver-count">{meta.join(" · ")}</span>
-            ) : null}
-          </div>
-
-          {evidenceState === "loading" ? (
-            <p className="intervention-note" role="status">
-              Reading the native evidence…
-            </p>
-          ) : evidenceNeedsAttention ? (
-            <>
-              <p
-                className={`intervention-note${
-                  evidenceState === "bridge-unavailable" ? " is-failure" : ""
-                }`}
-                role="alert"
+          {import.meta.env.DEV && showScenarioPicker ? (
+            <label className="intervention-scenario">
+              Preview scenario
+              <select
+                value={scenarioId}
+                onChange={(event) => setScenarioId(event.target.value)}
               >
-                {evidenceState === "expired"
-                  ? "The native service no longer retains the evidence for this notice."
-                  : evidenceState === "bridge-unavailable"
-                    ? "The native Data Saver service is unavailable, so the evidence could not be read."
-                    : "The native service did not report evidence for this notice."}
-              </p>
-              <div className="intervention-actions">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => onRetryEvidence?.(model.key)}
-                >
-                  Check evidence again
-                </Button>
-              </div>
-            </>
-          ) : (
-            <div className="intervention-pills">
-              {model.evidence.map((item) => (
-                <div className="intervention-pill" key={item.label}>
-                  <span className="intervention-pill-label">{item.label}</span>
-                  <strong className="intervention-pill-value">{item.value}</strong>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {model.message ? (
-            <p className="intervention-detail-summary" role="status">
-              <Info size={16} strokeWidth={1.8} aria-hidden="true" />
-              <span>{model.message}</span>
-            </p>
+                {Object.entries(scenarios).map(([id, item]) => (
+                  <option key={id} value={id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : onDismiss ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => onDismiss(primaryItem.key)}
+            >
+              Dismiss notice
+            </Button>
           ) : null}
-        </section>
+        </div>
 
-        <section className="intervention-detail-explanation">
-          <span className="intervention-detail-explanation-icon" aria-hidden="true">
-            <Info size={19} strokeWidth={1.8} />
-          </span>
-          <div>
-            <h3>Why did Data Saver intervene?</h3>
-            <p>
-              {model.explanation ||
-                "This build does not describe this activity category. Only the values the native service reported are shown."}
-            </p>
-            {model.identity.domain || model.reason ? (
-              <div className="intervention-detail-destination">
-                {model.identity.domain ? (
-                  <code>{model.identity.domain}</code>
-                ) : null}
-                {model.reason ? <span>{model.reason}</span> : null}
-              </div>
-            ) : null}
-            <p className="intervention-detail-action">
-              <CheckCircle2 size={14} strokeWidth={1.8} aria-hidden="true" />
-              <span>{actionTakenText(model, resolution)}</span>
-            </p>
-          </div>
-        </section>
-
-        <section className="intervention-detail-decisions" aria-label="Your decision">
-          <div className="intervention-detail-section-head">
-            <h3>What would you like to do?</h3>
-            <span>
-              {resolved
-                ? "Decision recorded"
-                : "Choose how Data Saver should handle this application"}
-            </span>
-          </div>
-
-          {resolved ? (
-            <p className="intervention-result" role="status">
-              <CheckCircle2 size={16} strokeWidth={1.8} aria-hidden="true" />
-              <span>{resolutionMessage(resolution, model.allowOnceTtlMinutes)}</span>
-            </p>
-          ) : ACTION_STATES[actionState] ? (
-            <div
-              className={`intervention-state is-${actionState}`}
-              role={actionState === "bridge-unavailable" ? "status" : "alert"}
-            >
-              <span className="intervention-state-icon" aria-hidden="true">
-                {actionState === "expired" ? (
-                  <Clock size={16} strokeWidth={1.8} />
-                ) : (
-                  <AlertTriangle size={16} strokeWidth={1.8} />
-                )}
+        <section className="intervention-app-card" aria-label="Application intervention">
+          <header className="intervention-app-head">
+            <div className="intervention-app-identity">
+              <span className="intervention-app-icon" aria-hidden="true">
+                <ShieldAlert size={26} strokeWidth={1.8} />
               </span>
-              <div className="intervention-state-copy">
-                <strong>{ACTION_STATES[actionState].title}</strong>
-                <p>{resolution?.message || ACTION_STATES[actionState].message}</p>
-                {retryToken ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="intervention-retry"
-                    disabled={busy}
-                    onClick={() => run(retryToken)}
-                  >
-                    {busy ? "Trying…" : "Try again"}
-                  </Button>
-                ) : null}
+              <div>
+                <h2 id="intervention-detail-title" className="intervention-app-name">
+                  {appName}
+                </h2>
+                <p className="intervention-app-meta">{appMeta}</p>
               </div>
             </div>
-          ) : confirmingAlwaysAllow ? (
             <div
-              className="intervention-confirm"
-              role="group"
-              aria-label="Confirm always allow"
+              className={`intervention-app-state${openCount === 0 ? " is-done" : ""}`}
             >
-              <p>
-                Always allow writes a pinned rule that survives Data Saver Off and
-                takes precedence over automatic controls.
-              </p>
-              <div className="intervention-actions">
-                <Button
+              <span className="intervention-app-dot" aria-hidden="true" />
+              <span>
+                {openCount > 0
+                  ? `${openCount} issue${openCount === 1 ? "" : "s"} ${
+                      openCount === 1 ? "needs" : "need"
+                    } attention`
+                  : "All identified issues resolved"}
+              </span>
+            </div>
+          </header>
+
+          <div className="intervention-app-body">
+            <div className="intervention-overview">
+              <div>
+                <h3>Issues identified for this application</h3>
+                <p>
+                  Review where the activity is coming from and follow the
+                  recommended steps. Marking an issue resolved records your
+                  review; it does not change the Data Saver policy.
+                </p>
+              </div>
+              <div className="intervention-counts">
+                <div className="intervention-count is-warn">
+                  <b>{openCount}</b>Open
+                </div>
+                <div className="intervention-count is-done">
+                  <b>{resolvedCount}</b>Resolved
+                </div>
+              </div>
+            </div>
+
+            <section className="intervention-handling" aria-label="Application policy">
+              <div className="intervention-handling-head">
+                <div>
+                  <h3>What would you like to do?</h3>
+                  <p>
+                    Choose how Data Saver should handle this application. This
+                    setting applies at the app level, not to individual domains.
+                  </p>
+                </div>
+                <span className="intervention-scope">Application-level policy</span>
+              </div>
+
+              <div className="intervention-choices">
+                <button
                   type="button"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => run("always_allow")}
+                  className={`intervention-choice${
+                    selectedPolicy === "allow" ? " is-selected" : ""
+                  }`}
+                  disabled={!canAlwaysAllow || busy}
+                  onClick={() => choosePolicy("always_allow")}
                 >
-                  {pendingToken === "always_allow"
+                  <span className="intervention-choice-top">
+                    <span className="intervention-choice-icon" aria-hidden="true">
+                      <ShieldCheck size={15} strokeWidth={1.8} />
+                    </span>
+                    <span className="intervention-choice-tag">
+                      {selectedPolicy === "allow" ? "Selected" : "Persistent"}
+                    </span>
+                  </span>
+                  <b>Allow</b>
+                  <small>
+                    Always allow this application. Data Saver continues to
+                    monitor its activity.
+                  </small>
+                </button>
+
+                <button
+                  type="button"
+                  className={`intervention-choice${
+                    selectedPolicy === "allow_once" ? " is-selected" : ""
+                  }`}
+                  disabled={!canAllowOnce || busy}
+                  onClick={() => choosePolicy("allow_once")}
+                >
+                  <span className="intervention-choice-top">
+                    <span className="intervention-choice-icon" aria-hidden="true">
+                      <Clock size={15} strokeWidth={1.8} />
+                    </span>
+                    <span className="intervention-choice-tag">
+                      {selectedPolicy === "allow_once"
+                        ? "Selected"
+                        : `${allowOnceTtlMinutes} minutes`}
+                    </span>
+                  </span>
+                  <b>Allow for {allowOnceTtlMinutes} minutes</b>
+                  <small>
+                    Temporarily pause this app-level restriction, then resume
+                    monitoring.
+                  </small>
+                </button>
+
+                <button
+                  type="button"
+                  className={`intervention-choice${
+                    selectedPolicy === "keep" ? " is-selected" : ""
+                  }`}
+                  disabled={busy}
+                  onClick={() => choosePolicy("keep")}
+                >
+                  <span className="intervention-choice-top">
+                    <span className="intervention-choice-icon" aria-hidden="true">
+                      <Gauge size={15} strokeWidth={1.8} />
+                    </span>
+                    <span className="intervention-choice-tag">
+                      {selectedPolicy === "keep"
+                        ? throttleActive
+                          ? "Current policy"
+                          : "Current"
+                        : ""}
+                    </span>
+                  </span>
+                  <b>{throttleActive ? "Keep throttled" : "Keep current limit"}</b>
+                  <small>
+                    {throttleActive
+                      ? `Maintain the ${throttleLabel} cap while you investigate.`
+                      : "Keep the current Data Saver handling for this application."}
+                  </small>
+                </button>
+              </div>
+
+              {busy ? (
+                <p className="intervention-note" role="status">
+                  Applying the action…
+                </p>
+              ) : null}
+              {kept && selectedPolicy === "keep" && !busy ? (
+                <p className="intervention-note" role="status">
+                  The current Data Saver handling stays in place. You can still
+                  choose an allowance while this issue is open.
+                </p>
+              ) : null}
+              {error ? (
+                <p className="notice-error" role="alert">
+                  {error}
+                </p>
+              ) : null}
+            </section>
+
+            <div className="intervention-section-label">
+              <h3>Identified issues</h3>
+              <span>
+                {items.length} item{items.length === 1 ? "" : "s"} · {appName}
+              </span>
+            </div>
+
+            <section className="intervention-issues" aria-label="Identified issues">
+              {items.map((item) => {
+                const IssueIcon = item.icon;
+                const isCollapsed = Boolean(collapsed[item.key]);
+                const evidenceNeedsAttention =
+                  item.evidenceState !== "ready" &&
+                  item.evidenceState !== "loading";
+                const retryToken =
+                  item.actionState === "failed" ||
+                  item.actionState === "bridge-unavailable"
+                    ? item.resolution?.action || ""
+                    : "";
+                const actionState = ACTION_STATES[item.actionState];
+
+                return (
+                  <article
+                    key={item.key}
+                    className={`intervention-issue${
+                      item.resolved ? " is-resolved" : ""
+                    }${isCollapsed ? " is-collapsed" : ""}`}
+                    data-issue={item.key}
+                  >
+                    <div className="intervention-issue-top">
+                      <span
+                        className={`intervention-issue-icon${
+                          item.resolved ? " is-green" : ""
+                        }`}
+                        aria-hidden="true"
+                      >
+                        <IssueIcon size={18} strokeWidth={1.8} />
+                      </span>
+                      <div className="intervention-issue-main">
+                        <div className="intervention-issue-title-row">
+                          <span className="intervention-issue-title">{item.title}</span>
+                          <span
+                            className={`intervention-issue-status${
+                              item.resolved ? " is-done" : ""
+                            }`}
+                          >
+                            {item.resolved ? "Resolved" : "Needs attention"}
+                          </span>
+                        </div>
+                        <div className="intervention-issue-domain">{item.domain}</div>
+                        <p className="intervention-issue-summary">{item.summary}</p>
+                      </div>
+                      <button
+                        type="button"
+                        className="intervention-issue-toggle"
+                        aria-label={isCollapsed ? "Expand issue" : "Collapse issue"}
+                        aria-expanded={!isCollapsed}
+                        onClick={() =>
+                          setCollapsed((previous) => ({
+                            ...previous,
+                            [item.key]: !previous[item.key],
+                          }))
+                        }
+                      >
+                        <ChevronDown size={16} strokeWidth={1.8} aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    <div className="intervention-issue-content">
+                      <div className="intervention-detail-grid">
+                        <div className="intervention-detail-card">
+                          <h4>Where this is coming from</h4>
+                          <p>{item.comingFrom}</p>
+                        </div>
+                        <div className="intervention-detail-card">
+                          <h4>Recommended approach</h4>
+                          <p>{item.recommended}</p>
+                        </div>
+                      </div>
+
+                      {item.meta.length > 0 ? (
+                        <p className="intervention-issue-meta">
+                          {item.meta.join(" · ")}
+                        </p>
+                      ) : null}
+
+                      {item.evidenceState === "loading" ? (
+                        <p className="intervention-note" role="status">
+                          Reading the native evidence…
+                        </p>
+                      ) : evidenceNeedsAttention ? (
+                        <>
+                          <p
+                            className={`intervention-note${
+                              item.evidenceState === "bridge-unavailable"
+                                ? " is-failure"
+                                : ""
+                            }`}
+                            role="alert"
+                          >
+                            {EVIDENCE_MESSAGES[item.evidenceState] ||
+                              EVIDENCE_MESSAGES.missing}
+                          </p>
+                          <div className="intervention-actions">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={busy}
+                              onClick={() => onRetryEvidence?.(item.key)}
+                            >
+                              Check evidence again
+                            </Button>
+                          </div>
+                        </>
+                      ) : item.model.evidence.length > 0 ? (
+                        <div className="intervention-pills">
+                          {item.model.evidence.map((evidenceItem) => (
+                            <div
+                              className="intervention-pill"
+                              key={evidenceItem.label}
+                            >
+                              <span className="intervention-pill-label">
+                                {evidenceItem.label}
+                              </span>
+                              <strong className="intervention-pill-value">
+                                {evidenceItem.value}
+                              </strong>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="intervention-note">
+                          No evidence was reported for this issue.
+                        </p>
+                      )}
+
+                      {item.model.nextSteps.length > 0 ? (
+                        <ol className="intervention-steps">
+                          {item.model.nextSteps.map((step, index) => (
+                            <li key={step}>
+                              <span className="intervention-step-num">
+                                {index + 1}
+                              </span>
+                              <span>{step}</span>
+                            </li>
+                          ))}
+                        </ol>
+                      ) : (
+                        <p className="intervention-note">
+                          The native service did not report resolution steps for
+                          this issue.
+                        </p>
+                      )}
+
+                      {item.model.enforcement.message ? (
+                        <p
+                          className={`intervention-note${
+                            item.model.enforcement.failed ? " is-failure" : ""
+                          }`}
+                        >
+                          {item.model.enforcement.message}
+                        </p>
+                      ) : null}
+                      {item.model.suppressedCount > 0 ? (
+                        <p className="intervention-note">
+                          {item.model.suppressedCount} earlier notice
+                          {item.model.suppressedCount === 1 ? "" : "s"} folded into
+                          this one.
+                        </p>
+                      ) : null}
+
+                      {actionState ? (
+                        <div
+                          className={`intervention-state is-${item.actionState}`}
+                          role={
+                            item.actionState === "bridge-unavailable"
+                              ? "status"
+                              : "alert"
+                          }
+                        >
+                          <span
+                            className="intervention-state-icon"
+                            aria-hidden="true"
+                          >
+                            {item.actionState === "expired" ? (
+                              <Clock size={16} strokeWidth={1.8} />
+                            ) : (
+                              <AlertTriangle size={16} strokeWidth={1.8} />
+                            )}
+                          </span>
+                          <div className="intervention-state-copy">
+                            <strong>{actionState.title}</strong>
+                            <p>
+                              {item.resolution?.message || actionState.message}
+                            </p>
+                            {retryToken ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="intervention-retry"
+                                disabled={busy}
+                                onClick={() => retryIssue(item, retryToken)}
+                              >
+                                {pendingToken === retryToken
+                                  ? "Trying…"
+                                  : "Try again"}
+                              </Button>
+                            ) : null}
+                          </div>
+                        </div>
+                      ) : item.actionResolved ? (
+                        <p className="intervention-result" role="status">
+                          <CheckCircle2 size={16} strokeWidth={1.8} aria-hidden="true" />
+                          <span>
+                            {resolutionMessage(
+                              item.resolution,
+                              item.model.allowOnceTtlMinutes,
+                            )}
+                          </span>
+                        </p>
+                      ) : null}
+
+                      <div className="intervention-issue-footer">
+                        <span className="intervention-issue-note">
+                          {item.marked
+                            ? "Marked resolved by you."
+                            : item.actionResolved
+                              ? resolutionMessage(
+                                  item.resolution,
+                                  item.model.allowOnceTtlMinutes,
+                                )
+                              : "Marking this issue as resolved records your review. It does not change the Data Saver policy."}
+                        </span>
+                        <button
+                          type="button"
+                          className="intervention-resolve-btn"
+                          disabled={item.resolved || busy}
+                          onClick={() =>
+                            setPendingResolve({
+                              key: item.key,
+                              title: item.title,
+                            })
+                          }
+                        >
+                          <CheckCircle2 size={14} strokeWidth={1.8} aria-hidden="true" />
+                          {item.resolved ? "Resolved" : "Mark as resolved"}
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </section>
+
+            <div className="intervention-divider" />
+
+            <section className="intervention-history" aria-label="Resolution history">
+              <div className="intervention-history-head">
+                <h3>Resolution history</h3>
+                <span>
+                  {resolvedCount > 0
+                    ? `${resolvedCount} completed`
+                    : "No completed issues yet"}
+                </span>
+              </div>
+              <div className="intervention-history-list">
+                {historyItems.length > 0 ? (
+                  historyItems.map((historyItem) => (
+                    <div className="intervention-history-item" key={historyItem.key}>
+                      <CheckCircle2 size={13} strokeWidth={1.8} aria-hidden="true" />
+                      <span>
+                        {historyItem.title} · {historyItem.detail}
+                      </span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="intervention-history-empty">
+                    Issues you mark as resolved will appear here.
+                  </div>
+                )}
+              </div>
+            </section>
+          </div>
+        </section>
+      </article>
+
+      {pendingResolve || confirmAllow ? (
+        <div
+          className="intervention-modal-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeModal();
+          }}
+        >
+          <div
+            className="intervention-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="intervention-modal-title"
+          >
+            <h3 id="intervention-modal-title">
+              {pendingResolve
+                ? "Mark issue as resolved?"
+                : "Always allow this application?"}
+            </h3>
+            <p>
+              {pendingResolve
+                ? `Confirm that you've completed the recommended steps for “${pendingResolve.title}”. This records the issue as resolved; it does not create an allow rule or change domain access.`
+                : "Always allow writes a pinned rule that survives Data Saver Off and takes precedence over automatic controls for every open issue on this application."}
+            </p>
+            <div className="intervention-modal-actions">
+              <Button type="button" variant="outline" size="sm" onClick={closeModal}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={pendingResolve ? confirmResolve : confirmAlwaysAllowAction}
+                disabled={pendingToken === "always_allow"}
+              >
+                {pendingResolve
+                  ? "Mark as resolved"
+                  : pendingToken === "always_allow"
                     ? "Saving…"
                     : "Confirm always allow"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => setConfirmingAlwaysAllow(false)}
-                >
-                  Cancel
-                </Button>
-              </div>
+              </Button>
             </div>
-          ) : (
-            <div className="intervention-decisions">
-              {decisions.map((option) => (
-                <DecisionOption
-                  key={option.token}
-                  option={option}
-                  busy={busy}
-                  pendingToken={pendingToken}
-                  onChoose={run}
-                />
-              ))}
-            </div>
-          )}
-
-          {kept && !resolved ? (
-            <p className="intervention-detail-note" role="status">
-              The current Data Saver handling stays in place. You can still
-              choose an allowance while this notice is live.
-            </p>
-          ) : null}
-
-          {busy ? (
-            <p className="intervention-note" role="status">
-              Applying the action…
-            </p>
-          ) : null}
-          {error && !actionState ? (
-            <p className="notice-error" role="alert">
-              {error}
-            </p>
-          ) : null}
-        </section>
-
-        <div className="intervention-detail-support">
-          {model.nextSteps.length > 0 ? (
-            <section className="intervention-detail-support-panel">
-              <div className="intervention-detail-support-head">
-                <Wrench size={15} strokeWidth={1.8} aria-hidden="true" />
-                <h3>Recommended resolution steps</h3>
-              </div>
-              <ol className="intervention-detail-steps">
-                {model.nextSteps.map((step, index) => (
-                  <li key={step}>
-                    <span className="intervention-detail-step-number">
-                      {index + 1}
-                    </span>
-                    <p>{step}</p>
-                  </li>
-                ))}
-              </ol>
-            </section>
-          ) : null}
-
-          <section className="intervention-detail-support-panel">
-            <div className="intervention-detail-support-head">
-              <History size={15} strokeWidth={1.8} aria-hidden="true" />
-              <h3>Decision timeline</h3>
-            </div>
-            <ol className="intervention-detail-timeline">
-              {timeline.map((item) => (
-                <li key={item.label} className={`is-${item.tone}`}>
-                  <span className="intervention-detail-timeline-dot" aria-hidden="true" />
-                  <div>
-                    <strong>{item.label}</strong>
-                    {item.detail ? <p>{item.detail}</p> : null}
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </section>
+          </div>
         </div>
-      </div>
-    </article>
+      ) : null}
+    </>
   );
 }

@@ -733,16 +733,15 @@
   line-height: 1.55;
 }
 
-/* Single-application intervention page. One notice owns the screen: identity,
-   observed traffic, evidence, explanation, decisions, steps, and timeline. */
+/* Single-application intervention page. One application owns the screen: its
+   live issues, the application-level handling choice, recommended steps per
+   issue, and the resolution history. */
 .intervention-detail {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-card);
+  gap: var(--space-4);
+  width: min(1050px, 100%);
+  margin: 0 auto;
 }
 
 .intervention-detail-toolbar {
@@ -750,14 +749,14 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--border-subtle);
+  padding: var(--space-1) 0;
 }
 
 .intervention-scenario {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  margin-left: auto;
   color: var(--text-muted);
   font-size: var(--text-xs);
   white-space: nowrap;
@@ -774,478 +773,630 @@
   font-size: var(--text-xs);
 }
 
-.intervention-detail-identity {
+.intervention-app-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.intervention-app-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-5);
-  padding: var(--space-5);
+  padding: var(--space-5) var(--space-6);
   border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-surface-subtle);
 }
 
-.intervention-detail-app {
+.intervention-app-identity {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
 }
 
-.intervention-detail-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 3.25rem;
-  height: 3.25rem;
+.intervention-app-icon {
+  display: grid;
   flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
   border: 1px solid var(--border-accent);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
+  border-radius: var(--radius-lg);
+  background: var(--accent-primary-glow);
   color: var(--accent-primary);
 }
 
-.intervention-detail.is-warning .intervention-detail-mark {
-  color: var(--status-warning);
-}
-
-.intervention-detail-app-copy {
-  min-width: 0;
-}
-
-.intervention-detail-title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.intervention-detail-title-row h2 {
+.intervention-app-name {
+  overflow-wrap: anywhere;
   color: var(--text-primary);
   font-size: var(--text-lg);
   font-weight: var(--weight-semibold);
-  letter-spacing: -0.2px;
-  overflow-wrap: anywhere;
+  letter-spacing: -0.3px;
 }
 
-.intervention-detail-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-1);
+.intervention-app-meta {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
   color: var(--text-muted);
-  font-family: var(--font-mono, "JetBrains Mono", monospace);
+  font-family: var(--font-mono);
   font-size: var(--text-xs);
-  overflow-wrap: anywhere;
 }
 
-.intervention-detail-domain::before {
-  content: "·";
-  margin-right: var(--space-2);
-  color: var(--text-muted);
-}
-
-.intervention-detail-impact {
+.intervention-app-state {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
   flex: none;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
+  gap: var(--space-2);
+  padding: 6px 10px;
+  border: 1px solid var(--status-warning-bg);
+  border-radius: var(--radius-pill);
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
 }
 
-.intervention-detail-impact-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface-subtle);
+.intervention-app-state.is-done {
+  border-color: var(--status-active-bg);
+  background: var(--status-active-bg);
   color: var(--status-active);
 }
 
-.intervention-detail-impact-label {
-  display: block;
-  color: var(--text-muted);
-  font-size: 10px;
-  font-weight: var(--weight-semibold);
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
+.intervention-app-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
-.intervention-detail-impact strong {
-  display: block;
-  margin-top: 1px;
+.intervention-app-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-6);
+}
+
+.intervention-overview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.intervention-overview h3 {
+  margin-bottom: 4px;
   color: var(--text-primary);
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
 }
 
-.intervention-detail-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  padding: var(--space-5);
+.intervention-overview p {
+  max-width: 720px;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.55;
 }
 
-.intervention-detail-section {
+.intervention-counts {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+}
+
+.intervention-count {
+  padding: 6px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.intervention-count b {
+  margin-right: 4px;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+.intervention-count.is-warn b {
+  color: var(--status-warning);
+}
+
+.intervention-count.is-done b {
+  color: var(--status-active);
+}
+
+.intervention-handling {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface-subtle);
 }
 
-.intervention-detail-section-head {
+.intervention-handling-head {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
 }
 
-.intervention-detail-section-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.intervention-detail-section-head h3 {
+.intervention-handling-head h3 {
+  margin-bottom: 4px;
   color: var(--text-primary);
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
 }
 
-.intervention-detail-section-head > span {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-}
-
-.intervention-detail-summary {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface-subtle);
+.intervention-handling-head p {
   color: var(--text-secondary);
-  font-size: var(--text-sm);
-  line-height: 1.55;
-  white-space: pre-line;
-}
-
-.intervention-detail-summary svg {
-  flex: none;
-  margin-top: 2px;
-  color: var(--accent-primary);
-}
-
-.intervention-detail-explanation {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface-subtle);
-}
-
-.intervention-detail-explanation-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  flex: none;
-  border: 1px solid var(--border-accent);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--accent-primary);
-}
-
-.intervention-detail-explanation h3 {
-  margin: 0 0 var(--space-2);
-  color: var(--text-primary);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-semibold);
-}
-
-.intervention-detail-explanation > div > p {
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
-  line-height: 1.6;
-}
-
-.intervention-detail-destination {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
-  color: var(--text-muted);
   font-size: var(--text-xs);
   line-height: 1.5;
 }
 
-.intervention-detail-destination code {
-  padding: 1px var(--space-2);
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-family: var(--font-mono, "JetBrains Mono", monospace);
-  overflow-wrap: anywhere;
-}
-
-.intervention-detail-action {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
-  color: var(--accent-primary);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-}
-
-.intervention-detail-action svg {
+.intervention-scope {
   flex: none;
-  margin-top: 1px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-accent);
+  border-radius: var(--radius-pill);
+  background: var(--accent-primary-glow);
+  color: var(--accent-primary);
+  font-size: 10px;
+  white-space: nowrap;
 }
 
-.intervention-detail-decisions {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.intervention-decisions {
+.intervention-choices {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-3);
 }
 
-.intervention-decision {
+.intervention-choice {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  min-height: 118px;
+  min-height: 96px;
   padding: var(--space-3);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
 }
 
-.intervention-decision:hover {
+.intervention-choice:hover:not(:disabled) {
   border-color: var(--border-strong);
-  background: var(--bg-surface);
-  transform: translateY(-1px);
+  background: var(--bg-surface-hover);
 }
 
-.intervention-decision:focus-visible {
-  outline: 2px solid var(--accent-primary);
-  outline-offset: 2px;
+.intervention-choice:disabled {
+  cursor: default;
+  opacity: 0.55;
 }
 
-.intervention-decision:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-  transform: none;
+.intervention-choice.is-selected {
+  border-color: var(--accent-primary);
+  background: var(--accent-primary-glow);
+  box-shadow: inset 0 0 0 1px var(--accent-primary);
 }
 
-.intervention-decision.is-primary {
-  border-color: var(--border-accent);
-  background: var(--bg-surface);
-}
-
-.intervention-decision-head {
+.intervention-choice-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
 }
 
-.intervention-decision-icon {
+.intervention-choice-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2rem;
-  height: 2rem;
+  width: 28px;
+  height: 28px;
   border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-}
-
-.intervention-decision-icon.is-green {
-  color: var(--status-active);
-}
-
-.intervention-decision-icon.is-blue {
+  background: var(--bg-surface-subtle);
   color: var(--accent-primary);
 }
 
-.intervention-decision-icon.is-amber {
-  color: var(--status-warning);
-}
-
-.intervention-decision-state {
+.intervention-choice-tag {
   color: var(--text-muted);
   font-size: 10px;
+  white-space: nowrap;
 }
 
-.intervention-decision-title {
-  margin-top: var(--space-1);
+.intervention-choice b {
+  display: block;
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.intervention-choice small {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+.intervention-section-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.intervention-section-label h3 {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+
+.intervention-section-label span {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.intervention-issues {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.intervention-issue {
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface-subtle);
+  transition: border-color var(--transition-fast);
+}
+
+.intervention-issue.is-resolved {
+  border-color: var(--status-active-bg);
+}
+
+.intervention-issue-top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.intervention-issue-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border-accent);
+  border-radius: var(--radius-md);
+  background: var(--accent-primary-glow);
+  color: var(--accent-primary);
+}
+
+.intervention-issue-icon.is-green {
+  border-color: var(--status-active-bg);
+  background: var(--status-active-bg);
+  color: var(--status-active);
+}
+
+.intervention-issue-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.intervention-issue-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.intervention-issue-title {
+  overflow-wrap: anywhere;
   color: var(--text-primary);
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
 }
 
-.intervention-decision-copy {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  line-height: 1.5;
+.intervention-issue-status {
+  padding: 3px 8px;
+  border: 1px solid var(--status-warning-bg);
+  border-radius: var(--radius-pill);
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+  font-size: 10px;
+  font-weight: var(--weight-semibold);
 }
 
-.intervention-detail-note {
-  padding: var(--space-2) var(--space-3);
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  line-height: 1.5;
+.intervention-issue-status.is-done {
+  border-color: var(--status-active-bg);
+  background: var(--status-active-bg);
+  color: var(--status-active);
 }
 
-.intervention-detail-support {
+.intervention-issue-domain {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.intervention-issue-summary {
+  max-width: 780px;
+  margin-top: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.55;
+}
+
+.intervention-issue-toggle {
   display: grid;
-  grid-template-columns: 7fr 5fr;
-  gap: var(--space-4);
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: border-color var(--transition-fast);
 }
 
-.intervention-detail-support-panel {
+.intervention-issue-toggle:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.intervention-issue-toggle svg {
+  transition: transform var(--transition-fast);
+}
+
+.intervention-issue.is-collapsed .intervention-issue-toggle svg {
+  transform: rotate(-90deg);
+}
+
+.intervention-issue-content {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding: var(--space-4);
+  padding: var(--space-4) var(--space-4) var(--space-4)
+    calc(var(--space-4) + 36px + var(--space-3));
+  border-top: 1px solid var(--border-subtle);
+}
+
+.intervention-issue.is-collapsed .intervention-issue-content {
+  display: none;
+}
+
+.intervention-issue.is-resolved .intervention-issue-content {
+  opacity: 0.82;
+}
+
+.intervention-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.intervention-detail-card {
+  padding: var(--space-3);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  background: var(--bg-surface-subtle);
+  background: var(--bg-surface);
 }
 
-.intervention-detail-support-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--text-secondary);
-}
-
-.intervention-detail-support-head h3 {
-  color: var(--text-secondary);
+.intervention-detail-card h4 {
+  margin-bottom: 4px;
+  color: var(--text-primary);
   font-size: var(--text-xs);
   font-weight: var(--weight-semibold);
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
 }
 
-.intervention-detail-steps {
-  display: grid;
+.intervention-detail-card p {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.55;
+}
+
+.intervention-issue-meta {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.intervention-steps {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.intervention-detail-steps li {
+.intervention-steps li {
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.55;
 }
 
-.intervention-detail-step-number {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.35rem;
-  height: 1.35rem;
+.intervention-step-num {
+  display: grid;
   flex: none;
-  border-radius: 999px;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 50%;
   background: var(--bg-surface-subtle);
   color: var(--text-secondary);
   font-size: 10px;
   font-weight: var(--weight-semibold);
 }
 
-.intervention-detail-steps p {
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-  line-height: 1.55;
-}
-
-.intervention-detail-timeline {
-  position: relative;
-  display: grid;
-  gap: var(--space-3);
-  margin: 0;
-  padding: 0 0 0 var(--space-4);
-  list-style: none;
-  border-left: 1px solid var(--border-strong);
-}
-
-.intervention-detail-timeline li {
-  position: relative;
+.intervention-issue-footer {
   display: flex;
-  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: 2px;
 }
 
-.intervention-detail-timeline-dot {
-  position: absolute;
-  top: 4px;
-  left: calc(var(--space-4) * -1 - 3px);
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--border-strong);
+.intervention-issue-note {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.45;
 }
 
-.intervention-detail-timeline li.is-evidence .intervention-detail-timeline-dot,
-.intervention-detail-timeline li.is-notice .intervention-detail-timeline-dot {
-  background: var(--accent-primary);
-}
-
-.intervention-detail-timeline li.is-warning .intervention-detail-timeline-dot {
-  background: var(--status-warning);
-}
-
-.intervention-detail-timeline li.is-success .intervention-detail-timeline-dot {
-  background: var(--status-active);
-  box-shadow: 0 0 0 3px var(--bg-surface-subtle);
-}
-
-.intervention-detail-timeline li.is-pending .intervention-detail-timeline-dot {
-  background: var(--status-warning);
-  box-shadow: 0 0 0 3px var(--bg-surface-subtle);
-}
-
-.intervention-detail-timeline strong {
-  display: block;
-  color: var(--text-primary);
+.intervention-resolve-btn {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  padding: 7px 11px;
+  border: 1px solid var(--border-accent);
+  border-radius: var(--radius-md);
+  background: var(--accent-primary-glow);
+  color: var(--accent-primary);
   font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.intervention-resolve-btn:hover:not(:disabled) {
+  border-color: var(--accent-primary);
+}
+
+.intervention-resolve-btn:disabled {
+  cursor: default;
+  opacity: 0.8;
+  border-color: var(--border-subtle);
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+}
+
+.intervention-issue.is-resolved .intervention-resolve-btn {
+  border-color: var(--status-active-bg);
+  background: var(--status-active-bg);
+  color: var(--status-active);
+  opacity: 1;
+}
+
+.intervention-divider {
+  height: 1px;
+  background: var(--border-subtle);
+}
+
+.intervention-history {
+  padding: var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface-subtle);
+}
+
+.intervention-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.intervention-history-head h3 {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
 }
 
-.intervention-detail-timeline p {
-  margin-top: 2px;
+.intervention-history-head span {
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: 11px;
+}
+
+.intervention-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.intervention-history-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
   line-height: 1.5;
+}
+
+.intervention-history-item svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--status-active);
+}
+
+.intervention-history-empty {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.intervention-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: var(--space-5);
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(4px);
+}
+
+.intervention-modal {
+  width: min(420px, 100%);
+  padding: var(--space-5);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-canvas);
+  box-shadow: var(--shadow-tooltip);
+}
+
+.intervention-modal h3 {
+  margin-bottom: var(--space-2);
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+}
+
+.intervention-modal p {
+  margin-bottom: var(--space-4);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+.intervention-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
 }
 
 .intervention-footer {
@@ -1277,37 +1428,69 @@
   border-radius: var(--radius-sm);
 }
 
-@media (max-width: 900px) {
-  .intervention-detail-support {
-    grid-template-columns: 1fr;
-  }
-
-  .intervention-decisions {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 620px) {
-  .intervention-detail-identity {
+@media (max-width: 700px) {
+  .intervention-app-head {
     flex-direction: column;
     align-items: flex-start;
     padding: var(--space-4);
   }
 
-  .intervention-detail-impact {
+  .intervention-app-body {
+    padding: var(--space-4);
+  }
+
+  .intervention-overview {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .intervention-counts {
     width: 100%;
   }
 
-  .intervention-detail-body {
-    padding: var(--space-4);
+  .intervention-count {
+    flex: 1;
+  }
+
+  .intervention-issue-top {
+    padding: var(--space-3);
+  }
+
+  .intervention-issue-content {
+    padding: var(--space-3);
+  }
+
+  .intervention-detail-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .intervention-issue-footer {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .intervention-resolve-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .intervention-choices {
+    grid-template-columns: 1fr;
+  }
+
+  .intervention-choice {
+    min-height: auto;
+  }
+
+  .intervention-handling-head {
+    flex-direction: column;
+  }
+
+  .intervention-scope {
+    align-self: flex-start;
   }
 
   .intervention-detail-toolbar {
     flex-wrap: wrap;
   }
-
-  .intervention-detail-title-row h2 {
-    font-size: var(--text-base);
-  }
 }
-

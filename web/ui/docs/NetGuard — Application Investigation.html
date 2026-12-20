@@ -1,0 +1,1022 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NetGuard — Application intervention</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f1115;
+      --surface: #181b20;
+      --surface2: #13161b;
+      --surface3: #1d222b;
+      --border: #292e37;
+      --border2: #39414d;
+      --text: #f1f3f6;
+      --muted: #9aa3b2;
+      --subtle: #737e8e;
+      --blue: #60a5fa;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --red: #fb7185
+    }
+
+    * {
+      box-sizing: border-box
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, "Segoe UI", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased
+    }
+
+    button {
+      font: inherit
+    }
+
+    .topbar {
+      height: 70px;
+      padding: 0 max(24px, calc((100vw - 1120px)/2));
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      background: rgba(20, 23, 29, .9);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      backdrop-filter: blur(20px)
+    }
+
+    .crumb {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 5px
+    }
+
+    .crumb b {
+      color: #e5e7eb
+    }
+
+    .topbar h1 {
+      font-size: 17px;
+      margin: 0;
+      font-weight: 650;
+      letter-spacing: -.3px
+    }
+
+    .top-right {
+      display: flex;
+      align-items: center;
+      gap: 10px
+    }
+
+    .protected {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 11px;
+      color: #cbd5e1;
+      background: var(--surface);
+      font-size: 11px
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 9px #34d39980
+    }
+
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      display: grid;
+      place-items: center;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      color: #cbd5e1;
+      cursor: pointer
+    }
+
+    main {
+      width: min(1050px, calc(100% - 40px));
+      margin: 28px auto 60px
+    }
+
+    .app-card {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface);
+      overflow: hidden;
+      box-shadow: 0 16px 45px #0003
+    }
+
+    .app-head {
+      padding: 22px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(100deg, #1b2028, #181b20 70%)
+    }
+
+    .app-identity {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0
+    }
+
+    .app-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      background: #15335a;
+      border: 1px solid #2d5c91;
+      color: #75baff;
+      flex: none
+    }
+
+    .app-icon svg {
+      width: 27px;
+      height: 27px
+    }
+
+    .app-name {
+      font-size: 19px;
+      font-weight: 650;
+      letter-spacing: -.4px
+    }
+
+    .app-meta {
+      font: 11px "JetBrains Mono", monospace;
+      color: var(--muted);
+      margin-top: 5px
+    }
+
+    .app-state {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 11px;
+      border: 1px solid #7b5a1d;
+      background: #3a2c13;
+      color: #fbd38d;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap
+    }
+
+    .app-state .dot {
+      background: var(--amber);
+      box-shadow: none
+    }
+
+    .app-body {
+      padding: 22px 24px 25px
+    }
+
+    .overview {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      margin-bottom: 22px
+    }
+
+    .overview h2 {
+      font-size: 14px;
+      margin: 0 0 5px;
+      font-weight: 650
+    }
+
+    .overview p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.55
+    }
+
+    .counts {
+      display: flex;
+      gap: 8px;
+      flex: none
+    }
+
+    .count {
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: var(--surface2);
+      font-size: 11px;
+      color: #cbd5e1
+    }
+
+    .count b {
+      font-size: 13px;
+      margin-right: 4px;
+      color: var(--text)
+    }
+
+    .count.warn b {
+      color: var(--amber)
+    }
+
+    .count.done b {
+      color: var(--green)
+    }
+
+    .section-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 0 0 10px
+    }
+
+    .section-label h3 {
+      margin: 0;
+      color: #aeb7c4;
+      font-size: 10px;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      font-weight: 700
+    }
+
+    .section-label span {
+      font-size: 10px;
+      color: var(--subtle)
+    }
+
+    .issues {
+      display: grid;
+      gap: 10px
+    }
+
+    .issue {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface2);
+      overflow: hidden;
+      transition: border-color .2s
+    }
+
+    .issue.resolved {
+      border-color: #245340
+    }
+
+    .issue-top {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 15px 16px
+    }
+
+    .issue-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+      display: grid;
+      place-items: center;
+      flex: none;
+      background: #202b39;
+      border: 1px solid #33475e;
+      color: #83baff
+    }
+
+    .issue-icon.green {
+      background: #153126;
+      border-color: #285b43;
+      color: #6ee7b7
+    }
+
+    .issue-main {
+      min-width: 0;
+      flex: 1
+    }
+
+    .issue-title-row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex-wrap: wrap
+    }
+
+    .issue-title {
+      font-size: 13px;
+      font-weight: 650
+    }
+
+    .issue-status {
+      font-size: 10px;
+      padding: 4px 7px;
+      border-radius: 999px;
+      border: 1px solid #73551e;
+      background: #332711;
+      color: #f6cf77;
+      font-weight: 600
+    }
+
+    .issue-status.done {
+      border-color: #245340;
+      background: #14291f;
+      color: #6ee7b7
+    }
+
+    .domain {
+      font: 10px "JetBrains Mono", monospace;
+      color: #91a0b2;
+      margin-top: 6px;
+      overflow-wrap: anywhere
+    }
+
+    .issue-summary {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.55;
+      margin-top: 8px;
+      max-width: 760px
+    }
+
+    .issue-toggle {
+      width: 30px;
+      height: 30px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #191e25;
+      color: #aab4c2;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      flex: none
+    }
+
+    .issue-content {
+      border-top: 1px solid var(--border);
+      padding: 15px 16px 16px 64px;
+      display: block
+    }
+
+    .issue.collapsed .issue-content {
+      display: none
+    }
+
+    .issue.collapsed .issue-toggle svg {
+      transform: rotate(-90deg)
+    }
+
+    .detail-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px
+    }
+
+    .detail {
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: #11151a
+    }
+
+    .detail h4 {
+      margin: 0 0 6px;
+      font-size: 11px;
+      color: #d7dce4;
+      font-weight: 650
+    }
+
+    .detail p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.6
+    }
+
+    .steps {
+      margin: 12px 0 0;
+      padding: 0;
+      list-style: none;
+      display: grid;
+      gap: 7px
+    }
+
+    .steps li {
+      display: flex;
+      gap: 9px;
+      align-items: flex-start;
+      color: #c6ced9;
+      font-size: 11px;
+      line-height: 1.55
+    }
+
+    .step-num {
+      width: 19px;
+      height: 19px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      background: #242b35;
+      color: #cbd5e1;
+      font-size: 9px;
+      font-weight: 700;
+      flex: none
+    }
+
+    .issue-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 14px
+    }
+
+    .issue-note {
+      font-size: 10px;
+      color: var(--subtle);
+      line-height: 1.45
+    }
+
+    .resolve-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 11px;
+      border: 1px solid #315b49;
+      border-radius: 8px;
+      background: #14291f;
+      color: #8be3b8;
+      font-size: 10px;
+      font-weight: 650;
+      cursor: pointer;
+      white-space: nowrap
+    }
+
+    .resolve-btn:hover {
+      background: #193728
+    }
+
+    .resolve-btn:disabled {
+      opacity: .7;
+      cursor: default
+    }
+
+    .resolved-info {
+      font-size: 10px;
+      color: #6ee7b7;
+      display: none
+    }
+
+    .issue.resolved .resolved-info {
+      display: block
+    }
+
+    .issue.resolved .resolve-btn {
+      border-color: var(--border);
+      background: #1a2026;
+      color: #9ca7b5
+    }
+
+    .issue.resolved .issue-content {
+      opacity: .8
+    }
+
+    .divider {
+      height: 1px;
+      background: var(--border);
+      margin: 23px 0
+    }
+
+    .handling {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: #14181e;
+      padding: 17px
+    }
+
+    .handling-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: flex-start;
+      margin-bottom: 13px
+    }
+
+    .handling-head h3 {
+      font-size: 13px;
+      margin: 0 0 5px
+    }
+
+    .handling-head p {
+      font-size: 11px;
+      color: var(--muted);
+      margin: 0;
+      line-height: 1.5
+    }
+
+    .scope {
+      font-size: 9px;
+      color: #93c5fd;
+      border: 1px solid #29486b;
+      background: #152337;
+      border-radius: 999px;
+      padding: 5px 8px;
+      white-space: nowrap
+    }
+
+    .choices {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 9px
+    }
+
+    .choice {
+      min-height: 91px;
+      text-align: left;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #11151a;
+      color: var(--text);
+      cursor: pointer;
+      transition: .15s
+    }
+
+    .choice:hover {
+      border-color: #526174;
+      background: #1a2028
+    }
+
+    .choice.selected {
+      border-color: #3c70ad;
+      background: #142338;
+      box-shadow: inset 0 0 0 1px #3c70ad
+    }
+
+    .choice-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center
+    }
+
+    .choice-icon {
+      width: 27px;
+      height: 27px;
+      border-radius: 7px;
+      display: grid;
+      place-items: center;
+      background: #202b39;
+      color: #8bbfff
+    }
+
+    .choice-tag {
+      font-size: 9px;
+      color: var(--subtle)
+    }
+
+    .choice b {
+      display: block;
+      font-size: 11px;
+      margin-top: 10px
+    }
+
+    .choice small {
+      display: block;
+      color: var(--muted);
+      font-size: 10px;
+      line-height: 1.4;
+      margin-top: 4px
+    }
+
+    .history {
+      margin-top: 17px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface2);
+      padding: 14px 15px
+    }
+
+    .history-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px
+    }
+
+    .history-head h3 {
+      font-size: 11px;
+      margin: 0;
+      color: #c4ccd7
+    }
+
+    .history-head span {
+      font-size: 10px;
+      color: var(--subtle)
+    }
+
+    .history-list {
+      display: grid;
+      gap: 8px;
+      margin-top: 10px
+    }
+
+    .history-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 10px;
+      line-height: 1.5
+    }
+
+    .history-item svg {
+      color: var(--green);
+      flex: none;
+      margin-top: 1px
+    }
+
+    .empty {
+      color: var(--subtle);
+      font-size: 10px
+    }
+
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 30;
+      width: min(340px, calc(100vw - 40px));
+      padding: 13px 15px;
+      border: 1px solid #39434f;
+      border-radius: 11px;
+      background: #20262f;
+      box-shadow: 0 16px 40px #0008;
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: .2s
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0)
+    }
+
+    .toast b {
+      font-size: 11px
+    }
+
+    .toast p {
+      font-size: 10px;
+      color: var(--muted);
+      margin: 4px 0 0;
+      line-height: 1.5
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: #05080dcc;
+      display: none;
+      place-items: center;
+      padding: 20px;
+      backdrop-filter: blur(4px)
+    }
+
+    .modal-backdrop.open {
+      display: grid
+    }
+
+    .modal {
+      width: min(390px, 100%);
+      padding: 20px;
+      border: 1px solid #3a4655;
+      border-radius: 13px;
+      background: #171e27;
+      box-shadow: 0 25px 80px #0009
+    }
+
+    .modal h3 {
+      font-size: 15px;
+      margin: 0 0 7px
+    }
+
+    .modal p {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.6;
+      margin: 0 0 17px
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px
+    }
+
+    .modal-actions button {
+      padding: 8px 12px;
+      border: 1px solid var(--border2);
+      border-radius: 8px;
+      background: #202833;
+      color: #dce4ed;
+      font-size: 10px;
+      cursor: pointer
+    }
+
+    .modal-actions .confirm {
+      background: #1d5a40;
+      border-color: #2c8059;
+      color: #d5ffea
+    }
+
+    @media(max-width:700px) {
+      .topbar {
+        padding: 0 16px
+      }
+
+      .topbar h1 {
+        font-size: 14px
+      }
+
+      .protected {
+        display: none
+      }
+
+      main {
+        width: calc(100% - 22px);
+        margin-top: 15px
+      }
+
+      .app-head {
+        padding: 16px;
+        align-items: flex-start;
+        flex-direction: column
+      }
+
+      .app-body {
+        padding: 16px
+      }
+
+      .overview {
+        align-items: flex-start;
+        flex-direction: column
+      }
+
+      .counts {
+        width: 100%
+      }
+
+      .count {
+        flex: 1
+      }
+
+      .issue-content {
+        padding: 13px
+      }
+
+      .detail-grid {
+        grid-template-columns: 1fr
+      }
+
+      .issue-top {
+        padding: 13px
+      }
+
+      .issue-footer {
+        align-items: flex-start;
+        flex-direction: column
+      }
+
+      .resolve-btn {
+        width: 100%;
+        justify-content: center
+      }
+
+      .choices {
+        grid-template-columns: 1fr
+      }
+
+      .choice {
+        min-height: 75px
+      }
+
+      .choice b {
+        margin-top: 7px
+      }
+
+      .handling-head {
+        flex-direction: column
+      }
+
+      .scope {
+        align-self: flex-start
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header class="topbar">
+    <div>
+      <div class="crumb">NetGuard <span>/</span> <b>Intervention Center</b></div>
+      <h1>Application overview</h1>
+    </div>
+    <div class="top-right">
+      <div class="protected"><span class="dot"></span> Metered Wi-Fi protected</div><button class="icon-btn" id="notify"
+        aria-label="Notifications"><i data-lucide="bell" width="15"></i></button>
+    </div>
+  </header>
+  <main>
+    <article class="app-card">
+      <header class="app-head">
+        <div class="app-identity">
+          <div class="app-icon"><i data-lucide="code-2"></i></div>
+          <div>
+            <div class="app-name">Visual Studio Code</div>
+            <div class="app-meta">Code.exe · Application</div>
+          </div>
+        </div>
+        <div class="app-state"><span class="dot"></span><span id="appStateText">2 issues need attention</span></div>
+      </header>
+      <div class="app-body">
+        <div class="overview">
+          <div>
+            <h2>Issues identified for this application</h2>
+            <p>Review where the activity is coming from and follow the recommended steps. NetGuard does not change
+              individual domain access from this page.</p>
+          </div>
+          <div class="counts">
+            <div class="count warn"><b id="openCount">2</b>Open</div>
+            <div class="count done"><b id="doneCount">0</b>Resolved</div>
+          </div>
+        </div>
+
+        <section class="handling">
+          <div class="handling-head">
+            <div>
+              <h3>What would you like to do?</h3>
+              <p>Choose how NetGuard should handle this application. This setting applies at the app level, not to
+                individual domains.</p>
+            </div><span class="scope">Application-level policy</span>
+          </div>
+          <div class="choices"><button class="choice" data-policy="allow">
+              <div class="choice-top"><span class="choice-icon"><i data-lucide="shield-check"
+                    width="15"></i></span><span class="choice-tag">Persistent</span></div><b>Allow</b><small>Always
+                allow this application. NetGuard continues to monitor its activity.</small>
+            </button><button class="choice" data-policy="temporary">
+              <div class="choice-top"><span class="choice-icon"><i data-lucide="clock" width="15"></i></span><span
+                  class="choice-tag">60 minutes</span></div><b>Allow for 60 minutes</b><small>Temporarily pause this
+                app-level restriction, then resume monitoring.</small>
+            </button><button class="choice selected" data-policy="throttle">
+              <div class="choice-top"><span class="choice-icon"><i data-lucide="gauge" width="15"></i></span><span
+                  class="choice-tag">Current policy</span></div><b>Keep throttled</b><small>Maintain the 50 KiB/s cap
+                while you investigate.</small>
+            </button></div>
+        </section>
+
+        <div class="section-label">
+          <h3>Identified issues</h3><span>2 items · Visual Studio Code</span>
+        </div>
+        <section class="issues" id="issues">
+          <article class="issue" data-issue="core">
+            <div class="issue-top">
+              <div class="issue-icon"><i data-lucide="package" width="18"></i></div>
+              <div class="issue-main">
+                <div class="issue-title-row"><span class="issue-title">Visual Studio Code application update</span><span
+                    class="issue-status">Needs attention</span></div>
+                <div class="domain">update.code.visualstudio.com</div>
+                <div class="issue-summary">VS Code's core update service appears to be involved. Application updates can
+                  download in the background, including when you're not actively using the editor.</div>
+              </div><button class="issue-toggle" aria-label="Collapse issue"><i data-lucide="chevron-down"
+                  width="16"></i></button>
+            </div>
+            <div class="issue-content">
+              <div class="detail-grid">
+                <div class="detail">
+                  <h4>Where this is coming from</h4>
+                  <p>The domain is associated with Visual Studio Code's product update delivery. This points to an
+                    application update rather than activity from a specific project or file.</p>
+                </div>
+                <div class="detail">
+                  <h4>Recommended approach</h4>
+                  <p>Check whether a VS Code update is pending or currently being downloaded. If you're on a metered
+                    connection, schedule the update for a time when you have an unmetered connection.</p>
+                </div>
+              </div>
+              <ol class="steps">
+                <li><span class="step-num">1</span><span>Open Visual Studio Code and check <b>Help → Check for
+                      Updates</b>.</span></li>
+                <li><span class="step-num">2</span><span>If an update is pending, review its release information and
+                    decide when to install it.</span></li>
+                <li><span class="step-num">3</span><span>On a limited connection, postpone the update until you're
+                    connected to an unmetered network.</span></li>
+              </ol>
+              <div class="issue-footer"><span class="issue-note">This recommendation does not modify VS Code settings or
+                  block the domain.</span><button class="resolve-btn" data-resolve="core"><i
+                    data-lucide="check-circle-2" width="14"></i> Mark as resolved</button></div>
+            </div>
+          </article>
+          <article class="issue" data-issue="extensions">
+            <div class="issue-top">
+              <div class="issue-icon"><i data-lucide="blocks" width="18"></i></div>
+              <div class="issue-main">
+                <div class="issue-title-row"><span class="issue-title">Extension updates and installs</span><span
+                    class="issue-status">Needs attention</span></div>
+                <div class="domain">marketplace.visualstudio.com</div>
+                <div class="issue-summary">The VS Code Marketplace is a likely source of extension-related downloads.
+                  Extensions may update automatically or fetch packages when installed.</div>
+              </div><button class="issue-toggle" aria-label="Collapse issue"><i data-lucide="chevron-down"
+                  width="16"></i></button>
+            </div>
+            <div class="issue-content">
+              <div class="detail-grid">
+                <div class="detail">
+                  <h4>Where this is coming from</h4>
+                  <p>This domain is used by the Visual Studio Code Marketplace. Activity may be associated with
+                    extension updates, new installations, or extension package retrieval.</p>
+                </div>
+                <div class="detail">
+                  <h4>Recommended approach</h4>
+                  <p>Review available extension updates and decide which ones are necessary now. Consider changing
+                    automatic update behaviour while using a metered connection.</p>
+                </div>
+              </div>
+              <ol class="steps">
+                <li><span class="step-num">1</span><span>Open the <b>Extensions</b> view in VS Code.</span></li>
+                <li><span class="step-num">2</span><span>Review extensions with available updates and identify any
+                    installs or updates you did not initiate.</span></li>
+                <li><span class="step-num">3</span><span>Open Settings and search for <b>Extensions: Auto Update</b>.
+                    Turn it off temporarily if you prefer to update extensions manually on an unmetered
+                    connection.</span></li>
+                <li><span class="step-num">4</span><span>Install essential updates when you have a suitable
+                    connection.</span></li>
+              </ol>
+              <div class="issue-footer"><span class="issue-note">Only mark this resolved after reviewing the extension
+                  activity or changing your update approach.</span><button class="resolve-btn"
+                  data-resolve="extensions"><i data-lucide="check-circle-2" width="14"></i> Mark as resolved</button>
+              </div>
+            </div>
+          </article>
+        </section>
+        <div class="divider"></div>
+
+        <section class="history">
+          <div class="history-head">
+            <h3>Resolution history</h3><span id="historyCount">No completed issues yet</span>
+          </div>
+          <div class="history-list" id="historyList">
+            <div class="empty">Issues you mark as resolved will appear here.</div>
+          </div>
+        </section>
+      </div>
+    </article>
+  </main>
+  <div class="toast" id="toast" role="status"><b id="toastTitle"></b>
+    <p id="toastBody"></p>
+  </div>
+  <div class="modal-backdrop" id="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <h3 id="modalTitle">Confirm action</h3>
+      <p id="modalBody"></p>
+      <div class="modal-actions">
+        <button id="cancel">Cancel</button><button class="confirm" id="confirm">Confirm</button>
+      </div>
+    </div>
+  </div>
+  <script>
+    (() => {
+      const $ = s => document.querySelector(s); const $$ = s => [...document.querySelectorAll(s)]; let pending = null; const resolved = new Map(); let toastTimer;
+      function toast(title, body) { $('#toastTitle').textContent = title; $('#toastBody').textContent = body; $('#toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('show'), 3500) }
+      $$('.issue-toggle').forEach(btn => btn.addEventListener('click', () => { const issue = btn.closest('.issue'); issue.classList.toggle('collapsed'); btn.setAttribute('aria-label', issue.classList.contains('collapsed') ? 'Expand issue' : 'Collapse issue') }));
+      $$('[data-resolve]').forEach(btn => btn.addEventListener('click', () => { const issue = btn.closest('.issue'); const id = btn.dataset.resolve; const title = issue.querySelector('.issue-title').textContent; pending = { id, title, issue }; $('#modalTitle').textContent = 'Mark issue as resolved?'; $('#modalBody').textContent = `Confirm that you've completed the recommended steps for “${title}”. This records the issue as resolved; it does not create an allow rule or change domain access.`; $('#modal').classList.add('open') }));
+      $('#cancel').addEventListener('click', () => { $('#modal').classList.remove('open'); pending = null }); $('#modal').addEventListener('click', e => { if (e.target === $('#modal')) { $('#modal').classList.remove('open'); pending = null } }); document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('#modal').classList.remove('open'); pending = null } });
+      $('#confirm').addEventListener('click', () => { if (!pending) return; const { id, title, issue } = pending; resolved.set(id, { title, time: new Date() }); issue.classList.add('resolved'); issue.querySelector('.issue-status').textContent = 'Resolved'; issue.querySelector('.issue-status').classList.add('done'); const btn = issue.querySelector('.resolve-btn'); btn.innerHTML = '<i data-lucide="check" width="14"></i> Resolved'; btn.disabled = true; const note = issue.querySelector('.issue-note'); note.textContent = 'Marked resolved by you.'; updateCounts(); renderHistory(); $('#modal').classList.remove('open'); pending = null; if (window.lucide) lucide.createIcons(); toast('Issue marked as resolved', title + ' has been added to resolution history.') });
+      function updateCounts() { const open = 2 - resolved.size; $('#openCount').textContent = open; $('#doneCount').textContent = resolved.size; $('#appStateText').textContent = open ? `${open} issue${open === 1 ? '' : 's'} need attention` : 'All identified issues resolved' }
+      function renderHistory() { const list = $('#historyList'); list.replaceChildren(); $('#historyCount').textContent = resolved.size ? `${resolved.size} completed` : 'No completed issues yet'; if (!resolved.size) { const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = 'Issues you mark as resolved will appear here.'; list.append(empty); return } for (const item of resolved.values()) { const row = document.createElement('div'); row.className = 'history-item'; const icon = document.createElement('i'); icon.setAttribute('data-lucide', 'check-circle-2'); icon.setAttribute('width', '13'); const span = document.createElement('span'); span.textContent = `${item.title} · Marked resolved at ${item.time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`; row.append(icon, span); list.append(row) } if (window.lucide) lucide.createIcons() }
+      $$('[data-policy]').forEach(btn => btn.addEventListener('click', () => { const policy = btn.dataset.policy; $$('[data-policy]').forEach(x => x.classList.toggle('selected', x === btn)); const labels = { allow: 'Persistent allow selected', temporary: '60-minute allowance selected', throttle: 'Throttle maintained' }; const descriptions = { allow: 'The application-level policy is set to always allow. Monitoring remains active.', temporary: 'The application-level restriction is paused for 60 minutes in this prototype.', throttle: 'The application remains capped at 50 KiB/s in this prototype.' }; toast(labels[policy], descriptions[policy]); $$('.choice-tag').forEach(x => x.textContent = x.textContent === 'Current policy' ? '' : x.textContent); btn.querySelector('.choice-tag').textContent = 'Selected' }));
+      $('#notify').addEventListener('click', () => toast('NetGuard intervention', 'Visual Studio Code has two identified issues. Review the recommended steps below.')); if (window.lucide) lucide.createIcons();
+    })();
+  </script>
+</body>
+
+</html>

@@ -1542,9 +1542,27 @@ function OverviewPage({
 }
 
 
+function noticeIdentity(notice, evidence) {
+  const executable =
+    typeof evidence?.executable === "string"
+      ? evidence.executable.trim().toLowerCase()
+      : "";
+  if (executable) return `exe:${executable}`;
+  const evidenceId =
+    typeof evidence?.identityId === "string" ? evidence.identityId.trim().toLowerCase() : "";
+  const noticeId =
+    typeof notice?.identityId === "string" ? notice.identityId.trim().toLowerCase() : "";
+  const identityId = evidenceId || noticeId;
+  if (identityId) return `id:${identityId}`;
+  const key = typeof notice?.key === "string" ? notice.key : "";
+  const suffix = key.split(":").pop().trim().toLowerCase();
+  return suffix ? `key:${suffix}` : `key:${key}`;
+}
+
 function InterventionDetailView({ interventions, interventionKey, onNavigate }) {
   const notices = interventions?.notices ?? [];
   const notice = notices.find((item) => item.key === interventionKey) ?? null;
+  const evidenceByKey = interventions?.evidenceByKey ?? {};
 
   if (!notice) {
     return (
@@ -1598,12 +1616,29 @@ function InterventionDetailView({ interventions, interventionKey, onNavigate }) 
     );
   }
 
+  // Every live notice for this application is shown as its own issue on the
+  // page, with the notice that opened the page first.
+  const identity = noticeIdentity(notice, evidenceByKey[notice.key]);
+  const sameApp = notices.filter(
+    (item) => noticeIdentity(item, evidenceByKey[item.key]) === identity,
+  );
+  const ordered = [
+    notice,
+    ...sameApp.filter((item) => item.key !== notice.key),
+  ];
+  const issues = ordered.map((item) => ({
+    key: item.key,
+    notice: item,
+    evidence: evidenceByKey[item.key] ?? null,
+    evidenceState: interventions?.evidenceStates?.[item.key] ?? "ready",
+    resolution: interventions?.resolutions?.[item.key] ?? null,
+  }));
+
   return (
     <DataSaverInterventionDetail
-      notice={notice}
-      evidence={interventions?.evidenceByKey?.[notice.key] ?? null}
-      evidenceState={interventions?.evidenceStates?.[notice.key] ?? "ready"}
-      resolution={interventions?.resolutions?.[notice.key] ?? null}
+      key={notice.key}
+      issues={issues}
+      currentKey={notice.key}
       onAction={interventions?.onAction}
       onDismiss={(key) => {
         interventions?.onDismiss?.(key);
