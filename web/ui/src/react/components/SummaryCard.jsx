@@ -20,7 +20,7 @@ export function SummaryCard({ label, icon, value, unit, caption, tint }) {
             backgroundColor: `color-mix(in srgb, ${tint} 12%, transparent)`,
           }}
         >
-          <Icon size={16} strokeWidth={1.8} aria-hidden="true" />
+          <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
         </span>
       </header>
       <div className="kpi-value tabular-nums">

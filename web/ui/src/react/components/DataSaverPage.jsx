@@ -499,7 +499,7 @@ const ICON_TONES = {
   warning: "bg-[var(--status-warning-bg)] text-[var(--status-warning)]",
   danger: "bg-[var(--status-danger-bg)] text-[var(--status-danger)]",
   accent: "bg-[var(--accent-primary-glow)] text-[var(--accent-primary)]",
-  violet: "bg-[#8b5cf6]/15 text-[#8b5cf6]",
+  violet: "bg-[var(--status-violet-bg)] text-[var(--status-violet)]",
 };
 
 /** The protection state and its switch, as one strip above the metrics. */

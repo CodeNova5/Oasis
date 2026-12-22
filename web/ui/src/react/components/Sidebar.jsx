@@ -113,7 +113,7 @@ export function Sidebar({ paused, onTogglePause, activePage, onNavigate }) {
     [onNavigate],
   );
 
-  const BrandIcon = ICONS.overview;
+  const BrandIcon = ShieldCheck;
 
   return (
     <aside className="sidebar-rail">
