@@ -21,7 +21,6 @@ import {
   Tag,
 } from "lucide-react";
 import { Button } from "./ui/button.jsx";
-import { isAvailable } from "../../bridge/client.js";
 import { domainIssueFor } from "../../data/domainLibrary.js";
 import { normalizeIntervention } from "../../state/interventionModel.js";
 
@@ -145,25 +144,6 @@ export function DataSaverInterventionDetail({
   const [menuOpen, setMenuOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [scenarios, setScenarios] = useState(null);
-  const [scenarioId, setScenarioId] = useState("spike");
-
-  // The scenario picker is a development aid that mirrors the visual reference.
-  // It is loaded only when no bridge exists and never ships.
-  useEffect(() => {
-    if (isAvailable() || !import.meta.env.DEV) return undefined;
-    let cancelled = false;
-    import("../../data/dataSaverPreview.js")
-      .then((fixture) => {
-        if (!cancelled) setScenarios(fixture.PREVIEW_SCENARIOS || null);
-      })
-      .catch(() => {
-        // Without the fixture the page still renders the live notice.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useEffect(() => {
     if (!confirmAllow) return undefined;
@@ -182,18 +162,13 @@ export function DataSaverInterventionDetail({
 
   const primaryIssue =
     issues.find((issue) => issue.key === currentKey) || issues[0] || null;
-  const showScenarioPicker =
-    Boolean(scenarios) && primaryIssue?.notice?.key === "preview:spike:code.exe";
 
   const items = [];
   for (const issue of issues) {
-    const isPrimary = issue.key === primaryIssue?.key;
-    const scenario = showScenarioPicker && isPrimary ? scenarios[scenarioId] : null;
-    const notice = scenario
-      ? { ...issue.notice, message: scenario.message }
-      : issue.notice;
-    const evidence = scenario ? scenario.evidence : issue.evidence;
-    const model = normalizeIntervention({ notice, evidence });
+    const model = normalizeIntervention({
+      notice: issue.notice,
+      evidence: issue.evidence,
+    });
     if (!model) continue;
 
     const resolution = issue.resolution || null;
@@ -204,12 +179,6 @@ export function DataSaverInterventionDetail({
     const entry = domainIssueFor(model.identity.domain);
     const domain = model.identity.domain;
     const tone = CATEGORY_TONES[model.category.token] || "neutral";
-
-    const meta = [
-      model.action.label !== "Not reported" ? model.action.label : "",
-      model.direction.label !== "Not reported" ? model.direction.label : "",
-      model.throttle.active ? model.throttle.label : "",
-    ].filter(Boolean);
 
     const impactLabel = model.throttle.active
       ? `Limited to ${model.throttle.label}`
@@ -248,7 +217,6 @@ export function DataSaverInterventionDetail({
       note:
         entry?.note ||
         "Marking this issue as resolved records your review. It does not change the Data Saver policy.",
-      meta,
       icon:
         (entry?.icon && LIBRARY_ICONS[entry.icon]) ||
         CATEGORY_ICONS[model.category.token] ||
@@ -302,18 +270,6 @@ export function DataSaverInterventionDetail({
   };
   const currentPolicy = policyMeta[selectedPolicy] || policyMeta.keep;
 
-  const detectedSub =
-    [
-      primaryItem.model.foreground.label !== "Not reported"
-        ? primaryItem.model.foreground.label
-        : "",
-      primaryItem.model.volume.label
-        ? `${primaryItem.model.volume.label} transferred`
-        : "",
-    ]
-      .filter(Boolean)
-      .join(" · ") || "Reported by Data Saver";
-
   const contextItems = [
     {
       label: "Detected by",
@@ -322,14 +278,6 @@ export function DataSaverInterventionDetail({
           ? `${primaryItem.model.category.label} detection`
           : "Activity notice"
       }`,
-    },
-    {
-      label: "Application state",
-      value: primaryItem.model.foreground.label,
-    },
-    {
-      label: "Current handling",
-      value: primaryItem.model.statusLabel,
     },
   ];
 
@@ -491,21 +439,6 @@ export function DataSaverInterventionDetail({
             </Button>
           </div>
           <div className="int-topbar-actions">
-            {import.meta.env.DEV && showScenarioPicker ? (
-              <label className="intervention-scenario">
-                Preview scenario
-                <select
-                  value={scenarioId}
-                  onChange={(event) => setScenarioId(event.target.value)}
-                >
-                  {Object.entries(scenarios).map(([id, item]) => (
-                    <option key={id} value={id}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
             <button
               type="button"
               className="int-action-btn"
@@ -612,14 +545,6 @@ export function DataSaverInterventionDetail({
               <div className="int-stat-sub">{currentPolicy.sub}</div>
             </div>
 
-            <div className="int-stat">
-              <div className="int-stat-heading">
-                <Activity size={15} strokeWidth={1.9} aria-hidden="true" />
-                <span>{primaryItem.model.category.label}</span>
-              </div>
-              <div className="int-stat-label">Detected activity</div>
-              <div className="int-stat-sub">{detectedSub}</div>
-            </div>
           </div>
         </section>
 
@@ -749,20 +674,11 @@ export function DataSaverInterventionDetail({
                               <Globe size={15} strokeWidth={1.7} aria-hidden="true" />
                               <div>
                                 <div className="int-found-title">{item.domain}</div>
-                                <div className="int-found-text">
-                                  {item.executable ||
-                                    item.model.direction.label}
-                                </div>
-                                <span className="int-chip">
-                                  {[
-                                    item.model.direction.label !== "Not reported"
-                                      ? item.model.direction.label
-                                      : "",
-                                    item.model.volume.label,
-                                  ]
-                                    .filter(Boolean)
-                                    .join(" · ") || "Not reported"}
-                                </span>
+                                {item.executable ? (
+                                  <div className="int-found-text">
+                                    {item.executable}
+                                  </div>
+                                ) : null}
                               </div>
                             </div>
 
@@ -818,23 +734,7 @@ export function DataSaverInterventionDetail({
                                 Check evidence again
                               </Button>
                             </div>
-                          ) : item.model.evidence.length > 0 ? (
-                            <div className="int-evidence-row">
-                              {item.model.evidence.map((evidenceItem) => (
-                                <span
-                                  className="int-evidence-chip"
-                                  key={evidenceItem.label}
-                                >
-                                  <b>{evidenceItem.label}</b>
-                                  {evidenceItem.value}
-                                </span>
-                              ))}
-                            </div>
-                          ) : (
-                            <p className="int-note">
-                              No evidence was reported for this issue.
-                            </p>
-                          )}
+                          ) : null}
                         </div>
 
                         <div className="int-col int-steps-col">
