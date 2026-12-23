@@ -218,6 +218,7 @@ fallback. Only a locally validated decision may commit.
     "remoteAddress": "151.101.1.69",
     "remotePort": 443,
     "protocol": "TCP",
+    "firstDetectedAt": "2026-12-18T09:00:00Z",
     "activityCategory": "background",
     "activityEventId": "evt_2f19c7a4",
     "activityVolumeBytes": 10485760,
@@ -252,7 +253,7 @@ fallback. Only a locally validated decision may commit.
 | `classification` | yes | `app_update`, `extension_update`, `package_install`, `ai_inference`, `media_stream`, `telemetry`, `policy_action`, `unknown` |
 | `cacheTtlSeconds`, `expiresAt` | no | required for cacheable origins (§8) |
 | `conflict` | no | defaults to no conflict with `resolution = "applied"` |
-| `evidenceSummary`, `reasonShort`, `nextSteps` | yes | bounded; `reasonShort` ≤ 200 chars, `nextSteps` ≤ 5 entries of ≤ 160 chars. The evidence carries the remote destination (`remoteAddress`, `remotePort`, `protocol`), the Activity category, event id, volume and peak rate that made the event notable. It never carries a local endpoint or an executable path |
+| `evidenceSummary`, `reasonShort`, `nextSteps` | yes | bounded; `reasonShort` ≤ 200 chars, `nextSteps` ≤ 5 entries of ≤ 160 chars. The evidence carries the remote destination (`remoteAddress`, `remotePort`, `protocol`), the persisted per-application `firstDetectedAt` date, the Activity category, event id, volume and peak rate that made the event notable. It never carries a local endpoint or an executable path |
 
 ### 4.2 Throttle block
 

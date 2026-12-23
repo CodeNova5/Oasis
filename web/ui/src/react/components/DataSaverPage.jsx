@@ -59,6 +59,7 @@ import {
   formatRate,
 } from "../../utils/formatters.js";
 import { DataSaverInterventionDetail } from "./DataSaverInterventionDetail.jsx";
+import { ResolutionHistoryPage } from "./ResolutionHistoryPage.jsx";
 import {
   activityCategoryLabel,
   normalizeIntervention,
@@ -1175,7 +1176,7 @@ function TemporaryAllowancesPanel({ resolutions, now }) {
   );
 }
 
-function HistoryPanel({ decisions, icons }) {
+function HistoryPanel({ decisions, icons, onOpenResolutionHistory }) {
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
@@ -1233,20 +1234,33 @@ function HistoryPanel({ decisions, icons }) {
           ))}
         </div>
 
-        <div className="relative w-full sm:w-64">
-          <Search
-            size={14}
-            strokeWidth={1.9}
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search applications…"
-            aria-label="Search intervention history"
-            className="h-8 bg-background pl-8 text-xs"
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-64">
+            <Search
+              size={14}
+              strokeWidth={1.9}
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search applications…"
+              aria-label="Search intervention history"
+              className="h-8 bg-background pl-8 text-xs"
+            />
+          </div>
+          {onOpenResolutionHistory ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onOpenResolutionHistory}
+            >
+              <HistoryIcon size={14} strokeWidth={1.9} aria-hidden="true" />
+              Resolution history
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -1428,6 +1442,7 @@ function OverviewPage({
   onAction,
   onDismiss,
   onOpen,
+  onOpenResolutionHistory,
   disabled,
   busy,
   onChangeMode,
@@ -1534,7 +1549,11 @@ function OverviewPage({
 
       <TemporaryAllowancesPanel resolutions={resolutions} now={now} />
 
-      <HistoryPanel decisions={status.decisions} icons={icons} />
+      <HistoryPanel
+        decisions={status.decisions}
+        icons={icons}
+        onOpenResolutionHistory={onOpenResolutionHistory}
+      />
 
       <PoliciesPanel />
     </>
@@ -1650,6 +1669,7 @@ function InterventionDetailView({
       issues={issues}
       currentKey={notice.key}
       appIcon={appIcon}
+      resolutionHistory={interventions?.resolutionHistory ?? []}
       onAction={interventions?.onAction}
       onDismiss={(key) => {
         interventions?.onDismiss?.(key);
@@ -1657,6 +1677,9 @@ function InterventionDetailView({
       }}
       onInspect={interventions?.onInspect}
       onRetryEvidence={interventions?.onRetryEvidence}
+      onMarkResolved={interventions?.onMarkResolved}
+      onUndoResolved={interventions?.onUndoResolved}
+      onViewHistory={() => onNavigate?.("datasaver-history")}
       onBack={() => onNavigate?.("datasaver")}
     />
   );
@@ -1773,6 +1796,12 @@ export function DataSaverPage({
           onNavigate={onNavigate}
           processIcons={processIcons}
         />
+      ) : view === "history" ? (
+        <ResolutionHistoryPage
+          entries={interventions?.resolutionHistory ?? []}
+          onBack={() => onNavigate?.("datasaver")}
+          onReopen={interventions?.onUndoResolved}
+        />
       ) : (
         <>
           {commandError ? (
@@ -1798,6 +1827,7 @@ export function DataSaverPage({
             onAction={interventions?.onAction}
             onDismiss={interventions?.onDismiss}
             onOpen={onOpenIntervention}
+            onOpenResolutionHistory={() => onNavigate?.("datasaver-history")}
             disabled={!bridgeAvailable}
             busy={busy}
             onChangeMode={changeMode}

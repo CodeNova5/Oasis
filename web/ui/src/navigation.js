@@ -16,6 +16,12 @@ export const APP_ROUTES = {
     view: 'intervention',
     breadcrumbs: ['Protection', 'Data Saver'],
   },
+  'datasaver-history': {
+    title: 'Resolution history',
+    section: 'datasaver',
+    view: 'history',
+    breadcrumbs: ['Protection', 'Data Saver', 'Resolution history'],
+  },
   traffic: {
     title: 'Traffic history',
     section: 'traffic',

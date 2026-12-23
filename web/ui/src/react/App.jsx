@@ -17,7 +17,15 @@ import {
   createEmptyTelemetry,
   createInitialTelemetry,
 } from "../state/overviewStore.js";
-import { isAvailable, onEvent, performNoticeAction, request } from "../bridge/client.js";
+import {
+  getResolutionHistory,
+  isAvailable,
+  markResolution,
+  onEvent,
+  performNoticeAction,
+  reopenResolution,
+  request,
+} from "../bridge/client.js";
 import { noticeFailurePhase, payloadEvidence } from "../state/interventionModel.js";
 import { allowOnceMinutes, formatBytes } from "../utils/formatters.js";
 
@@ -168,6 +176,7 @@ export default function App() {
   const [evidenceByKey, setEvidenceByKey] = useState({});
   const [evidenceStates, setEvidenceStates] = useState({});
   const [resolutions, setResolutions] = useState({});
+  const [resolutionHistory, setResolutionHistory] = useState([]);
   const [noticeStatus, setNoticeStatus] = useState("");
   const [noticeError, setNoticeError] = useState("");
   // The application evidence the Inspect action opens. Null means the shell
@@ -222,6 +231,7 @@ export default function App() {
           ),
         );
         setResolutions(PREVIEW_INTERVENTIONS.resolutions);
+        setResolutionHistory(PREVIEW_INTERVENTIONS.resolutionHistory || []);
         setPreviewActive(true);
       })
       .catch(() => {
@@ -232,6 +242,61 @@ export default function App() {
       cancelled = true;
     };
   }, [nativeAvailable]);
+
+  useEffect(() => {
+    if (!nativeAvailable) return undefined;
+    let cancelled = false;
+    getResolutionHistory()
+      .then((payload) => {
+        if (!cancelled && Array.isArray(payload?.entries)) {
+          setResolutionHistory(payload.entries);
+        }
+      })
+      .catch(() => {
+        // A failed history read leaves the honest empty history.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [nativeAvailable]);
+
+  const markIssueResolved = useCallback(async (entry) => {
+    if (previewActive || !nativeAvailable) {
+      const stored = {
+        ...entry,
+        resolvedAt: new Date().toISOString(),
+      };
+      setResolutionHistory((previous) => [
+        stored,
+        ...previous.filter((item) => item.key !== stored.key),
+      ]);
+      return stored;
+    }
+    const result = await markResolution(entry);
+    const stored = result?.entry || {
+      ...entry,
+      resolvedAt: new Date().toISOString(),
+    };
+    setResolutionHistory((previous) => [
+      stored,
+      ...previous.filter((item) => item.key !== stored.key),
+    ]);
+    return stored;
+  }, [previewActive, nativeAvailable]);
+
+  const reopenResolvedIssue = useCallback(async (key) => {
+    if (!key) return;
+    if (previewActive || !nativeAvailable) {
+      setResolutionHistory((previous) =>
+        previous.filter((item) => item.key !== key),
+      );
+      return;
+    }
+    await reopenResolution(key);
+    setResolutionHistory((previous) =>
+      previous.filter((item) => item.key !== key),
+    );
+  }, [previewActive, nativeAvailable]);
 
   const dismissNotice = (key) => {
     // Keep a small result line after the card goes away, so a resolved
@@ -470,7 +535,13 @@ export default function App() {
       <Sidebar
         paused={paused}
         onTogglePause={togglePaused}
-        activePage={page === "application-detail" ? "applications" : page}
+        activePage={
+          page === "application-detail"
+            ? "applications"
+            : page === "datasaver-history"
+              ? "datasaver"
+              : page
+        }
         onNavigate={navigateTo}
       />
 
@@ -555,10 +626,13 @@ export default function App() {
                     evidenceByKey,
                     evidenceStates,
                     resolutions,
+                    resolutionHistory,
                     onAction: applyNoticeAction,
                     onDismiss: dismissNotice,
                     onInspect: openNoticeApplication,
                     onRetryEvidence: loadNoticeEvidence,
+                    onMarkResolved: markIssueResolved,
+                    onUndoResolved: reopenResolvedIssue,
                   }}
                 />
               ) : route.section === "traffic" ? (

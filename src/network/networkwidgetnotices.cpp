@@ -49,7 +49,10 @@ void NetworkWidget::retainNotice(
     const QString &notificationKey,
     const DataSaverNotifications::DecisionNotice &evidence)
 {
-    m_noticeLedger.retain(notificationKey, evidence);
+    DataSaverNotifications::DecisionNotice stored = evidence;
+    if (stored.firstDetectedAt.isEmpty())
+        stored.firstDetectedAt = DataSaverNotifications::registerFirstDetected(stored);
+    m_noticeLedger.retain(notificationKey, stored);
 }
 
 bool NetworkWidget::noticeEvidence(

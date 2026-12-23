@@ -7,6 +7,7 @@
 
 #include <QFileInfo>
 #include <QHostAddress>
+#include <QSettings>
 
 // The tray and the page render the window as whole minutes (`allowOnceTtlMinutes`).
 // A TTL that is not a multiple of 60 would silently truncate in that division.
@@ -24,6 +25,8 @@ namespace {
 const QString kAllowOnceToken = QStringLiteral("allow_once");
 const QString kAlwaysAllowToken = QStringLiteral("always_allow");
 const QString kInspectToken = QStringLiteral("inspect");
+// Per-application first-detected registry. Values are ISO-8601 UTC dates.
+const QString kFirstDetectedGroup = QStringLiteral("Oasis/DataSaver/FirstDetected");
 
 QString bounded(const QString &text, int maximum)
 {
@@ -410,6 +413,33 @@ QJsonObject eventPayload(const AppNotification &notification, int suppressedCoun
     return payload;
 }
 
+QString registerFirstDetected(const DecisionNotice &notice, const QDateTime &now,
+                              QSettings *settings)
+{
+    QString identity = notice.decision.target.identityId.trimmed();
+    if (identity.isEmpty()) identity = notice.observation.process.identityId.trimmed();
+    const QString executable = executableFor(notice);
+    const QString key = !identity.isEmpty()
+                            ? QStringLiteral("id:") + identity.toLower()
+                            : (!executable.isEmpty()
+                                   ? QStringLiteral("exe:") + executable.toLower()
+                                   : QString());
+    if (key.isEmpty()) return QString();
+
+    QSettings local;
+    QSettings &store = settings ? *settings : local;
+    store.beginGroup(kFirstDetectedGroup);
+    QString stored = store.value(key).toString().trimmed();
+    if (stored.isEmpty()) {
+        const QDateTime stamp = (now.isValid() ? now : QDateTime::currentDateTimeUtc()).toUTC();
+        stored = stamp.toString(Qt::ISODate);
+        store.setValue(key, stored);
+    }
+    store.endGroup();
+    store.sync();
+    return stored;
+}
+
 QJsonObject evidenceSummary(const DecisionNotice &notice)
 {
     QJsonObject summary;
@@ -430,6 +460,8 @@ QJsonObject evidenceSummary(const DecisionNotice &notice)
     }
     const QString protocol = notice.observation.flow.protocol.trimmed();
     if (!protocol.isEmpty()) summary.insert(QStringLiteral("protocol"), protocol);
+    if (!notice.firstDetectedAt.trimmed().isEmpty())
+        summary.insert(QStringLiteral("firstDetectedAt"), notice.firstDetectedAt.trimmed());
     summary.insert(QStringLiteral("activityCategory"),
                    notice.observation.trigger.activityCategory.isEmpty()
                        ? notice.decision.evidence.activityCategory

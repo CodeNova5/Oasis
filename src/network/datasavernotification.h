@@ -38,6 +38,8 @@
 #include "flowobservation.h"
 #include "notificationcoordinator.h"
 
+class QSettings;
+
 namespace DataSaverNotifications {
 constexpr int kMaxTitleChars = 96;
 constexpr int kMaxMessageChars = 600;
@@ -69,6 +71,9 @@ struct DecisionNotice
     /// then the observation are used when it is empty. A directory path is
     /// reduced to its base name and never recorded.
     QString executableName;
+    /// ISO-8601 UTC time the application was first detected, from the persisted
+    /// per-application registry. Empty until registered.
+    QString firstDetectedAt;
 };
 
 /// Bounded retention of the evidence behind delivered notices (DS-011), so a
@@ -124,11 +129,22 @@ AppNotification forDecision(const DecisionNotice &notice);
 QJsonObject eventPayload(const AppNotification &notification, int suppressedCount,
                          const DecisionNotice *evidence = nullptr);
 
+/// Registers the first time Data Saver sees this application and returns the
+/// stored ISO-8601 UTC date. The record is kept per application (identity id
+/// when known, otherwise the executable base name) in QSettings, so it survives
+/// restarts and later issues for the same application reuse the first date.
+/// An empty key (no identity and no executable) returns an empty string and
+/// writes nothing.
+QString registerFirstDetected(const DecisionNotice &notice,
+                              const QDateTime &now = QDateTime(),
+                              QSettings *settings = nullptr);
+
 /// Evidence behind a notice, for the Inspect action: the application, the
 /// attributed domain only when it may be named, the remote destination address,
-/// port, and transport protocol, the Activity trigger, the decision's
-/// action/direction/rate/reason, the real enforcement status, and the ids a
-/// reader can correlate with the audit log. Never a path or the local endpoint.
+/// port, and transport protocol, the first-detected date, the Activity trigger,
+/// the decision's action/direction/rate/reason, the real enforcement status, and
+/// the ids a reader can correlate with the audit log. Never a path or the local
+/// endpoint.
 QJsonObject evidenceSummary(const DecisionNotice &notice);
 
 /// Adds a tier-2 session override that allows the flow (or, when the flow id is

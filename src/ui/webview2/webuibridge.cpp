@@ -34,6 +34,7 @@
 #include "network/auditeventstore.h"
 #include "network/datasavernotification.h"
 #include "network/datasavermode.h"
+#include "network/datasaverresolutionhistory.h"
 #include "network/networkmonitor.h"
 #include "network/networkwidget.h"
 #include "network/policyschedule.h"
@@ -1601,6 +1602,46 @@ QJsonObject WebUiBridge::dispatch(const QJsonObject &request, ServiceHost *servi
                               QStringLiteral("overview.icon needs a non-empty \"name\"."));
         }
         return okReply(id, overviewIconReply(services, name));
+    }
+
+    if (method == QStringLiteral("datasaver.resolution.list")) {
+        QJsonObject result;
+        result.insert(QStringLiteral("entries"),
+                      DataSaverResolutionHistory::toJson(
+                          DataSaverResolutionHistory::entries()));
+        return okReply(id, result);
+    }
+    if (method == QStringLiteral("datasaver.resolution.mark")) {
+        const QJsonObject resolutionParams = paramsValue.toObject();
+        DataSaverResolutionHistory::Entry entry;
+        entry.key = resolutionParams.value(QStringLiteral("key")).toString();
+        entry.identityId = resolutionParams.value(QStringLiteral("identityId")).toString();
+        entry.executable = resolutionParams.value(QStringLiteral("executable")).toString();
+        entry.domain = resolutionParams.value(QStringLiteral("domain")).toString();
+        entry.title = resolutionParams.value(QStringLiteral("title")).toString();
+        entry.detail = resolutionParams.value(QStringLiteral("detail")).toString();
+        QString error;
+        DataSaverResolutionHistory::Entry stored;
+        if (!DataSaverResolutionHistory::mark(entry, QDateTime::currentDateTimeUtc(),
+                                              nullptr, &stored, &error)) {
+            return errorReply(id, QStringLiteral("invalid_params"), error);
+        }
+        QJsonObject result;
+        result.insert(QStringLiteral("entry"), DataSaverResolutionHistory::toJson(stored));
+        return okReply(id, result);
+    }
+    if (method == QStringLiteral("datasaver.resolution.undo")) {
+        const QString key = paramsValue.toObject()
+                                .value(QStringLiteral("key"))
+                                .toString()
+                                .trimmed();
+        QString error;
+        if (!DataSaverResolutionHistory::reopen(key, nullptr, &error)) {
+            return errorReply(id, QStringLiteral("invalid_params"), error);
+        }
+        QJsonObject result;
+        result.insert(QStringLiteral("removed"), true);
+        return okReply(id, result);
     }
 
     if (method == QStringLiteral("datasaver.notice.action")) {

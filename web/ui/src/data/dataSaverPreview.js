@@ -211,6 +211,7 @@ export const PREVIEW_INTERVENTIONS = {
     "preview:spike:code.exe": {
       executable: "code.exe",
       domain: "update.code.visualstudio.com",
+      firstDetectedAt: "2026-12-18T12:00:00",
       remoteAddress: "151.101.1.69",
       remotePort: 443,
       protocol: "TCP",
@@ -238,6 +239,7 @@ export const PREVIEW_INTERVENTIONS = {
     "preview:extensions:code.exe": {
       executable: "code.exe",
       domain: "marketplace.visualstudio.com",
+      firstDetectedAt: "2026-12-18T12:00:00",
       remoteAddress: "13.107.42.18",
       remotePort: 443,
       protocol: "TCP",
@@ -264,6 +266,7 @@ export const PREVIEW_INTERVENTIONS = {
     },
     "preview:background:backup-agent.exe": {
       executable: "backup-agent.exe",
+      firstDetectedAt: "2026-12-20T12:00:00",
       remoteAddress: "52.96.102.14",
       remotePort: 443,
       protocol: "TCP",
@@ -288,6 +291,7 @@ export const PREVIEW_INTERVENTIONS = {
     "preview:high-bandwidth:chrome.exe": {
       executable: "chrome.exe",
       domain: "meet.google.com",
+      firstDetectedAt: "2026-12-21T12:00:00",
       remoteAddress: "142.250.190.110",
       remotePort: 443,
       protocol: "TCP",
@@ -307,6 +311,17 @@ export const PREVIEW_INTERVENTIONS = {
       nextSteps: ["Allow it once for this call, or keep monitoring."],
     },
   },
+  resolutionHistory: [
+    {
+      key: "preview:resolved:code.exe:core-updates",
+      identityId: "preview_id_code",
+      executable: "code.exe",
+      domain: "update.code.visualstudio.com",
+      title: "Application updates",
+      detail: "Marked resolved by you.",
+      resolvedAt: "2026-12-18T10:30:00.000Z",
+    },
+  ],
   resolutions: {
     "preview:high-bandwidth:chrome.exe": {
       phase: "resolved",

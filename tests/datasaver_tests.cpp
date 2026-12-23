@@ -8,11 +8,13 @@
 
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QTemporaryDir>
 #include <QThread>
 
 #include <functional>
 
 #include "network/datasavernotification.h"
+#include "network/datasaverresolutionhistory.h"
 
 static constexpr quint64 kMiB = 1024ULL * 1024ULL;
 
@@ -2606,6 +2608,43 @@ void testDataSaverNotifications()
     checkEqual(summary.value(QStringLiteral("protocol")).toString(),
                QStringLiteral("TCP"),
                QStringLiteral("the evidence summary carries the transport protocol"));
+    check(!summary.contains(QStringLiteral("firstDetectedAt")),
+          QStringLiteral("an unregistered notice has no first-detected date"));
+
+    // The first-detected registry is per application and persists across calls:
+    // a later issue for the same app keeps the first date, a different app gets
+    // its own date, and the summary exposes the stored value.
+    {
+        QTemporaryDir firstDir;
+        check(firstDir.isValid(), QStringLiteral("a temporary settings file is available"));
+        QSettings firstStore(firstDir.filePath(QStringLiteral("first.ini")),
+                             QSettings::IniFormat);
+        const QDateTime firstSeen(QDate(2026, 12, 18), QTime(9, 0), QTimeZone::UTC);
+        const QString firstDate = registerFirstDetected(appliedNotice, firstSeen, &firstStore);
+        checkEqual(firstDate, QStringLiteral("2026-12-18T09:00:00Z"),
+                   QStringLiteral("the first detection date is stored in UTC"));
+        checkEqual(registerFirstDetected(appliedNotice, firstSeen.addDays(3), &firstStore),
+                   firstDate,
+                   QStringLiteral("a later detection keeps the first date"));
+        DecisionNotice sameApp = appliedNotice;
+        sameApp.decision.decisionId = QStringLiteral("dec_second_issue");
+        checkEqual(registerFirstDetected(sameApp, firstSeen.addDays(4), &firstStore),
+                   firstDate,
+                   QStringLiteral("a second issue for the same app reuses its first date"));
+        DecisionNotice otherApp = appliedNotice;
+        otherApp.observation.process.identityId.clear();
+        otherApp.decision.target.identityId.clear();
+        otherApp.observation.process.exeName = QStringLiteral("otherapp.exe");
+        otherApp.decision.target.executable = QStringLiteral("otherapp.exe");
+        checkEqual(registerFirstDetected(otherApp, firstSeen.addDays(2), &firstStore),
+                   QStringLiteral("2026-12-20T09:00:00Z"),
+                   QStringLiteral("a different app gets its own first date"));
+        DecisionNotice datedNotice = appliedNotice;
+        datedNotice.firstDetectedAt = firstDate;
+        checkEqual(evidenceSummary(datedNotice).value(QStringLiteral("firstDetectedAt")).toString(),
+                   firstDate,
+                   QStringLiteral("the evidence summary carries the first-detected date"));
+    }
     checkEqual(summary.value(QStringLiteral("activityCategory")).toString(),
                QStringLiteral("background"),
                QStringLiteral("the evidence summary carries the Activity trigger"));
@@ -3026,6 +3065,98 @@ void testDataSaverNoticeLedger()
     settingsStore.sync();
 }
 
+void testDataSaverResolutionHistory()
+{
+    using namespace DataSaverResolutionHistory;
+
+    QTemporaryDir dir;
+    check(dir.isValid(), QStringLiteral("a temporary settings file is available"));
+    const QString path = dir.filePath(QStringLiteral("resolutions.ini"));
+    QSettings store(path, QSettings::IniFormat);
+
+    check(entries(&store).isEmpty(), QStringLiteral("a clean resolution history is empty"));
+
+    const QDateTime firstTime(QDate(2026, 12, 18), QTime(10, 30), QTimeZone::UTC);
+    Entry first;
+    first.key = QStringLiteral("notice_core");
+    first.identityId = QStringLiteral("id_code");
+    first.executable = QStringLiteral("code.exe");
+    first.domain = QStringLiteral("update.code.visualstudio.com");
+    first.title = QStringLiteral("Application updates");
+    first.detail = QStringLiteral("Marked resolved by you.");
+    Entry stored;
+    QString error;
+    check(mark(first, firstTime, &store, &stored, &error),
+          QStringLiteral("a valid resolution is stored"));
+    checkEqual(stored.resolvedAt, QStringLiteral("2026-12-18T10:30:00Z"),
+               QStringLiteral("the resolution date is stored in UTC"));
+    checkEqual(stored.title, first.title,
+               QStringLiteral("the stored resolution keeps its issue title"));
+
+    // Round-trip through a fresh settings object proves the history persists.
+    QSettings reopened(path, QSettings::IniFormat);
+    QList<Entry> list = entries(&reopened);
+    checkEqual(static_cast<int>(list.size()), 1,
+               QStringLiteral("the stored resolution survives a reload"));
+    checkEqual(list.first().key, first.key,
+               QStringLiteral("the reloaded entry keeps its key"));
+    checkEqual(list.first().identityId, first.identityId,
+               QStringLiteral("the reloaded entry keeps the application identity"));
+
+    Entry second = first;
+    second.key = QStringLiteral("notice_extensions");
+    second.title = QStringLiteral("Extension updates");
+    second.domain = QStringLiteral("marketplace.visualstudio.com");
+    check(mark(second, firstTime.addSecs(60), &reopened, nullptr, &error),
+          QStringLiteral("a second resolution is stored"));
+    list = entries(&reopened);
+    checkEqual(static_cast<int>(list.size()), 2,
+               QStringLiteral("the history keeps both resolutions"));
+    checkEqual(list.first().key, second.key,
+               QStringLiteral("the newest resolution is listed first"));
+
+    // Marking the same key again replaces the entry instead of duplicating it.
+    Entry repeat = first;
+    repeat.title = QStringLiteral("Application updates (reviewed)");
+    check(mark(repeat, firstTime.addSecs(120), &reopened, nullptr, &error),
+          QStringLiteral("a repeated resolution is stored"));
+    list = entries(&reopened);
+    checkEqual(static_cast<int>(list.size()), 2,
+               QStringLiteral("repeating one key does not duplicate the history"));
+    checkEqual(list.first().key, first.key,
+               QStringLiteral("the repeated resolution moves to the top"));
+    checkEqual(list.first().title, repeat.title,
+               QStringLiteral("the repeated resolution updates the title"));
+
+    // Reopening removes the entry and is harmless for an unknown key.
+    check(reopen(first.key, &reopened, &error),
+          QStringLiteral("a stored resolution can be reopened"));
+    list = entries(&reopened);
+    checkEqual(static_cast<int>(list.size()), 1,
+               QStringLiteral("reopening removes the resolution from history"));
+    checkEqual(list.first().key, second.key,
+               QStringLiteral("reopening keeps the other resolution"));
+    check(reopen(QStringLiteral("notice_missing"), &reopened, &error),
+          QStringLiteral("reopening an absent key is a no-op"));
+
+    // Invalid entries are refused, and unreadable storage reads as empty.
+    Entry invalid;
+    invalid.key.clear();
+    invalid.title = QStringLiteral("No key");
+    check(!mark(invalid, firstTime, &reopened, nullptr, &error),
+          QStringLiteral("a resolution without a key is refused"));
+    check(!error.isEmpty(), QStringLiteral("the refusal explains the missing key"));
+    reopened.setValue(QStringLiteral("entries"), QStringLiteral("{bad json"));
+    reopened.sync();
+    QSettings broken(path, QSettings::IniFormat);
+    broken.beginGroup(QStringLiteral("Oasis/DataSaver/ResolutionHistory"));
+    broken.setValue(QStringLiteral("entries"), QStringLiteral("{bad json"));
+    broken.endGroup();
+    broken.sync();
+    check(entries(&broken).isEmpty(),
+          QStringLiteral("unreadable resolution history reads as empty"));
+}
+
 // ─── DS-013: asynchronous, opt-in AI classification ─────────────────────────
 // The local decision is already committed before anything is queued. A provider
 // answer is one strict JSON object with no locally-assigned fields, and it only
@@ -3045,4 +3176,5 @@ void runDataSaverTests()
     testDataSaverDecisionAudit();
     testDataSaverNotifications();
     testDataSaverNoticeLedger();
+    testDataSaverResolutionHistory();
 }

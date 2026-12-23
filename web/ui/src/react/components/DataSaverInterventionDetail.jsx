@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Blocks,
+  CalendarDays,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -22,7 +23,10 @@ import {
 } from "lucide-react";
 import { Button } from "./ui/button.jsx";
 import { domainIssueFor } from "../../data/domainLibrary.js";
-import { normalizeIntervention } from "../../state/interventionModel.js";
+import {
+  formatFirstDetected,
+  normalizeIntervention,
+} from "../../state/interventionModel.js";
 
 /**
  * The single-application intervention page.
@@ -126,17 +130,6 @@ function applicationName(executable) {
   return base.charAt(0).toUpperCase() + base.slice(1);
 }
 
-function formatTime(time) {
-  try {
-    return new Date(time).toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return "";
-  }
-}
-
 function initialPolicyFor(issues) {
   for (const issue of issues || []) {
     const resolution = issue?.resolution;
@@ -154,15 +147,31 @@ export function DataSaverInterventionDetail({
   issues = [],
   currentKey = "",
   appIcon = "",
+  resolutionHistory = [],
   onAction,
   onDismiss,
   onInspect,
   onRetryEvidence,
+  onMarkResolved,
+  onUndoResolved,
+  onViewHistory,
   onBack,
 }) {
   const [expanded, setExpanded] = useState({});
   const [doneSteps, setDoneSteps] = useState({});
-  const [markedResolved, setMarkedResolved] = useState({});
+  const [markedResolved, setMarkedResolved] = useState(() => {
+    const initial = {};
+    for (const entry of resolutionHistory || []) {
+      if (entry?.key) {
+        initial[entry.key] = {
+          title: entry.title,
+          time: entry.resolvedAt,
+        };
+      }
+    }
+    return initial;
+  });
+  const [resolvingKey, setResolvingKey] = useState("");
   const [confirmAllow, setConfirmAllow] = useState(false);
   const [pendingToken, setPendingToken] = useState("");
   const [selectedPolicy, setSelectedPolicy] = useState(() =>
@@ -171,8 +180,25 @@ export function DataSaverInterventionDetail({
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    if (!Array.isArray(resolutionHistory) || resolutionHistory.length === 0) return;
+    setMarkedResolved((previous) => {
+      let changed = false;
+      const next = { ...previous };
+      for (const entry of resolutionHistory) {
+        if (entry?.key && !next[entry.key]) {
+          next[entry.key] = {
+            title: entry.title,
+            time: entry.resolvedAt,
+          };
+          changed = true;
+        }
+      }
+      return changed ? next : previous;
+    });
+  }, [resolutionHistory]);
 
   useEffect(() => {
     if (!confirmAllow) return undefined;
@@ -229,6 +255,7 @@ export function DataSaverInterventionDetail({
         entry?.title || model.title || `${model.category.label} activity`,
       domain: domain || model.identity.executable || "Destination not reported",
       executable: model.identity.executable,
+      firstDetectedAt: model.firstDetectedAt,
       destination: model.destination,
       summary:
         entry?.summary ||
@@ -239,6 +266,7 @@ export function DataSaverInterventionDetail({
         entry?.title ||
         (model.category.known ? model.category.label : "Not reported"),
       whyItMatters:
+        entry?.whyItMatters ||
         model.explanation ||
         entry?.whereItComesFrom ||
         "The native service did not describe why this activity matters.",
@@ -260,6 +288,7 @@ export function DataSaverInterventionDetail({
     items.find((item) => item.key === primaryIssue?.key) || items[0];
   const executable = primaryItem.model.identity.executable;
   const appName = applicationName(executable);
+  const firstDetected = formatFirstDetected(primaryItem.firstDetectedAt);
   const resolvedCount = items.filter((item) => item.resolved).length;
   const openCount = items.length - resolvedCount;
   const allowOnceTtlMinutes =
@@ -310,16 +339,6 @@ export function DataSaverInterventionDetail({
       }`,
     },
   ];
-
-  const historyItems = items
-    .filter((item) => item.resolved)
-    .map((item) => ({
-      key: item.key,
-      title: item.title,
-      detail: item.marked
-        ? `Marked resolved at ${formatTime(item.marked.time)}`
-        : resolutionMessage(item.resolution, item.model.allowOnceTtlMinutes),
-    }));
 
   const isExpanded = (item, index) =>
     expanded[item.key] !== undefined ? expanded[item.key] : index === 0;
@@ -416,22 +435,46 @@ export function DataSaverInterventionDetail({
     }
   };
 
-  const toggleResolved = (item) => {
-    if (item.actionResolved) return;
-    if (item.marked) {
-      setMarkedResolved((previous) => {
-        const next = { ...previous };
-        delete next[item.key];
-        return next;
-      });
-      setToast("Issue reopened");
-      return;
+  const toggleResolved = async (item) => {
+    if (item.actionResolved || resolvingKey) return;
+    setError("");
+    setResolvingKey(item.key);
+    try {
+      if (item.marked) {
+        await onUndoResolved?.(item.key);
+        setMarkedResolved((previous) => {
+          const next = { ...previous };
+          delete next[item.key];
+          return next;
+        });
+        setToast("Issue reopened");
+      } else {
+        const stored = await onMarkResolved?.({
+          key: item.key,
+          identityId: item.model.identity.identityId || "",
+          executable: item.model.identity.executable || "",
+          domain: item.domain || "",
+          title: item.title,
+          detail:
+            resolutionMessage(item.resolution, item.model.allowOnceTtlMinutes) ||
+            "Marked resolved by you.",
+        });
+        setMarkedResolved((previous) => ({
+          ...previous,
+          [item.key]: {
+            title: item.title,
+            time: stored?.resolvedAt || new Date().toISOString(),
+          },
+        }));
+        setToast(`"${item.title}" marked as resolved`);
+      }
+    } catch (resolveError) {
+      setError(
+        resolveError?.message || "The resolution could not be saved.",
+      );
+    } finally {
+      setResolvingKey("");
     }
-    setMarkedResolved((previous) => ({
-      ...previous,
-      [item.key]: { title: item.title, time: Date.now() },
-    }));
-    setToast(`"${item.title}" marked as resolved`);
   };
 
   const refreshStatus = async () => {
@@ -573,6 +616,19 @@ export function DataSaverInterventionDetail({
               </div>
               <div className="int-stat-label">Current policy</div>
               <div className="int-stat-sub">{currentPolicy.sub}</div>
+            </div>
+
+            <div className="int-stat">
+              <div className="int-stat-heading">
+                <CalendarDays size={15} strokeWidth={1.8} aria-hidden="true" />
+                <span>
+                  {firstDetected ? firstDetected.since : "Not reported"}
+                </span>
+              </div>
+              <div className="int-stat-label">First detected</div>
+              <div className="int-stat-sub">
+                {firstDetected ? firstDetected.relative : "No record yet"}
+              </div>
             </div>
 
           </div>
@@ -790,6 +846,10 @@ export function DataSaverInterventionDetail({
                             <div className="int-steps">
                               {item.steps.map((step, stepIndex) => {
                                 const done = Boolean(doneForIssue[stepIndex]);
+                                const stepTitle =
+                                  typeof step === "string" ? "" : step.title;
+                                const stepDetail =
+                                  typeof step === "string" ? step : step.detail;
                                 return (
                                   <div
                                     className={`int-step is-${item.tone}${
@@ -808,7 +868,18 @@ export function DataSaverInterventionDetail({
                                           stepIndex + 1
                                         )}
                                       </span>
-                                      <span className="int-step-text">{step}</span>
+                                      <span className="int-step-text">
+                                        {stepTitle ? (
+                                          <span className="int-step-title">
+                                            {stepTitle}
+                                          </span>
+                                        ) : null}
+                                        {stepDetail ? (
+                                          <span className="int-step-detail">
+                                            {stepDetail}
+                                          </span>
+                                        ) : null}
+                                      </span>
                                     </div>
                                     <button
                                       type="button"
@@ -928,7 +999,9 @@ export function DataSaverInterventionDetail({
                               className={`int-resolve-btn${
                                 item.resolved ? " is-undo" : ""
                               }`}
-                              disabled={busy || item.actionResolved}
+                              disabled={
+                                busy || item.actionResolved || resolvingKey === item.key
+                              }
                               onClick={() => toggleResolved(item)}
                             >
                               {item.resolved ? (
@@ -959,43 +1032,12 @@ export function DataSaverInterventionDetail({
               <button
                 type="button"
                 className="int-link-btn"
-                onClick={() => setHistoryOpen((open) => !open)}
+                onClick={onViewHistory}
               >
-                <span>
-                  {historyOpen
-                    ? "Hide resolution history"
-                    : "View resolution history"}
-                </span>
-                <ChevronRight
-                  size={14}
-                  strokeWidth={2}
-                  aria-hidden="true"
-                  className={historyOpen ? "is-open" : ""}
-                />
+                <span>View resolution history</span>
+                <ChevronRight size={14} strokeWidth={2} aria-hidden="true" />
               </button>
             </div>
-            {historyOpen ? (
-              <div className="int-history-panel">
-                {historyItems.length > 0 ? (
-                  historyItems.map((historyItem) => (
-                    <div className="int-history-item" key={historyItem.key}>
-                      <CheckCircle2
-                        size={13}
-                        strokeWidth={1.8}
-                        aria-hidden="true"
-                      />
-                      <span>
-                        {historyItem.title} · {historyItem.detail}
-                      </span>
-                    </div>
-                  ))
-                ) : (
-                  <div className="int-note">
-                    Issues you mark as resolved will appear here.
-                  </div>
-                )}
-              </div>
-            ) : null}
           </div>
 
           <aside className="int-side">

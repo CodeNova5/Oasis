@@ -944,7 +944,7 @@
 
 .int-stat-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(150px, 1fr));
+  grid-template-columns: repeat(3, minmax(150px, 1fr));
   gap: var(--space-3);
 }
 
@@ -1462,10 +1462,24 @@
 }
 
 .int-step-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   color: var(--text-secondary);
   font-size: var(--text-xs);
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+.int-step-title {
+  color: var(--text-strong);
+  font-weight: var(--weight-semibold);
+}
+
+.int-step-detail {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.45;
 }
 
 .int-step.is-done .int-step-text {
@@ -1622,34 +1636,6 @@
 
 .int-link-btn svg {
   transition: transform var(--transition-fast);
-}
-
-.int-link-btn svg.is-open {
-  transform: rotate(90deg);
-}
-
-.int-history-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 16px 14px;
-  border-top: 1px solid var(--border-subtle);
-  background: var(--bg-surface-subtle);
-}
-
-.int-history-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  color: var(--text-secondary);
-  font-size: 11px;
-  line-height: 1.45;
-}
-
-.int-history-item svg {
-  flex: none;
-  margin-top: 1px;
-  color: var(--status-active);
 }
 
 /* Right column */

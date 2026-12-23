@@ -23,12 +23,18 @@ export const DOMAIN_ISSUES = [
       "This address belongs to the VS Code update service. VS Code uses it to find and download new versions of the editor.",
     recommendedApproach:
       "Stop VS Code from downloading editor updates on its own. Turn off automatic updates, then update VS Code only when you choose.",
+    whyItMatters:
+      "These update checks run regularly and use data in the background, even when you are not updating the editor.",
     steps: [
-      "Open Visual Studio Code.",
-      "Press Ctrl+, to open Settings.",
-      "Type Update: Mode in the search box.",
-      "Set Update: Mode to none. VS Code will not download updates on its own.",
-      "To update later, select Help → Check for Updates.",
+      {
+        title: "Open VS Code settings",
+        detail: "Press Ctrl+, to open the application settings.",
+      },
+      {
+        title: "Turn off automatic updates",
+        detail:
+          "Type Update: Mode in the search box and set it to none. To update later, select Help → Check for Updates.",
+      },
     ],
     note: "Data Saver does not change VS Code settings or block this domain.",
   },
@@ -43,12 +49,18 @@ export const DOMAIN_ISSUES = [
       "This address belongs to the VS Code Marketplace. VS Code uses it to install extensions and download extension updates.",
     recommendedApproach:
       "Stop VS Code from updating extensions on its own. Turn off automatic extension updates, then update extensions only when you choose.",
+    whyItMatters:
+      "Large extension packs can download frequent updates in the background without asking you first.",
     steps: [
-      "Open Visual Studio Code.",
-      "Press Ctrl+, to open Settings.",
-      "Type Extensions: Auto Update in the search box.",
-      "Clear the Extensions: Auto Update check box. VS Code will not download extension updates on its own.",
-      "To update later, open the Extensions view with Ctrl+Shift+X and update the extension yourself.",
+      {
+        title: "Open Extensions view",
+        detail: "Press Ctrl+Shift+X to review the installed extensions.",
+      },
+      {
+        title: "Disable auto-update",
+        detail:
+          "Press Ctrl+, to open Settings, type Extensions: Auto Update in the search box, and clear the check box.",
+      },
     ],
     note: "Data Saver does not change VS Code settings or block this domain.",
   },

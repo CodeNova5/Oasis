@@ -191,3 +191,25 @@ export function performNoticeAction(key, action, options = {}) {
     confirmed: Boolean(options.confirmed),
   });
 }
+
+/** Reads the persisted Data Saver resolution history, newest first. */
+export function getResolutionHistory() {
+  return request('datasaver.resolution.list');
+}
+
+/** Records one issue as resolved in the native resolution history. */
+export function markResolution(entry = {}) {
+  return request('datasaver.resolution.mark', {
+    key: entry.key || '',
+    identityId: entry.identityId || '',
+    executable: entry.executable || '',
+    domain: entry.domain || '',
+    title: entry.title || '',
+    detail: entry.detail || '',
+  });
+}
+
+/** Reopens one resolved issue by removing it from the history. */
+export function reopenResolution(key) {
+  return request('datasaver.resolution.undo', { key: key || '' });
+}

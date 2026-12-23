@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   GENTLE_THROTTLE_LABEL,
+  formatFirstDetected,
   formatThrottleRate,
   formatThroughput,
   formatVolume,
@@ -30,6 +31,7 @@ const summary = (overrides = {}) => ({
   remoteAddress: '151.101.1.69',
   remotePort: 443,
   protocol: 'TCP',
+  firstDetectedAt: '2026-12-18T12:00:00',
   activityCategory: 'spike',
   activityVolumeBytes: 18.4 * MIB,
   activityPeakBytesPerSecond: 1.8 * MIB,
@@ -74,6 +76,7 @@ test('Spike keeps observed evidence and makes no baseline claim', () => {
     port: 443,
     protocol: 'TCP',
   });
+  assert.equal(model.firstDetectedAt, '2026-12-18T12:00:00');
   assert.doesNotMatch(model.explanation, /baseline|multiplier|three of|3 of/i);
 });
 
@@ -125,6 +128,19 @@ test('missing evidence is explicit rather than guessed', () => {
   assert.equal(model.peak.label, '');
   assert.deepEqual(model.destination, { address: '', port: 0, protocol: '' });
   assert.equal(model.statusLabel, 'Status not reported');
+});
+
+test('first detected formats the stored date and relative day count', () => {
+  const now = new Date(2026, 11, 23, 12, 0, 0);
+  assert.deepEqual(formatFirstDetected('2026-12-18T12:00:00', now.getTime()), {
+    since: 'Since Dec 18, 2026',
+    relative: '5 days ago',
+    at: '2026-12-18T12:00:00',
+  });
+  assert.equal(formatFirstDetected('2026-12-23T12:00:00', now.getTime()).relative, 'Today');
+  assert.equal(formatFirstDetected('2026-12-22T12:00:00', now.getTime()).relative, '1 day ago');
+  assert.equal(formatFirstDetected('', now.getTime()), null);
+  assert.equal(formatFirstDetected('not-a-date', now.getTime()), null);
 });
 
 test('the dev preview interventions normalize into complete cards', () => {

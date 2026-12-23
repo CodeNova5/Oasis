@@ -95,6 +95,29 @@ function text(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+/**
+ * Formats the persisted first-detected ISO date for the summary card:
+ * `Since Dec 18, 2026` plus a relative day count. An absent or invalid value
+ * returns null so the card can show that no record exists.
+ */
+export function formatFirstDetected(value, now = Date.now()) {
+  const raw = text(value);
+  if (!raw) return null;
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return null;
+  const reference = new Date(now);
+  if (Number.isNaN(reference.getTime())) return null;
+  const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.max(0, Math.round((startOfDay(reference) - startOfDay(date)) / 86400000));
+  const since = `Since ${date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })}`;
+  const relative = days === 0 ? 'Today' : days === 1 ? '1 day ago' : `${days} days ago`;
+  return { since, relative, at: raw };
+}
+
 function finite(value) {
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
@@ -274,6 +297,7 @@ export function normalizeIntervention({ notice, evidence, displayName } = {}) {
 
   return {
     key,
+    firstDetectedAt: text(summary.firstDetectedAt),
     title: text(pushed.title),
     message: text(pushed.message),
     priority: text(pushed.priority) || 'info',
