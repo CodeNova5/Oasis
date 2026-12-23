@@ -1559,7 +1559,12 @@ function noticeIdentity(notice, evidence) {
   return suffix ? `key:${suffix}` : `key:${key}`;
 }
 
-function InterventionDetailView({ interventions, interventionKey, onNavigate }) {
+function InterventionDetailView({
+  interventions,
+  interventionKey,
+  onNavigate,
+  processIcons = {},
+}) {
   const notices = interventions?.notices ?? [];
   const notice = notices.find((item) => item.key === interventionKey) ?? null;
   const evidenceByKey = interventions?.evidenceByKey ?? {};
@@ -1634,16 +1639,23 @@ function InterventionDetailView({ interventions, interventionKey, onNavigate }) 
     resolution: interventions?.resolutions?.[item.key] ?? null,
   }));
 
+  const executable = evidenceByKey[notice.key]?.executable || "";
+  const appIcon = executable
+    ? pickIcon(indexIcons(processIcons), executable)
+    : "";
+
   return (
     <DataSaverInterventionDetail
       key={notice.key}
       issues={issues}
       currentKey={notice.key}
+      appIcon={appIcon}
       onAction={interventions?.onAction}
       onDismiss={(key) => {
         interventions?.onDismiss?.(key);
         onNavigate?.("datasaver");
       }}
+      onInspect={interventions?.onInspect}
       onRetryEvidence={interventions?.onRetryEvidence}
       onBack={() => onNavigate?.("datasaver")}
     />
@@ -1759,6 +1771,7 @@ export function DataSaverPage({
           interventions={interventions}
           interventionKey={interventionKey}
           onNavigate={onNavigate}
+          processIcons={processIcons}
         />
       ) : (
         <>

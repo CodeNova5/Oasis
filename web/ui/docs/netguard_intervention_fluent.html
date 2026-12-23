@@ -2,1186 +2,1331 @@
 <html lang="en" class="dark">
 
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>NetGuard - Application Intervention</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
-    rel="stylesheet">
-  <script src="https://unpkg.com/lucide@latest"></script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NetGuard — Visual Studio Code Intervention</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Segoe UI', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            ng: {
+              sidebar: '#050911',
+              sidebarBorder: '#1a2436',
+              canvas: '#070d18',
+              card: '#0f1726',
+              cardInner: '#111a2b',
+              cardHover: '#152036',
+              border: '#1e2a3f',
+              activeNav: '#0d2240',
+              blue: '#1d74f5',
+              blueSoft: '#163056',
+              amber: '#f59e0b',
+              amberDark: '#d97706',
+              green: '#22c55e',
+              greenDark: '#16a34a',
+              purple: '#a855f7',
+              purpleDark: '#8b5cf6',
+            },
+          },
+        },
+      },
+    };
+  </script>
   <style>
-    :root {
-      --bg: #0f1115;
-      --surface: #181b20;
-      --surface-2: #13161b;
-      --surface-3: #1d222b;
-      --border: #262a32;
-      --border-light: #353b46;
-      --text: #f3f4f6;
-      --muted: #9aa3b2;
-      --blue: #60a5fa;
-      --blue-strong: #2563eb;
-      --amber: #f59e0b;
-      --green: #34d399;
-      --red: #fb7185;
-    }
-
     * {
       box-sizing: border-box;
     }
 
+    html,
     body {
       margin: 0;
-      min-height: 100vh;
-      background: #0f1115;
-      color: var(--text);
-      font-family: "Segoe UI Variable", "Segoe UI", Inter, system-ui, sans-serif;
+      padding: 0;
+      background-color: #070d18;
+      color: #e2e8f0;
+      font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
       -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
     }
 
-    button {
-      font: inherit;
+    /* Subtle custom scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
     }
 
-    .topbar {
-      height: 74px;
-      padding: 0 32px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      border-bottom: 1px solid var(--border);
-      background: rgba(20, 23, 29, .82);
-      backdrop-filter: blur(24px);
-      position: sticky;
-      top: 0;
-      z-index: 20;
+    ::-webkit-scrollbar-track {
+      background: #050911;
     }
 
-    .breadcrumb {
-      color: var(--muted);
-      font-size: 12px;
-      margin-bottom: 5px;
+    ::-webkit-scrollbar-thumb {
+      background: #1e2a3f;
+      border-radius: 9999px;
     }
 
-    .breadcrumb strong {
-      color: #e5e7eb;
-      font-weight: 600;
+    ::-webkit-scrollbar-thumb:hover {
+      background: #2e3f5c;
     }
 
-    h1 {
-      margin: 0;
-      font-size: 20px;
-      letter-spacing: -0.35px;
-    }
-
-    .top-actions {
-      display: flex;
-      gap: 10px;
-      align-items: center;
-    }
-
-    .status-chip {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      height: 34px;
-      padding: 0 12px;
-      border: 1px solid var(--border);
-      border-radius: 9px;
-      background: #181b20;
-      color: #cbd5e1;
-      font-size: 12px;
-    }
-
-    .status-chip i {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--green);
-      box-shadow: 0 0 10px rgba(52, 211, 153, .55);
-    }
-
-    .icon-button {
-      width: 36px;
-      height: 36px;
+    /* Accordion smooth collapse */
+    .accordion-content {
       display: grid;
-      place-items: center;
-      border: 1px solid var(--border);
-      border-radius: 9px;
-      background: var(--surface);
-      color: #cbd5e1;
-      cursor: pointer;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 0.28s cubic-bezier(0.25, 0.46, 0.45, 0.94);
     }
 
-    main {
-      width: min(1180px, calc(100% - 48px));
-      margin: 28px auto 48px;
+    .accordion-content.open {
+      grid-template-rows: 1fr;
     }
 
-    .intervention-card {
+    .accordion-inner {
       overflow: hidden;
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      background: var(--surface);
-      box-shadow: 0 12px 40px rgba(0, 0, 0, .28), 0 0 0 1px rgba(255, 255, 255, .018);
     }
 
-    .identity {
-      min-height: 104px;
-      padding: 22px 26px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 24px;
-      border-bottom: 1px solid var(--border);
-      background: linear-gradient(90deg, #1a1e25, #181b20 65%, #171a20);
-    }
-
-    .identity-left {
-      display: flex;
-      align-items: center;
-      gap: 15px;
-      min-width: 0;
-    }
-
-    .app-icon {
-      width: 52px;
-      height: 52px;
-      flex: none;
-      display: grid;
-      place-items: center;
-      border-radius: 12px;
-      border: 1px solid rgba(96, 165, 250, .28);
-      background: linear-gradient(135deg, rgba(14, 165, 233, .18), rgba(37, 99, 235, .16));
-      color: #38bdf8;
-    }
-
-    .app-icon svg {
-      width: 27px;
-      height: 27px;
-    }
-
-    .title-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    h2 {
-      margin: 0;
-      font-size: 20px;
-      letter-spacing: -0.25px;
-    }
-
-    .status-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      height: 27px;
-      padding: 0 9px;
-      border-radius: 999px;
-      border: 1px solid rgba(245, 158, 11, .28);
-      background: rgba(245, 158, 11, .12);
-      color: #fcd34d;
-      font-size: 11px;
-      font-weight: 600;
-    }
-
-    .status-pill i {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--amber);
-    }
-
-    .process {
-      margin-top: 6px;
-      color: var(--muted);
-      font-family: "JetBrains Mono", monospace;
-      font-size: 11px;
-      overflow-wrap: anywhere;
-    }
-
-    .impact {
-      min-width: 180px;
-      display: flex;
-      align-items: center;
-      gap: 11px;
-      padding: 10px 12px;
-      border: 1px solid var(--border);
-      border-radius: 11px;
-      background: #12151a;
-    }
-
-    .impact-icon {
-      width: 34px;
-      height: 34px;
-      display: grid;
-      place-items: center;
-      border-radius: 9px;
-      color: var(--green);
-      background: rgba(52, 211, 153, .08);
-      border: 1px solid rgba(52, 211, 153, .16);
-    }
-
-    .impact-label {
-      color: #7f8998;
-      font-size: 10px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: .7px;
-    }
-
-    .impact-value {
-      margin-top: 2px;
-      color: var(--green);
-      font-size: 13px;
-      font-weight: 700;
-    }
-
-    .body {
-      padding: 24px 26px 26px;
-    }
-
-    .explanation,
-    .resolution,
-    .timeline {
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      background: var(--surface-2);
-    }
-
-    .adaptive-evidence {
-      display: grid;
-      gap: 11px;
-    }
-
-    .evidence-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-    }
-
-    .evidence-title {
-      display: flex;
-      align-items: center;
-      gap: 9px;
-    }
-
-    .evidence-title h3 {
-      margin: 0;
-      font-size: 12px;
-      font-weight: 600;
-      color: #d1d5db;
-    }
-
-    .event-category {
-      padding: 4px 8px;
-      border: 1px solid rgba(96, 165, 250, .2);
-      border-radius: 999px;
-      background: rgba(59, 130, 246, .08);
-      color: #93c5fd;
-      font-size: 10px;
-      font-weight: 600;
-      white-space: nowrap;
-    }
-
-    .scenario-picker {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      color: #737e8e;
-      font-size: 10px;
-      white-space: nowrap;
-    }
-
-    .scenario-picker select {
-      max-width: 190px;
-      height: 32px;
-      padding: 0 9px;
-      border: 1px solid var(--border-light);
-      border-radius: 8px;
-      background: #13161b;
-      color: #d1d5db;
-      font: inherit;
-      font-size: 11px;
-    }
-
-    .evidence-pills {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 10px;
-    }
-
-    .evidence-pill {
-      min-width: 0;
-      min-height: 72px;
-      padding: 11px 12px;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      background: var(--surface-2);
-    }
-
-    .evidence-label {
-      display: block;
-      color: var(--muted);
-      font-size: 10px;
-      line-height: 1.3;
-    }
-
-    .evidence-value {
-      display: block;
-      margin-top: 7px;
-      color: #f3f4f6;
-      font-family: "JetBrains Mono", monospace;
-      font-size: 14px;
-      font-weight: 600;
-      overflow-wrap: anywhere;
-    }
-
-    .evidence-value.severity-warning {
-      color: #fbbf24;
-    }
-
-    .evidence-value.severity-critical {
-      color: #fb923c;
-    }
-
-    .trigger-summary {
-      min-height: 48px;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 11px 13px;
-      border: 1px solid var(--border-light);
-      border-radius: 10px;
-      background: linear-gradient(110deg, #1d222b, #171a20);
-    }
-
-    .trigger-summary svg {
-      flex: none;
-      color: var(--blue);
-    }
-
-    .trigger-summary p {
-      margin: 0;
-      color: #cbd5e1;
-      font-size: 12px;
-      line-height: 1.5;
-    }
-
-    .explanation {
-      margin-top: 14px;
-      padding: 18px;
-      display: flex;
-      gap: 14px;
-      background: linear-gradient(135deg, #1d222b, #161920);
-      border-color: var(--border-light);
-    }
-
-    .explanation-icon {
-      width: 38px;
-      height: 38px;
-      flex: none;
-      display: grid;
-      place-items: center;
-      border-radius: 9px;
-      color: var(--blue);
-      background: rgba(59, 130, 246, .13);
-      border: 1px solid rgba(59, 130, 246, .22);
-    }
-
-    .explanation h3 {
-      margin: 1px 0 8px;
-      font-size: 14px;
-    }
-
-    .explanation p {
-      margin: 0;
-      color: #cbd5e1;
-      font-size: 13px;
-      line-height: 1.65;
-    }
-
-    .destination-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin: 7px 0 2px;
-    }
-
-    .destination {
-      color: #e5eefb;
-      font-family: "JetBrains Mono", monospace;
-      font-size: 12px;
-      overflow-wrap: anywhere;
-    }
-
-    .confidence {
-      height: 22px;
-      display: inline-flex;
-      align-items: center;
-      padding: 0 7px;
-      border: 1px solid rgba(96, 165, 250, .22);
-      border-radius: 999px;
-      color: #93c5fd;
-      background: rgba(59, 130, 246, .08);
-      font-size: 10px;
-    }
-
-    .action-taken {
-      margin-top: 8px;
-      display: flex;
-      align-items: flex-start;
-      gap: 7px;
-      color: #93c5fd;
-      font-size: 12px;
-      font-weight: 600;
-    }
-
-    .action-taken svg {
-      flex: none;
-      margin-top: 1px;
-    }
-
-    .decision-section {
-      margin-top: 22px;
-    }
-
-    .section-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 10px;
-    }
-
-    .section-head h3 {
-      margin: 0;
-      color: #aab3c1;
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-    }
-
-    .section-head span {
-      color: #737e8e;
-      font-size: 11px;
-    }
-
-    .decisions {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 12px;
-    }
-
-    .decision {
-      min-height: 118px;
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      text-align: left;
-      color: var(--text);
-      cursor: pointer;
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      background: #14171d;
-      transition: .18s cubic-bezier(.16, 1, .3, 1);
-    }
-
-    .decision:hover {
-      transform: translateY(-2px);
-      background: #21252d;
-      border-color: #3e4552;
-    }
-
-    .decision:active {
-      transform: translateY(0) scale(.992);
-    }
-
-    .decision-primary {
-      border-color: rgba(59, 130, 246, .42);
-      background: rgba(37, 99, 235, .08);
-    }
-
-    .decision-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .decision-icon {
-      width: 32px;
-      height: 32px;
-      display: grid;
-      place-items: center;
-      border-radius: 8px;
-    }
-
-    .decision-icon.blue {
-      color: #60a5fa;
-      background: rgba(59, 130, 246, .13);
-    }
-
-    .decision-icon.green {
-      color: #34d399;
-      background: rgba(52, 211, 153, .12);
-    }
-
-    .decision-icon.amber {
-      color: #fbbf24;
-      background: rgba(245, 158, 11, .12);
-    }
-
-    .decision-state {
-      color: #737e8e;
-      font-size: 10px;
-    }
-
-    .decision-title {
-      margin-top: 12px;
-      font-size: 13px;
-      font-weight: 700;
-    }
-
-    .decision-copy {
-      margin-top: 4px;
-      color: var(--muted);
-      font-size: 11px;
-      line-height: 1.45;
-    }
-
-    .support-grid {
-      display: grid;
-      grid-template-columns: 7fr 5fr;
-      gap: 14px;
-      margin-top: 18px;
-    }
-
-    .resolution,
-    .timeline {
-      padding: 16px;
-    }
-
-    .support-head {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 11px;
-      color: #aab3c1;
-    }
-
-    .support-head h3 {
-      margin: 0;
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-    }
-
-    .resolution-list {
-      display: grid;
-      gap: 8px;
-    }
-
-    .resolution-item {
-      display: flex;
-      gap: 10px;
-      align-items: flex-start;
-      padding: 11px;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      background: #11141a;
-    }
-
-    .resolution-number {
-      width: 21px;
-      height: 21px;
-      flex: none;
-      display: grid;
-      place-items: center;
-      border-radius: 50%;
-      background: rgba(255, 255, 255, .06);
-      color: #d1d5db;
-      font-size: 10px;
-      font-weight: 700;
-    }
-
-    .resolution-item b {
-      display: block;
-      color: #e5e7eb;
-      font-size: 11px;
-    }
-
-    .resolution-item p {
-      margin: 4px 0 0;
-      color: var(--muted);
-      font-size: 11px;
-      line-height: 1.5;
-    }
-
-    .history {
-      margin: 0 0 0 8px;
-      padding: 0 0 0 14px;
-      list-style: none;
-      border-left: 1px solid #374151;
-    }
-
-    .history li {
-      position: relative;
-      padding: 0 0 12px;
-    }
-
-    .history li:last-child {
-      padding-bottom: 0;
-    }
-
-    .history-dot {
-      position: absolute;
-      left: -19px;
-      top: 4px;
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      background: var(--blue);
-    }
-
-    .history li.warning .history-dot {
-      background: var(--amber);
-    }
+    /* Spin animation for refresh button */
+    @keyframes spinOnce {
+      from {
+        transform: rotate(0deg);
+      }
 
-    .history li.intervention .history-dot {
-      background: #fb923c;
-      box-shadow: 0 0 0 4px rgba(251, 146, 60, .12);
+      to {
+        transform: rotate(360deg);
+      }
     }
 
-    .history-row {
-      display: flex;
-      justify-content: space-between;
-      gap: 8px;
+    .spin-anim {
+      animation: spinOnce 0.65s cubic-bezier(0.4, 0, 0.2, 1);
     }
 
-    .history-row b {
-      color: #e5e7eb;
-      font-size: 11px;
+    /* Amber stat card subtle glow */
+    .amber-glow {
+      box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.38), 0 8px 24px -8px rgba(217, 119, 6, 0.14);
     }
 
-    .history-row time {
-      color: #737e8e;
-      font-family: "JetBrains Mono", monospace;
-      font-size: 10px;
+    /* Green selected policy glow */
+    .green-policy-glow {
+      box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.55), 0 8px 24px -10px rgba(34, 197, 94, 0.18);
     }
 
-    .history li p {
-      margin: 4px 0 0;
-      color: var(--muted);
-      font-size: 10px;
-      line-height: 1.45;
+    /* Blue/Amber subtle hover on cards */
+    .policy-card {
+      transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
     }
 
-    .toast {
-      position: fixed;
-      right: 20px;
-      bottom: 20px;
-      z-index: 50;
-      width: min(360px, calc(100vw - 40px));
+    /* Toast notification transition */
+    .toast-enter {
       transform: translateY(16px);
       opacity: 0;
       pointer-events: none;
-      border: 1px solid rgba(255, 255, 255, .12);
-      border-radius: 12px;
-      background: rgba(28, 32, 39, .96);
-      backdrop-filter: blur(24px);
-      box-shadow: 0 16px 36px rgba(0, 0, 0, .65);
-      padding: 14px 16px;
-      transition: .25s;
     }
 
-    .toast.show {
+    .toast-visible {
       transform: translateY(0);
       opacity: 1;
-    }
-
-    .toast b {
-      display: block;
-      font-size: 12px;
-    }
-
-    .toast p {
-      margin: 5px 0 0;
-      color: #aab3c1;
-      font-size: 11px;
-      line-height: 1.45;
-    }
-
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 60;
-      display: none;
-      place-items: center;
-      padding: 20px;
-      background: rgba(5, 8, 13, .72);
-      backdrop-filter: blur(5px);
-    }
-
-    .modal-backdrop.open {
-      display: grid;
-    }
-
-    .modal {
-      width: min(440px, 100%);
-      border: 1px solid #3a4c61;
-      border-radius: 14px;
-      background: #151f2d;
-      box-shadow: 0 25px 90px rgba(0, 0, 0, .7);
-      padding: 22px;
-    }
-
-    .modal h2 {
-      font-size: 17px;
-      margin-bottom: 7px;
-    }
-
-    .modal p {
-      margin: 0 0 18px;
-      color: #aab8c9;
-      font-size: 12px;
-      line-height: 1.6;
-    }
-
-    .modal-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 9px;
-    }
-
-    .modal button {
-      min-height: 38px;
-      padding: 0 13px;
-      border: 1px solid var(--border);
-      border-radius: 9px;
-      background: #202c3a;
-      color: #eaf2fb;
-      cursor: pointer;
-    }
-
-    .modal .confirm {
-      background: #2563eb;
-      border-color: #438fe5;
-    }
-
-    @media (max-width: 900px) {
-      main {
-        width: min(760px, calc(100% - 32px));
-      }
-
-      .evidence-pills {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-
-      .support-grid {
-        grid-template-columns: 1fr;
-      }
-
-      .decisions {
-        grid-template-columns: 1fr;
-      }
-
-      .decision {
-        min-height: 94px;
-      }
-    }
-
-    @media (max-width: 620px) {
-      .topbar {
-        height: 66px;
-        padding: 0 16px;
-      }
-
-      .top-actions .status-chip {
-        display: none;
-      }
-
-      h1 {
-        font-size: 16px;
-      }
-
-      main {
-        width: calc(100% - 24px);
-        margin-top: 16px;
-      }
-
-      .identity {
-        padding: 16px;
-        align-items: flex-start;
-        flex-direction: column;
-      }
-
-      .impact {
-        width: 100%;
-      }
-
-      .body {
-        padding: 16px;
-      }
-
-      .evidence-head {
-        align-items: flex-start;
-        flex-direction: column;
-      }
-
-      .scenario-picker {
-        width: 100%;
-        justify-content: space-between;
-      }
-
-      .scenario-picker select {
-        max-width: none;
-        flex: 1;
-      }
-
-      .evidence-value {
-        font-size: 12px;
-      }
-
-      .explanation {
-        padding: 14px;
-      }
-
-      .section-head span {
-        display: none;
-      }
-
-      .support-grid {
-        gap: 10px;
-      }
+      pointer-events: auto;
     }
   </style>
 </head>
 
-<body>
-  <header class="topbar">
-    <div>
-      <div class="breadcrumb">NetGuard <span>/</span> <strong>Intervention Center</strong></div>
-      <h1>Application Intervention &amp; Traffic Resolution</h1>
-    </div>
-    <div class="top-actions">
-      <div class="status-chip"><i></i> Metered Wi-Fi protected</div>
-      <button class="icon-button" aria-label="Notifications" id="notificationButton"><svg data-lucide="bell" width="16"
-          height="16"></svg></button>
-    </div>
-  </header>
+<body class="min-h-screen bg-[#070d18] text-slate-200 flex">
 
-  <main>
-    <article class="intervention-card">
-      <header class="identity">
-        <div class="identity-left">
-          <div class="app-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-              <path d="M17.5 2L8.9 10.1 4.2 6.5 2 7.6v8.8l2.2 1.1 4.7-3.6L17.5 22l4.5-2.1V4.1L17.5 2z" />
-              <path d="M17.5 6.4v11.2l-6.2-5.6z" />
-            </svg></div>
-          <div>
-            <div class="title-row">
-              <h2>Visual Studio Code</h2>
-              <span class="status-pill" id="statusPill"><i></i><span id="statusText">Throttled - capped at 50
-                  KiB/s</span></span>
-            </div>
-            <div class="process">Code.exe - PID 14820</div>
-          </div>
-        </div>
-        <div class="impact">
-          <div class="impact-icon"><svg data-lucide="shield-check" width="18" height="18"></svg></div>
-          <div>
-            <div class="impact-label">Protection impact</div>
-            <div class="impact-value">286 MiB saved</div>
-          </div>
-        </div>
-      </header>
+  <!-- Mobile Sidebar Backdrop -->
+  <div id="sidebarBackdrop" class="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm hidden lg:hidden transition-opacity"
+    onclick="toggleMobileSidebar(false)"></div>
 
-      <div class="body">
-        <section class="adaptive-evidence" aria-label="Adaptive detection evidence">
-          <div class="evidence-head">
-            <div class="evidence-title">
-              <h3>Detection evidence</h3><span class="event-category" id="eventCategory">Spike</span>
-            </div>
-            <label class="scenario-picker" for="eventTypeSelector">Preview scenario
-              <select id="eventTypeSelector">
-                <option value="spike">Spike</option>
-                <option value="highBandwidth">High Bandwidth</option>
-                <option value="background">Background Usage</option>
-                <option value="consumption">Data Consumption</option>
-              </select>
-            </label>
-          </div>
-          <div class="evidence-pills" id="evidencePills" aria-live="polite"></div>
-          <div class="trigger-summary" role="status">
-            <svg data-lucide="info" width="16" height="16"></svg>
-            <p id="triggerSummary"></p>
-          </div>
-        </section>
-
-        <section class="explanation">
-          <div class="explanation-icon"><svg data-lucide="info" width="20" height="20"></svg></div>
-          <div>
-            <h3>Why did NetGuard intervene?</h3>
-            <p id="explanationBody"></p>
-            <div class="destination-row"><span class="destination">update.code.visualstudio.com</span><span
-                class="confidence">Strong inference</span></div>
-            <div class="action-taken"><svg data-lucide="check-circle-2" width="14" height="14"></svg><span
-                id="actionTaken">NetGuard applied the throttle. Your files and application settings were not
-                changed.</span></div>
-          </div>
-        </section>
-
-        <section class="decision-section">
-          <div class="section-head">
-            <h3>What would you like to do?</h3><span>Choose how NetGuard should handle this app</span>
-          </div>
-          <div class="decisions">
-            <button class="decision" data-action="allow-updates">
-              <div class="decision-head"><span class="decision-icon green"><svg data-lucide="download-cloud" width="17"
-                    height="17"></svg></span><span class="decision-state">Persistent</span></div>
-              <div>
-                <div class="decision-title">Allow updates</div>
-                <div class="decision-copy">Let the update finish, then resume normal monitoring.</div>
-              </div>
-            </button>
-            <button class="decision decision-primary" data-action="allow-temporary">
-              <div class="decision-head"><span class="decision-icon blue"><svg data-lucide="clock" width="17"
-                    height="17"></svg></span><span class="decision-state">60 minutes</span></div>
-              <div>
-                <div class="decision-title">Allow for 60 minutes</div>
-                <div class="decision-copy">Pause this flow only. Other transfers remain checked.</div>
-              </div>
-            </button>
-            <button class="decision" data-action="keep-throttled">
-              <div class="decision-head"><span class="decision-icon amber"><svg data-lucide="shield-ban" width="17"
-                    height="17"></svg></span><span class="decision-state">Enforced</span></div>
-              <div>
-                <div class="decision-title">Keep throttled</div>
-                <div class="decision-copy">Maintain the 50 KiB/s cap while you investigate.</div>
-              </div>
-            </button>
-          </div>
-        </section>
-
-        <section class="support-grid">
-          <div class="resolution">
-            <div class="support-head"><svg data-lucide="wrench" width="15" height="15"></svg>
-              <h3>Recommended resolution steps</h3>
-            </div>
-            <div class="resolution-list">
-              <div class="resolution-item"><span class="resolution-number">1</span>
-                <div><b>Review automatic updates</b>
-                  <p>Check VS Code settings and disable core or extension updates while on metered Wi-Fi.</p>
-                </div>
-              </div>
-              <div class="resolution-item"><span class="resolution-number">2</span>
-                <div><b>Inspect active extensions</b>
-                  <p>Open the Extensions panel and check for active installs or recently updated extensions.</p>
-                </div>
-              </div>
-              <div class="resolution-item"><span class="resolution-number">3</span>
-                <div><b>Inspect background workers</b>
-                  <p>Open Process Explorer if downloads appear stuck or a helper process remains active.</p>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="timeline">
-            <div class="support-head"><svg data-lucide="history" width="15" height="15"></svg>
-              <h3>Engine decision timeline</h3>
-            </div>
-            <ol class="history">
-              <li><span class="history-dot"></span>
-                <div class="history-row"><b>Baseline traffic established</b><time>10:42:08</time></div>
-                <p>Idle background traffic remained low.</p>
-              </li>
-              <li class="warning"><span class="history-dot"></span>
-                <div class="history-row"><b>Bandwidth spike detected</b><time>10:42:12</time></div>
-                <p>A notable Activity event was submitted for evaluation.</p>
-              </li>
-              <li class="intervention"><span class="history-dot"></span>
-                <div class="history-row"><b>50 KiB/s throttle applied</b><time>10:42:13</time></div>
-                <p>The profile decision completed and enforcement was applied.</p>
-              </li>
-              <li><span class="history-dot"></span>
-                <div class="history-row"><b>Waiting for user decision</b><time>Now</time></div>
-                <p>Choose a temporary allowance, persistent rule, or maintained limit.</p>
-              </li>
-            </ol>
-          </div>
-        </section>
+  <!-- ===================================================================== -->
+  <!-- 1. LEFT SIDEBAR (220px fixed on desktop, collapsible on mobile)       -->
+  <!-- ===================================================================== -->
+  <aside id="sidebar"
+    class="fixed lg:sticky top-0 left-0 z-50 h-screen w-[220px] shrink-0 bg-[#050911] border-r border-[#1a2436] flex flex-col justify-between transition-transform duration-200 -translate-x-full lg:translate-x-0 select-none">
+    <div class="flex flex-col">
+      <!-- Brand Header -->
+      <div class="h-14 px-5 flex items-center justify-between border-b border-transparent">
+        <a href="#top" class="flex items-center gap-2.5 group">
+          <!-- Blue Shield Logo SVG -->
+          <svg class="w-6 h-6 text-[#1d74f5] shrink-0" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2.2L4 5.8v5.6c0 5.1 3.4 9.7 8 11 4.6-1.3 8-5.9 8-11V5.8L12 2.2z" fill="#1d74f5"
+              fill-opacity="0.18" stroke="#1d74f5" stroke-width="1.8" stroke-linejoin="round" />
+            <path d="M9 12.2l2.1 2.1 4.2-4.6" stroke="#60a5fa" stroke-width="1.8" stroke-linecap="round"
+              stroke-linejoin="round" />
+          </svg>
+          <span class="text-[15px] font-semibold tracking-tight text-white">NetGuard</span>
+        </a>
+        <button onclick="toggleMobileSidebar(false)"
+          class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60"
+          aria-label="Close sidebar">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" />
+          </svg>
+        </button>
       </div>
-    </article>
-  </main>
 
-  <div class="toast" id="toast" role="status"><b id="toastTitle"></b>
-    <p id="toastText"></p>
-  </div>
-  <div class="modal-backdrop" id="modalBackdrop">
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-      <h2 id="modalTitle">Confirm action</h2>
-      <p id="modalText"></p>
-      <div class="modal-actions"><button id="cancelModal">Cancel</button><button class="confirm"
-          id="confirmModal">Confirm</button></div>
+      <!-- Primary Navigation -->
+      <nav class="mt-2 px-3 space-y-0.5" aria-label="Main navigation">
+        <a href="#" onclick="showToast('Navigated to Dashboard'); return false;"
+          class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13.5px] font-medium text-slate-400 hover:text-slate-100 hover:bg-[#0d1626] transition-colors">
+          <svg class="w-[17px] h-[17px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5z" />
+          </svg>
+          <span>Dashboard</span>
+        </a>
+
+        <a href="#" onclick="showToast('Navigated to Activity'); return false;"
+          class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13.5px] font-medium text-slate-400 hover:text-slate-100 hover:bg-[#0d1626] transition-colors">
+          <svg class="w-[17px] h-[17px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 12h-4l-3 7L9 5l-3 7H2" />
+          </svg>
+          <span>Activity</span>
+        </a>
+
+        <a href="#" onclick="showToast('Navigated to Applications'); return false;"
+          class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13.5px] font-medium text-slate-400 hover:text-slate-100 hover:bg-[#0d1626] transition-colors">
+          <svg class="w-[17px] h-[17px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1.5" />
+            <rect x="14" y="3" width="7" height="7" rx="1.5" />
+            <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          </svg>
+          <span>Applications</span>
+        </a>
+
+        <!-- Active Item: Intervention -->
+        <a href="#" onclick="return false;"
+          class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13.5px] font-semibold bg-[#0d2240] text-white border border-[#1a3c6e]/60 shadow-inner">
+          <svg class="w-[17px] h-[17px] shrink-0 text-[#3b82f6]" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2.4L4.5 5.8v5.4c0 4.9 3.2 9.4 7.5 10.6 4.3-1.2 7.5-5.7 7.5-10.6V5.8L12 2.4z" fill="#1d74f5"
+              fill-opacity="0.22" stroke="#3b82f6" stroke-width="1.8" stroke-linejoin="round" />
+            <path d="M9.2 12.1l1.9 1.9 3.8-4.1" stroke="#93c5fd" stroke-width="1.8" stroke-linecap="round"
+              stroke-linejoin="round" />
+          </svg>
+          <span>Intervention</span>
+        </a>
+
+        <a href="#" onclick="showToast('Navigated to Policies'); return false;"
+          class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13.5px] font-medium text-slate-400 hover:text-slate-100 hover:bg-[#0d1626] transition-colors">
+          <svg class="w-[17px] h-[17px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2.5L4.5 5.9v5.3c0 4.9 3.2 9.3 7.5 10.5 4.3-1.2 7.5-5.6 7.5-10.5V5.9L12 2.5z" />
+            <path d="M9 12l2 2 4-4" />
+          </svg>
+          <span>Policies</span>
+        </a>
+
+        <a href="#" onclick="showToast('Navigated to Destinations'); return false;"
+          class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13.5px] font-medium text-slate-400 hover:text-slate-100 hover:bg-[#0d1626] transition-colors">
+          <svg class="w-[17px] h-[17px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="9.5" cy="12" r="5.5" />
+            <circle cx="14.5" cy="12" r="5.5" />
+          </svg>
+          <span>Destinations</span>
+        </a>
+
+        <a href="#" onclick="showToast('Navigated to Alerts'); return false;"
+          class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13.5px] font-medium text-slate-400 hover:text-slate-100 hover:bg-[#0d1626] transition-colors">
+          <svg class="w-[17px] h-[17px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+          </svg>
+          <span>Alerts</span>
+        </a>
+
+        <a href="#" onclick="showToast('Navigated to History'); return false;"
+          class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13.5px] font-medium text-slate-400 hover:text-slate-100 hover:bg-[#0d1626] transition-colors">
+          <svg class="w-[17px] h-[17px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v5l3 2" />
+          </svg>
+          <span>History</span>
+        </a>
+      </nav>
+
+      <!-- Subtle Horizontal Divider -->
+      <div class="my-4 mx-4 border-t border-[#1a2436]"></div>
+
+      <!-- Secondary Navigation -->
+      <nav class="px-3 space-y-0.5" aria-label="Secondary navigation">
+        <a href="#" onclick="showToast('Opened Settings'); return false;"
+          class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13.5px] font-medium text-slate-400 hover:text-slate-100 hover:bg-[#0d1626] transition-colors">
+          <svg class="w-[17px] h-[17px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3" />
+            <path
+              d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z" />
+          </svg>
+          <span>Settings</span>
+        </a>
+
+        <a href="#" onclick="showToast('NetGuard v4.2.1 — Active Protection'); return false;"
+          class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13.5px] font-medium text-slate-400 hover:text-slate-100 hover:bg-[#0d1626] transition-colors">
+          <svg class="w-[17px] h-[17px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+          <span>About NetGuard</span>
+        </a>
+      </nav>
     </div>
+
+    <!-- Bottom Pinned Status Card -->
+    <div class="p-3">
+      <div class="flex items-center gap-3 px-3.5 py-3 rounded-xl bg-[#0a111e] border border-[#1a2436]">
+        <svg class="w-5 h-5 text-slate-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="1.7" stroke-linejoin="round">
+          <path d="M12 2.5L4.5 5.9v5.3c0 4.9 3.2 9.3 7.5 10.5 4.3-1.2 7.5-5.6 7.5-10.5V5.9L12 2.5z" />
+          <path d="M9 12l2 2 4-4" stroke-linecap="round" />
+        </svg>
+        <div class="leading-tight">
+          <div class="text-[13px] font-semibold text-white">NetGuard</div>
+          <div class="flex items-center gap-1.5 mt-0.5">
+            <span class="w-2 h-2 rounded-full bg-[#22c55e] shadow-[0_0_6px_rgba(34,197,94,0.8)]"></span>
+            <span class="text-[11.5px] font-medium text-[#22c55e]">Active</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ===================================================================== -->
+  <!-- MAIN CONTENT AREA                                                     -->
+  <!-- ===================================================================== -->
+  <div id="top" class="flex-1 min-w-0 flex flex-col bg-[#070d18]">
+
+    <!-- 2. TOP BAR -->
+    <header class="h-12 px-4 sm:px-6 flex items-center justify-between border-b border-[#111b2c]">
+      <div class="flex items-center gap-2.5">
+        <!-- Mobile Menu Button -->
+        <button onclick="toggleMobileSidebar(true)"
+          class="lg:hidden p-1.5 -ml-1 rounded-lg text-slate-400 hover:text-white hover:bg-[#0f1726]"
+          aria-label="Open menu">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 6h18M3 12h18M3 18h18" stroke-linecap="round" />
+          </svg>
+        </button>
+        <button onclick="showToast('Returned to Applications list')"
+          class="p-1 rounded-md text-slate-400 hover:text-white hover:bg-[#0f1726] transition-colors" aria-label="Back">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 12H5M12 19l-7-7 7-7" />
+          </svg>
+        </button>
+        <h1 class="text-[15px] font-semibold text-white tracking-tight">Intervention</h1>
+      </div>
+
+      <!-- Window Controls -->
+      <div class="flex items-center gap-1 text-slate-400">
+        <button onclick="showToast('Window minimized')"
+          class="w-8 h-7 flex items-center justify-center rounded hover:bg-[#152036] hover:text-white transition-colors"
+          aria-label="Minimize">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="5" y1="12" x2="19" y2="12" />
+          </svg>
+        </button>
+        <button onclick="showToast('Toggled fullscreen')"
+          class="w-8 h-7 flex items-center justify-center rounded hover:bg-[#152036] hover:text-white transition-colors"
+          aria-label="Maximize">
+          <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="4" y="4" width="16" height="16" rx="1.5" />
+          </svg>
+        </button>
+        <button onclick="showToast('NetGuard remains active in system tray')"
+          class="w-8 h-7 flex items-center justify-center rounded hover:bg-red-600/80 hover:text-white transition-colors"
+          aria-label="Close">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Scrollable Dashboard Body -->
+    <main class="flex-1 px-4 sm:px-6 pb-8 pt-2 max-w-[1440px] w-full mx-auto">
+
+      <!-- Action Row below Top Bar (Refresh Status & More) -->
+      <div class="flex items-center justify-end gap-2 mb-3">
+        <button id="refreshBtn" onclick="handleRefresh()"
+          class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-[#0f1726] hover:bg-[#152036] border border-[#1e2a3f] text-[12.5px] font-medium text-slate-200 transition-colors cursor-pointer">
+          <svg id="refreshIcon" class="w-3.5 h-3.5 text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <polyline points="21 3 21 9 15 9" />
+          </svg>
+          <span>Refresh status</span>
+        </button>
+        <button onclick="showToast('More application actions opened')"
+          class="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-[#0f1726] hover:bg-[#152036] border border-[#1e2a3f] text-slate-300 transition-colors cursor-pointer"
+          aria-label="More options">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="5" cy="12" r="1.6" />
+            <circle cx="12" cy="12" r="1.6" />
+            <circle cx="19" cy="12" r="1.6" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- ================================================================= -->
+      <!-- 3. APPLICATION SUMMARY HEADER ROW                                 -->
+      <!-- ================================================================= -->
+      <section class="flex flex-col xl:flex-row xl:items-center justify-between gap-5 mb-6">
+        <!-- Left: VS Code Icon + Title & Description -->
+        <div class="flex flex-col sm:flex-row sm:items-center gap-4 min-w-0">
+          <!-- Rounded Square VS Code Icon Container -->
+          <div
+            class="w-[74px] h-[74px] sm:w-[82px] sm:h-[82px] rounded-2xl bg-[#0c1422] border border-[#1e2a3f] flex items-center justify-center shrink-0 shadow-lg">
+            <!-- Visual Studio Code SVG Logo -->
+            <svg class="w-11 h-11 sm:w-12 sm:h-12" viewBox="0 0 100 100" fill="none">
+              <path
+                d="M72.5 8.2c-1.4-.7-3.1-.5-4.3.5L29.1 44.3 13.7 32.6c-1.1-.8-2.6-.7-3.5.2l-5 4.5c-1.1 1-1.1 2.7 0 3.7L18.9 53 5.2 65c-1.1 1-1.1 2.7 0 3.7l5 4.5c.9.8 2.4.9 3.5.2l15.4-11.7 39.1 35.6c1.2 1 2.9 1.2 4.3.5l16.9-8.1c1.7-.8 2.8-2.5 2.8-4.4V20.7c0-1.9-1.1-3.6-2.8-4.4L72.5 8.2z"
+                fill="#0065A9" />
+              <path d="M72.5 8.2l16.9 8.1c1.7.8 2.8 2.5 2.8 4.4v64.6c0 1.9-1.1 3.6-2.8 4.4l-16.9 8.1V8.2z"
+                fill="#1F9CF0" />
+              <path
+                d="M68.2 8.7L29.1 44.3 13.7 32.6c-1.1-.8-2.6-.7-3.5.2l-5 4.5c-1.1 1-1.1 2.7 0 3.7L18.9 53 5.2 65c-1.1 1-1.1 2.7 0 3.7l5 4.5c.9.8 2.4.9 3.5.2l15.4-11.7 39.1 35.6c1.2 1 2.9 1.2 4.3.5V8.2c-1.4-.7-3.1-.5-4.3.5zM72.5 34.4v37.2L47.1 53l25.4-18.6z"
+                fill="#007ACC" />
+              <path d="M72.5 34.4L47.1 53l25.4 18.6V34.4z" fill="#061428" fill-opacity="0.16" />
+            </svg>
+          </div>
+
+          <div class="min-w-0">
+            <h2 class="text-[22px] sm:text-[24px] font-bold text-white tracking-tight leading-snug">
+              Visual Studio Code
+            </h2>
+            <div class="mt-1.5 mb-2 flex items-center flex-wrap gap-2">
+              <span id="heroStatusBadge"
+                class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-medium bg-[#0e2240] text-[#60a5fa] border border-[#1d4ed8]/40 transition-colors">
+                <span id="heroStatusText">Currently throttled by NetGuard</span>
+                <svg class="w-3.5 h-3.5 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="2">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 16v-4M12 8h.01" stroke-linecap="round" />
+                </svg>
+              </span>
+            </div>
+            <p class="text-[13px] text-slate-400 leading-relaxed max-w-[430px]">
+              NetGuard has detected network activity that requires your attention. Investigate the issues below and take
+              action.
+            </p>
+          </div>
+        </div>
+
+        <!-- Right: 3 Compact Stat Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 xl:shrink-0">
+          <!-- Stat Card A: Outstanding Issues -->
+          <div id="statIssuesCard"
+            class="amber-glow rounded-xl bg-[#0f1726] border border-[#d97706]/50 px-4 py-3.5 min-w-[160px] transition-all">
+            <div id="outstandingCount" class="text-[24px] font-bold text-[#f59e0b] leading-none mb-1.5">2</div>
+            <div id="outstandingLabel" class="text-[12.5px] font-semibold text-[#f59e0b]">Outstanding issues</div>
+            <div class="mt-1.5 flex items-center gap-1 text-[11.5px] text-slate-400">
+              <span id="outstandingSubtext">Require attention</span>
+              <svg class="w-3.5 h-3.5 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 16v-4M12 8h.01" stroke-linecap="round" />
+              </svg>
+            </div>
+          </div>
+
+          <!-- Stat Card B: Current Policy -->
+          <div class="rounded-xl bg-[#0f1726] border border-[#1e2a3f] px-4 py-3.5 min-w-[165px]">
+            <div class="flex items-center gap-1.5 mb-1">
+              <svg id="statPolicyIcon" class="w-4 h-4 text-[#22c55e] shrink-0" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+                <path d="M12 2.5L4.5 5.9v5.3c0 4.9 3.2 9.3 7.5 10.5 4.3-1.2 7.5-5.6 7.5-10.5V5.9L12 2.5z" />
+                <path d="M9 12l2 2 4-4" stroke-linecap="round" />
+              </svg>
+              <span id="statPolicyTitle" class="text-[13.5px] font-semibold text-[#22c55e]">Keep throttled</span>
+            </div>
+            <div class="text-[12px] font-medium text-slate-300">Current policy</div>
+            <div id="statPolicySubtext" class="mt-1 text-[11.5px] text-slate-400 leading-snug">
+              Automatic restriction is active
+            </div>
+          </div>
+
+          <!-- Stat Card C: First Detected -->
+          <div class="rounded-xl bg-[#0f1726] border border-[#1e2a3f] px-4 py-3.5 min-w-[165px]">
+            <div class="flex items-center gap-1.5 mb-1">
+              <svg class="w-4 h-4 text-slate-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2" />
+                <line x1="16" y1="2" x2="16" y2="6" />
+                <line x1="8" y1="2" x2="8" y2="6" />
+                <line x1="3" y1="10" x2="21" y2="10" />
+              </svg>
+              <span class="text-[13px] font-semibold text-white">Since Dec 18, 2026</span>
+            </div>
+            <div class="text-[12px] text-slate-400">First detected</div>
+            <div class="mt-1 text-[12px] font-medium text-slate-200">5 days ago</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- 4. MAIN 2-COLUMN CONTENT GRID (68% left / 32% right)              -->
+      <!-- ================================================================= -->
+      <section class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+        <!-- =============================================================== -->
+        <!-- LEFT COLUMN (approx 68% -> lg:col-span-8)                       -->
+        <!-- =============================================================== -->
+        <div class="lg:col-span-8 rounded-xl bg-[#0f1726] border border-[#1e2a3f] overflow-hidden">
+          <!-- Card Header -->
+          <div class="px-5 pt-5 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div class="flex items-center gap-2.5">
+                <h3 class="text-[15.5px] font-semibold text-white">Issues requiring attention</h3>
+                <span id="issuesHeaderBadge"
+                  class="inline-flex items-center justify-center min-w-[22px] h-[20px] px-1.5 rounded-full text-[11.5px] font-semibold bg-[#f59e0b]/15 text-[#f59e0b] border border-[#f59e0b]/35">
+                  2
+                </span>
+              </div>
+              <p class="mt-1 text-[12.5px] text-slate-400">
+                Investigate each issue and complete the recommended steps.
+              </p>
+            </div>
+
+            <button id="expandAllBtn" onclick="toggleExpandAll()"
+              class="inline-flex items-center gap-2 text-[12.5px] font-medium text-slate-300 hover:text-white transition-colors self-start sm:self-center cursor-pointer">
+              <span id="expandAllLabel">Expand all</span>
+              <span class="w-5 h-5 rounded border border-[#2a3954] bg-[#0c1422] flex items-center justify-center">
+                <svg class="w-3 h-3 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="15 3 21 3 21 9" />
+                  <polyline points="9 21 3 21 3 15" />
+                  <line x1="21" y1="3" x2="14" y2="10" />
+                  <line x1="3" y1="21" x2="10" y2="14" />
+                </svg>
+              </span>
+            </button>
+          </div>
+
+          <!-- Issues Accordion List -->
+          <div class="px-5 pb-4 space-y-3.5">
+
+            <!-- ACCORDION CARD 1: Application updates (Expanded by default) -->
+            <div id="issue-card-1"
+              class="rounded-xl bg-[#0b1220] border border-[#1e2a3f] overflow-hidden transition-all">
+              <!-- Accordion Header -->
+              <button onclick="toggleIssue(1)"
+                class="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#10192b] transition-colors cursor-pointer"
+                aria-expanded="true" id="issue-toggle-1">
+                <div class="flex items-center gap-3.5 min-w-0">
+                  <!-- Orange Cloud with Up Arrow Icon -->
+                  <div class="w-9 h-9 rounded-lg bg-[#f59e0b]/10 flex items-center justify-center shrink-0">
+                    <svg class="w-6 h-6 text-[#f59e0b]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                      stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+                      <path d="M12 16v-5" />
+                      <path d="m9.5 13.5 2.5-2.5 2.5 2.5" />
+                    </svg>
+                  </div>
+                  <div class="min-w-0">
+                    <div class="text-[14px] font-semibold text-white">Application updates</div>
+                    <div class="text-[12px] text-slate-400 truncate">Update-related network activity needs
+                      investigation.</div>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-3 shrink-0">
+                  <span id="issue-status-badge-1"
+                    class="px-2.5 py-1 rounded-md text-[11.5px] font-medium bg-[#d97706]/15 text-[#f59e0b] border border-[#d97706]/35">
+                    Needs attention
+                  </span>
+                  <svg id="issue-chevron-1" class="w-4 h-4 text-slate-400 transition-transform duration-200 rotate-180"
+                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </div>
+              </button>
+
+              <!-- Accordion Body (Expanded) -->
+              <div id="issue-body-1" class="accordion-content open">
+                <div class="accordion-inner">
+                  <div class="px-4 sm:px-5 pb-5 pt-4 border-t border-[#1a2436] grid grid-cols-1 md:grid-cols-12 gap-5">
+
+                    <!-- Inner Col 1: What's happening? -->
+                    <div class="md:col-span-3 flex flex-col justify-between md:border-r md:border-[#1a2436] md:pr-4">
+                      <div>
+                        <h4 class="text-[12.5px] font-semibold text-white mb-2">What's happening?</h4>
+                        <p class="text-[12.5px] text-slate-400 leading-relaxed">
+                          VS Code is communicating with update service infrastructure to check for and download
+                          application updates.
+                        </p>
+                      </div>
+                      <div class="mt-5 md:mt-6">
+                        <div class="text-[11.5px] font-medium text-slate-400 mb-1.5">Impact</div>
+                        <span
+                          class="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#d97706]/10 text-[#f59e0b] border border-[#d97706]/35">
+                          Contributes to network usage
+                        </span>
+                      </div>
+                    </div>
+
+                    <!-- Inner Col 2: What NetGuard found -->
+                    <div class="md:col-span-4 md:border-r md:border-[#1a2436] md:pr-4">
+                      <h4 class="text-[12.5px] font-semibold text-white mb-2.5">What NetGuard found</h4>
+                      <div class="space-y-2">
+                        <!-- Sub-card 1 -->
+                        <div class="p-3 rounded-lg bg-[#0f1726] border border-[#1e2a3f] flex items-start gap-2.5">
+                          <svg class="w-4 h-4 text-slate-400 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="1.7">
+                            <circle cx="12" cy="12" r="9" />
+                            <path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+                          </svg>
+                          <div class="min-w-0">
+                            <div class="text-[12px] font-semibold text-white break-all">update.code.visualstudio.com
+                            </div>
+                            <div class="text-[11.5px] text-slate-400 mt-0.5">151.101.1.69</div>
+                            <span
+                              class="inline-block mt-1.5 px-2 py-0.5 rounded bg-[#162033] border border-[#24324b] text-[10.5px] font-medium text-slate-300">
+                              HTTPS 443
+                            </span>
+                          </div>
+                        </div>
+
+                        <!-- Sub-card 2 -->
+                        <div class="p-3 rounded-lg bg-[#0f1726] border border-[#1e2a3f] flex items-start gap-2.5">
+                          <svg class="w-4 h-4 text-slate-400 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
+                            <line x1="7" y1="7" x2="7.01" y2="7" />
+                          </svg>
+                          <div>
+                            <div class="text-[12px] font-semibold text-white">Purpose</div>
+                            <div class="text-[11.5px] text-slate-400 mt-0.5">VS Code update service</div>
+                          </div>
+                        </div>
+
+                        <!-- Sub-card 3 -->
+                        <div class="p-3 rounded-lg bg-[#0f1726] border border-[#1e2a3f] flex items-start gap-2.5">
+                          <svg class="w-4 h-4 text-slate-400 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+                            <path d="M12 2.5L4.5 5.9v5.3c0 4.9 3.2 9.3 7.5 10.5 4.3-1.2 7.5-5.6 7.5-10.5V5.9L12 2.5z" />
+                            <path d="M9 12l2 2 4-4" stroke-linecap="round" />
+                          </svg>
+                          <div>
+                            <div class="text-[12px] font-semibold text-white">Why it matters</div>
+                            <div class="text-[11.5px] text-slate-400 mt-0.5 leading-snug">
+                              These requests occur regularly and contribute to background data usage.
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Inner Col 3: Recommended steps -->
+                    <div class="md:col-span-5 flex flex-col justify-between">
+                      <div>
+                        <div class="flex items-center justify-between mb-2.5">
+                          <h4 class="text-[12.5px] font-semibold text-white">Recommended steps</h4>
+                          <span id="steps-count-1" class="text-[11.5px] font-medium text-[#f59e0b]">2 of 2
+                            pending</span>
+                        </div>
+
+                        <div class="space-y-2">
+                          <!-- Step 1 -->
+                          <div
+                            class="p-3 rounded-lg bg-[#0f1726] border border-[#1e2a3f] flex items-center justify-between gap-2.5">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                              <span id="step-circle-1-1"
+                                class="w-5 h-5 rounded-full bg-[#d97706]/20 border border-[#f59e0b]/60 text-[#f59e0b] text-[11px] font-bold flex items-center justify-center shrink-0">
+                                1
+                              </span>
+                              <div class="min-w-0">
+                                <div class="text-[12.5px] font-semibold text-white leading-tight">Open VS Code settings
+                                </div>
+                                <div class="text-[11px] text-slate-400 mt-0.5">Navigate to the application settings.
+                                </div>
+                              </div>
+                            </div>
+                            <button id="step-btn-1-1" onclick="toggleStep(1, 1)"
+                              class="px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#182338] border border-[#2a3954] text-slate-300 hover:bg-[#1e2c46] transition-colors shrink-0 cursor-pointer">
+                              Pending
+                            </button>
+                          </div>
+
+                          <!-- Step 2 -->
+                          <div
+                            class="p-3 rounded-lg bg-[#0f1726] border border-[#1e2a3f] flex items-center justify-between gap-2.5">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                              <span id="step-circle-1-2"
+                                class="w-5 h-5 rounded-full bg-[#d97706]/20 border border-[#f59e0b]/60 text-[#f59e0b] text-[11px] font-bold flex items-center justify-center shrink-0">
+                                2
+                              </span>
+                              <div class="min-w-0">
+                                <div class="text-[12.5px] font-semibold text-white leading-tight">Search for update
+                                </div>
+                                <div class="text-[11px] text-slate-400 mt-0.5 leading-snug">Review the update-related
+                                  preferences and configure as needed.</div>
+                              </div>
+                            </div>
+                            <button id="step-btn-1-2" onclick="toggleStep(1, 2)"
+                              class="px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#182338] border border-[#2a3954] text-slate-300 hover:bg-[#1e2c46] transition-colors shrink-0 cursor-pointer">
+                              Pending
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <!-- Action Box -->
+                      <div class="mt-3 p-3.5 rounded-lg bg-[#0f1726] border border-[#1e2a3f] flex flex-col gap-3">
+                        <div>
+                          <div class="text-[12px] font-semibold text-white">
+                            Have you completed these steps?
+                          </div>
+                          <div class="text-[11px] text-slate-400 mt-0.5 leading-snug">
+                            Mark this issue as resolved when you've addressed the recommended actions.
+                          </div>
+                        </div>
+
+                        <button id="resolve-btn-1" onclick="toggleResolve(1)"
+                          class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#16a34a] hover:bg-[#15803d] text-white text-[12px] font-medium w-full sm:w-auto sm:self-end transition-colors cursor-pointer shadow-sm">
+                          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2.5">
+                            <polyline points="20 6 9 17 4 12" />
+                          </svg>
+                          <span>Mark as resolved</span>
+                        </button>
+                      </div>
+                    </div>
+
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- ACCORDION CARD 2: Extension updates (Collapsed by default) -->
+            <div id="issue-card-2"
+              class="rounded-xl bg-[#0b1220] border border-[#1e2a3f] overflow-hidden transition-all">
+              <!-- Accordion Header -->
+              <button onclick="toggleIssue(2)"
+                class="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#10192b] transition-colors cursor-pointer"
+                aria-expanded="false" id="issue-toggle-2">
+                <div class="flex items-center gap-3.5 min-w-0">
+                  <!-- Purple Puzzle Piece Icon -->
+                  <div class="w-9 h-9 rounded-lg bg-[#8b5cf6]/10 flex items-center justify-center shrink-0">
+                    <svg class="w-5 h-5 text-[#a855f7]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                      stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <path
+                        d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z" />
+                    </svg>
+                  </div>
+                  <div class="min-w-0">
+                    <div class="text-[14px] font-semibold text-white">Extension updates</div>
+                    <div class="text-[12px] text-slate-400 truncate">VS Code is checking for extension updates.</div>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-3 shrink-0">
+                  <span id="issue-status-badge-2"
+                    class="px-2.5 py-1 rounded-md text-[11.5px] font-medium bg-[#8b5cf6]/15 text-[#c084fc] border border-[#8b5cf6]/35">
+                    Needs attention
+                  </span>
+                  <svg id="issue-chevron-2" class="w-4 h-4 text-slate-400 transition-transform duration-200"
+                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </div>
+              </button>
+
+              <!-- Accordion Body (Collapsed by default) -->
+              <div id="issue-body-2" class="accordion-content">
+                <div class="accordion-inner">
+                  <div class="px-4 sm:px-5 pb-5 pt-4 border-t border-[#1a2436] grid grid-cols-1 md:grid-cols-12 gap-5">
+
+                    <!-- Inner Col 1: What's happening? -->
+                    <div class="md:col-span-3 flex flex-col justify-between md:border-r md:border-[#1a2436] md:pr-4">
+                      <div>
+                        <h4 class="text-[12.5px] font-semibold text-white mb-2">What's happening?</h4>
+                        <p class="text-[12.5px] text-slate-400 leading-relaxed">
+                          Installed extensions are periodically querying the VS Code Marketplace to verify version
+                          compatibility and fetch new releases.
+                        </p>
+                      </div>
+                      <div class="mt-5 md:mt-6">
+                        <div class="text-[11.5px] font-medium text-slate-400 mb-1.5">Impact</div>
+                        <span
+                          class="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#8b5cf6]/10 text-[#c084fc] border border-[#8b5cf6]/35">
+                          Background polling
+                        </span>
+                      </div>
+                    </div>
+
+                    <!-- Inner Col 2: What NetGuard found -->
+                    <div class="md:col-span-4 md:border-r md:border-[#1a2436] md:pr-4">
+                      <h4 class="text-[12.5px] font-semibold text-white mb-2.5">What NetGuard found</h4>
+                      <div class="space-y-2">
+                        <div class="p-3 rounded-lg bg-[#0f1726] border border-[#1e2a3f] flex items-start gap-2.5">
+                          <svg class="w-4 h-4 text-slate-400 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="1.7">
+                            <circle cx="12" cy="12" r="9" />
+                            <path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+                          </svg>
+                          <div class="min-w-0">
+                            <div class="text-[12px] font-semibold text-white break-all">marketplace.visualstudio.com
+                            </div>
+                            <div class="text-[11.5px] text-slate-400 mt-0.5">13.107.42.18</div>
+                            <span
+                              class="inline-block mt-1.5 px-2 py-0.5 rounded bg-[#162033] border border-[#24324b] text-[10.5px] font-medium text-slate-300">
+                              HTTPS 443
+                            </span>
+                          </div>
+                        </div>
+
+                        <div class="p-3 rounded-lg bg-[#0f1726] border border-[#1e2a3f] flex items-start gap-2.5">
+                          <svg class="w-4 h-4 text-slate-400 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
+                            <line x1="7" y1="7" x2="7.01" y2="7" />
+                          </svg>
+                          <div>
+                            <div class="text-[12px] font-semibold text-white">Purpose</div>
+                            <div class="text-[11.5px] text-slate-400 mt-0.5">Extension marketplace checks</div>
+                          </div>
+                        </div>
+
+                        <div class="p-3 rounded-lg bg-[#0f1726] border border-[#1e2a3f] flex items-start gap-2.5">
+                          <svg class="w-4 h-4 text-slate-400 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+                            <path d="M12 2.5L4.5 5.9v5.3c0 4.9 3.2 9.3 7.5 10.5 4.3-1.2 7.5-5.6 7.5-10.5V5.9L12 2.5z" />
+                            <path d="M9 12l2 2 4-4" stroke-linecap="round" />
+                          </svg>
+                          <div>
+                            <div class="text-[12px] font-semibold text-white">Why it matters</div>
+                            <div class="text-[11.5px] text-slate-400 mt-0.5 leading-snug">
+                              Large extension packs can download frequent updates in the background without user
+                              prompts.
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Inner Col 3: Recommended steps -->
+                    <div class="md:col-span-5 flex flex-col justify-between">
+                      <div>
+                        <div class="flex items-center justify-between mb-2.5">
+                          <h4 class="text-[12.5px] font-semibold text-white">Recommended steps</h4>
+                          <span id="steps-count-2" class="text-[11.5px] font-medium text-[#c084fc]">2 of 2
+                            pending</span>
+                        </div>
+
+                        <div class="space-y-2">
+                          <div
+                            class="p-3 rounded-lg bg-[#0f1726] border border-[#1e2a3f] flex items-center justify-between gap-2.5">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                              <span id="step-circle-2-1"
+                                class="w-5 h-5 rounded-full bg-[#8b5cf6]/20 border border-[#a855f7]/60 text-[#c084fc] text-[11px] font-bold flex items-center justify-center shrink-0">
+                                1
+                              </span>
+                              <div class="min-w-0">
+                                <div class="text-[12.5px] font-semibold text-white leading-tight">Open Extensions view
+                                </div>
+                                <div class="text-[11px] text-slate-400 mt-0.5">Review installed extensions in VS Code.
+                                </div>
+                              </div>
+                            </div>
+                            <button id="step-btn-2-1" onclick="toggleStep(2, 1)"
+                              class="px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#182338] border border-[#2a3954] text-slate-300 hover:bg-[#1e2c46] transition-colors shrink-0 cursor-pointer">
+                              Pending
+                            </button>
+                          </div>
+
+                          <div
+                            class="p-3 rounded-lg bg-[#0f1726] border border-[#1e2a3f] flex items-center justify-between gap-2.5">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                              <span id="step-circle-2-2"
+                                class="w-5 h-5 rounded-full bg-[#8b5cf6]/20 border border-[#a855f7]/60 text-[#c084fc] text-[11px] font-bold flex items-center justify-center shrink-0">
+                                2
+                              </span>
+                              <div class="min-w-0">
+                                <div class="text-[12.5px] font-semibold text-white leading-tight">Disable auto-update
+                                </div>
+                                <div class="text-[11px] text-slate-400 mt-0.5 leading-snug">Set extensions.autoUpdate to
+                                  false if on a metered connection.</div>
+                              </div>
+                            </div>
+                            <button id="step-btn-2-2" onclick="toggleStep(2, 2)"
+                              class="px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#182338] border border-[#2a3954] text-slate-300 hover:bg-[#1e2c46] transition-colors shrink-0 cursor-pointer">
+                              Pending
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <!-- Action Box -->
+                      <div
+                        class="mt-3 p-3.5 rounded-lg bg-[#0f1726] border border-[#1e2a3f] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <div class="text-[12px] font-semibold text-white">Have you completed these steps?</div>
+                          <div class="text-[11px] text-slate-400 mt-0.5 leading-snug">
+                            Mark this issue as resolved when you've addressed the recommended actions.
+                          </div>
+                        </div>
+                        <button id="resolve-btn-2" onclick="toggleResolve(2)"
+                          class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#16a34a] hover:bg-[#15803d] text-white text-[12px] font-medium shrink-0 transition-colors cursor-pointer shadow-sm">
+                          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="20 6 9 17 4 12" />
+                          </svg>
+                          <span>Mark as resolved</span>
+                        </button>
+                      </div>
+                    </div>
+
+                  </div>
+                </div>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- Footer Bar inside Left Card -->
+          <div
+            class="px-5 py-3.5 border-t border-[#1a2436] bg-[#0c1322] flex flex-wrap items-center gap-2 text-[12.5px]">
+            <svg class="w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.8">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 16v-4M12 8h.01" stroke-linecap="round" />
+            </svg>
+            <span class="text-slate-400">Resolved issues are moved to history.</span>
+            <a href="#" onclick="showToast('Opened Resolution History'); return false;"
+              class="inline-flex items-center gap-1 font-medium text-[#3b82f6] hover:text-[#60a5fa] transition-colors">
+              <span>View resolution history</span>
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </a>
+          </div>
+        </div>
+
+        <!-- =============================================================== -->
+        <!-- RIGHT COLUMN (approx 32% -> lg:col-span-4)                      -->
+        <!-- =============================================================== -->
+        <div class="lg:col-span-4 space-y-5">
+
+          <!-- Card 1: Application policy -->
+          <div class="rounded-xl bg-[#0f1726] border border-[#1e2a3f] p-5">
+            <h3 class="text-[15.5px] font-semibold text-white">Application policy</h3>
+            <p class="mt-1 text-[12.5px] text-slate-400 leading-relaxed flex items-start gap-1.5">
+              <span>Choose how NetGuard handles network access for this application.</span>
+              <svg class="w-3.5 h-3.5 text-slate-500 shrink-0 mt-1" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 16v-4M12 8h.01" stroke-linecap="round" />
+              </svg>
+            </p>
+
+            <!-- 3 Selectable Option Cards -->
+            <div class="mt-4 space-y-2.5">
+              <!-- Option 1: Keep throttled (Selected by default) -->
+              <button type="button" id="policy-keep" onclick="selectPolicy('keep')"
+                class="policy-card w-full text-left p-3.5 rounded-xl bg-[#0c2119] border border-[#22c55e]/60 green-policy-glow cursor-pointer">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <div class="text-[13.5px] font-semibold text-white">Keep throttled</div>
+                    <p class="mt-1 text-[12px] text-slate-300/80 leading-snug">
+                      Continue applying the current automatic restriction.
+                    </p>
+                  </div>
+                  <div id="policy-icon-keep" class="shrink-0 mt-0.5">
+                    <!-- Green Circle Check Icon -->
+                    <svg class="w-5 h-5 text-[#22c55e]" viewBox="0 0 24 24" fill="#22c55e">
+                      <circle cx="12" cy="12" r="10" />
+                      <path d="M8 12.5l2.5 2.5 5.5-5.5" fill="none" stroke="#052e16" stroke-width="2.4"
+                        stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </div>
+                </div>
+                <div id="policy-badge-keep" class="mt-2.5">
+                  <span
+                    class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#16a34a]/20 text-[#4ade80] border border-[#22c55e]/35">
+                    Current policy
+                  </span>
+                </div>
+              </button>
+
+              <!-- Option 2: Temporarily allow -->
+              <button type="button" id="policy-temp" onclick="selectPolicy('temp')"
+                class="policy-card w-full text-left p-3.5 rounded-xl bg-[#0b1220] border border-[#1e2a3f] hover:border-[#2e3f5c] cursor-pointer">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <div class="text-[13.5px] font-semibold text-white">Temporarily allow</div>
+                    <p class="mt-1 text-[12px] text-slate-400 leading-snug">
+                      Allow normal network access for a limited time.
+                    </p>
+                  </div>
+                  <div id="policy-icon-temp" class="shrink-0 mt-0.5 text-slate-400">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                      stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M12 7v5l3 2" />
+                    </svg>
+                  </div>
+                </div>
+                <div id="policy-badge-temp" class="mt-2.5 hidden">
+                  <span
+                    class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#1d74f5]/20 text-[#60a5fa] border border-[#1d74f5]/40">
+                    Current policy
+                  </span>
+                </div>
+              </button>
+
+              <!-- Option 3: Always allow -->
+              <button type="button" id="policy-always" onclick="selectPolicy('always')"
+                class="policy-card w-full text-left p-3.5 rounded-xl bg-[#0b1220] border border-[#1e2a3f] hover:border-[#2e3f5c] cursor-pointer">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <div class="text-[13.5px] font-semibold text-white">Always allow</div>
+                    <p class="mt-1 text-[12px] text-slate-400 leading-snug">
+                      Exclude this application from automatic throttling.
+                    </p>
+                  </div>
+                  <div id="policy-icon-always" class="shrink-0 mt-0.5 text-slate-400">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                      stroke-linejoin="round">
+                      <path d="M12 2.5L4.5 5.9v5.3c0 4.9 3.2 9.3 7.5 10.5 4.3-1.2 7.5-5.6 7.5-10.5V5.9L12 2.5z" />
+                      <path d="M9 12l2 2 4-4" stroke-linecap="round" />
+                    </svg>
+                  </div>
+                </div>
+                <div id="policy-badge-always" class="mt-2.5 hidden">
+                  <span
+                    class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#16a34a]/20 text-[#4ade80] border border-[#22c55e]/35">
+                    Current policy
+                  </span>
+                </div>
+              </button>
+            </div>
+
+            <!-- Info Note Box at Bottom -->
+            <div class="mt-4 p-3 rounded-lg bg-[#0b1220] border border-[#1e2a3f] flex items-start gap-2.5">
+              <svg class="w-4 h-4 text-slate-400 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="1.8">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 16v-4M12 8h.01" stroke-linecap="round" />
+              </svg>
+              <span class="text-[11.5px] text-slate-400 leading-snug">
+                Policy changes apply to the entire application, not individual destinations.
+              </span>
+            </div>
+          </div>
+
+          <!-- Card 2: Context -->
+          <div class="rounded-xl bg-[#0f1726] border border-[#1e2a3f] p-5">
+            <h3 class="text-[15px] font-semibold text-white mb-4">Context</h3>
+
+            <div class="space-y-4">
+              <!-- Context Item 1 -->
+              <div class="flex items-start gap-3">
+                <svg class="w-4 h-4 text-slate-400 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 7v5l3 2" />
+                </svg>
+                <div>
+                  <div class="text-[12.5px] font-semibold text-white">Automatic throttling enabled</div>
+                  <div class="text-[12px] text-slate-400 mt-0.5">Dec 18, 2026 at 09:42 AM</div>
+                </div>
+              </div>
+
+              <!-- Context Item 2 -->
+              <div class="flex items-start gap-3">
+                <svg class="w-4 h-4 text-slate-400 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 7v5l3 2" />
+                </svg>
+                <div>
+                  <div class="text-[12.5px] font-semibold text-white">Detected by</div>
+                  <div class="text-[12px] text-slate-400 mt-0.5">Data Saver &bull; Update detection</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- View activity link -->
+            <div class="mt-5 pt-3 border-t border-[#1a2436]">
+              <a href="#" onclick="showToast('Opened VS Code network activity log'); return false;"
+                class="flex items-center justify-between text-[13px] font-medium text-[#3b82f6] hover:text-[#60a5fa] transition-colors">
+                <span>View activity</span>
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
+              </a>
+            </div>
+          </div>
+
+        </div>
+      </section>
+    </main>
   </div>
 
+  <!-- Toast Notification (replaces alert()) -->
+  <div id="toast"
+    class="fixed bottom-5 right-5 z-50 toast-enter transition-all duration-200 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-[#111c30] border border-[#243554] shadow-2xl text-[12.5px] font-medium text-slate-100">
+    <span class="w-2 h-2 rounded-full bg-[#3b82f6]"></span>
+    <span id="toastMessage">Status updated</span>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- INTERACTIVE JAVASCRIPT                                                -->
+  <!-- ===================================================================== -->
   <script>
-    (() => {
-      const evidenceScenarios = {
-        spike: {
-          category: 'Spike',
-          pills: [
-            { label: 'Peak rate', value: '1.8 MiB/s' },
-            { label: 'Transferred', value: '18.4 MiB' },
-            { label: 'App state', value: 'Foreground Surge' }
-          ],
-          explanation: 'Visual Studio Code produced a short burst well above its recent rate while in the foreground. This is unusual for the app, but bursts can be normal downloads and are not evidence of malicious activity.',
-          summary: 'Peak rate reached 1.8 MiB/s and stayed well above this app’s recent rate for a few seconds. A foreground surge is unusual for the app, not evidence of malicious activity.'
-        },
-        highBandwidth: {
-          category: 'High Bandwidth',
-          pills: [
-            { label: 'Sustained floor', value: '≥ 2.0 MiB/s' },
-            { label: 'Peak rate', value: '6.4 MiB/s' },
-            { label: 'Duration · volume', value: '42 s · 194 MiB' },
-            { label: 'App state', value: 'Background' }
-          ],
-          explanation: 'Visual Studio Code sustained a heavy transfer above the high-bandwidth floor. Large downloads can be normal; the event is surfaced because sustained throughput can matter on a metered connection.',
-          summary: 'Throughput stayed at or above 2.0 MiB/s for 42 seconds. Heavy downloads can be normal, but are worth noticing on a metered connection.'
-        },
-        background: {
-          category: 'Background Usage',
-          pills: [
-            { label: 'Background volume', value: '34.2 MiB' },
-            { label: 'Background share', value: '94%' },
-            { label: 'Peak rate', value: '1.1 MiB/s' },
-            { label: 'Window', value: '5 minutes' }
-          ],
-          explanation: 'Visual Studio Code moved a notable amount of data while it was not in the foreground. Background sync and updates can be expected, but this use is easy to miss on a limited data plan.',
-          summary: 'Transferred 34.2 MiB over a 5-minute window while unfocused; 94% of the observed app traffic was in the background.'
-        },
-        consumption: {
-          category: 'Data Consumption',
-          pills: [
-            { label: 'Consumed', value: '54.8 MiB' },
-            { label: 'Window', value: '90 seconds' },
-            { label: 'Peak rate', value: '1.4 MiB/s' },
-            { label: 'Severity', value: 'Critical · from 25 MiB warning', tone: 'severity-critical' }
-          ],
-          explanation: 'Visual Studio Code crossed the app-level critical data-volume threshold within the rolling window. This event is about total data consumed, even when throughput is not continuously high.',
-          summary: 'Crossed the 50 MiB critical volume threshold within 90 seconds, escalating from the 25 MiB warning. This measures data volume, not whether the traffic is harmful.'
-        }
-      };
+    // Application State
+    const state = {
+      expanded: { 1: true, 2: false },
+      resolved: { 1: false, 2: false },
+      steps: {
+        1: { 1: false, 2: false },
+        2: { 1: false, 2: false },
+      },
+      policy: 'keep',
+    };
 
-      const messages = {
-        'allow-updates': {
-          title: 'Allow Visual Studio Code updates?',
-          text: 'Create an application allow rule so the update or download can finish. The pinned rule remains until you remove it.',
-          confirm: 'Always allow',
-          status: 'Always allowed',
-          stateText: 'Allowed - persistent rule',
-          rate: 'Unrestricted',
-          action: 'A persistent allow rule is active. NetGuard will continue to monitor for other data decisions.'
-        },
-        'allow-temporary': {
-          title: 'Allow this flow for 60 minutes?',
-          text: 'This flow will pause the restriction for 60 minutes. Other transfers for this application remain checked.',
-          confirm: 'Allow for 60 minutes',
-          status: 'Temporary allowance',
-          stateText: 'Allowed for 60 minutes',
-          rate: 'Unrestricted',
-          action: 'This flow is allowed for 60 minutes. The 50 KiB/s limit will return if the flow remains notable.'
-        },
-        'keep-throttled': {
-          title: 'Keep Visual Studio Code throttled?',
-          text: 'The current 50 KiB/s bandwidth restriction will remain in place while you investigate.',
-          confirm: 'Keep throttled',
-          status: 'Throttled',
-          stateText: 'Throttled - capped at 50 KiB/s',
-          rate: '50 KiB/s',
-          action: 'NetGuard kept the throttle. Your files and application settings were not changed.'
-        }
-      };
+    let toastTimer = null;
 
-      let pendingAction = null;
-      let toastTimer;
-      const backdrop = document.getElementById('modalBackdrop');
+    function showToast(message) {
       const toast = document.getElementById('toast');
+      const msgEl = document.getElementById('toastMessage');
+      msgEl.textContent = message;
+      toast.classList.remove('toast-enter');
+      toast.classList.add('toast-visible');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.remove('toast-visible');
+        toast.classList.add('toast-enter');
+      }, 2400);
+    }
 
-      function renderEvidence(category) {
-        const scenario = evidenceScenarios[category];
-        const pills = document.getElementById('evidencePills');
-        document.getElementById('eventCategory').textContent = scenario.category;
-        document.getElementById('triggerSummary').textContent = scenario.summary;
-        document.getElementById('explanationBody').textContent = scenario.explanation;
-        pills.replaceChildren(...scenario.pills.map(item => {
-          const pill = document.createElement('div');
-          pill.className = 'evidence-pill';
-          const label = document.createElement('span');
-          label.className = 'evidence-label';
-          label.textContent = item.label;
-          const value = document.createElement('strong');
-          value.className = `evidence-value${item.tone ? ` ${item.tone}` : ''}`;
-          value.textContent = item.value;
-          pill.append(label, value);
-          return pill;
-        }));
+    function toggleMobileSidebar(open) {
+      const sidebar = document.getElementById('sidebar');
+      const backdrop = document.getElementById('sidebarBackdrop');
+      if (open) {
+        sidebar.classList.remove('-translate-x-full');
+        backdrop.classList.remove('hidden');
+      } else {
+        sidebar.classList.add('-translate-x-full');
+        backdrop.classList.add('hidden');
+      }
+    }
+
+    function handleRefresh() {
+      const icon = document.getElementById('refreshIcon');
+      icon.classList.remove('spin-anim');
+      void icon.offsetWidth; // trigger reflow
+      icon.classList.add('spin-anim');
+      showToast('NetGuard status refreshed');
+    }
+
+    // Accordion Toggle
+    function toggleIssue(id) {
+      state.expanded[id] = !state.expanded[id];
+      const body = document.getElementById(`issue-body-${id}`);
+      const chevron = document.getElementById(`issue-chevron-${id}`);
+      const toggleBtn = document.getElementById(`issue-toggle-${id}`);
+
+      if (state.expanded[id]) {
+        body.classList.add('open');
+        chevron.classList.add('rotate-180');
+        toggleBtn.setAttribute('aria-expanded', 'true');
+      } else {
+        body.classList.remove('open');
+        chevron.classList.remove('rotate-180');
+        toggleBtn.setAttribute('aria-expanded', 'false');
+      }
+      updateExpandAllLabel();
+    }
+
+    function toggleExpandAll() {
+      const allOpen = state.expanded[1] && state.expanded[2];
+      const targetState = !allOpen;
+      [1, 2].forEach((id) => {
+        if (state.expanded[id] !== targetState) {
+          toggleIssue(id);
+        }
+      });
+    }
+
+    function updateExpandAllLabel() {
+      const label = document.getElementById('expandAllLabel');
+      const allOpen = state.expanded[1] && state.expanded[2];
+      label.textContent = allOpen ? 'Collapse all' : 'Expand all';
+    }
+
+    // Toggle Individual Step (Pending <-> Done)
+    function toggleStep(issueId, stepId) {
+      state.steps[issueId][stepId] = !state.steps[issueId][stepId];
+      const done = state.steps[issueId][stepId];
+      const btn = document.getElementById(`step-btn-${issueId}-${stepId}`);
+      const circle = document.getElementById(`step-circle-${issueId}-${stepId}`);
+
+      if (done) {
+        btn.textContent = 'Done';
+        btn.className = 'px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#16a34a]/20 border border-[#22c55e]/45 text-[#4ade80] hover:bg-[#16a34a]/30 transition-colors shrink-0 cursor-pointer';
+        circle.innerHTML = '✓';
+        circle.className = 'w-5 h-5 rounded-full bg-[#16a34a]/25 border border-[#22c55e]/60 text-[#4ade80] text-[11px] font-bold flex items-center justify-center shrink-0';
+      } else {
+        btn.textContent = 'Pending';
+        btn.className = 'px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#182338] border border-[#2a3954] text-slate-300 hover:bg-[#1e2c46] transition-colors shrink-0 cursor-pointer';
+        circle.textContent = stepId;
+        if (issueId === 1) {
+          circle.className = 'w-5 h-5 rounded-full bg-[#d97706]/20 border border-[#f59e0b]/60 text-[#f59e0b] text-[11px] font-bold flex items-center justify-center shrink-0';
+        } else {
+          circle.className = 'w-5 h-5 rounded-full bg-[#8b5cf6]/20 border border-[#a855f7]/60 text-[#c084fc] text-[11px] font-bold flex items-center justify-center shrink-0';
+        }
       }
 
-      function openModal(action) {
-        pendingAction = action;
-        const item = messages[action];
-        document.getElementById('modalTitle').textContent = item.title;
-        document.getElementById('modalText').textContent = item.text;
-        document.getElementById('confirmModal').textContent = item.confirm;
-        backdrop.classList.add('open');
-        document.getElementById('confirmModal').focus();
+      // Update pending count label
+      const pendingCount = Object.values(state.steps[issueId]).filter((v) => !v).length;
+      const countEl = document.getElementById(`steps-count-${issueId}`);
+      if (pendingCount === 0) {
+        countEl.textContent = 'All steps done';
+        countEl.className = 'text-[11.5px] font-medium text-[#4ade80]';
+      } else {
+        countEl.textContent = `${pendingCount} of 2 pending`;
+        countEl.className = issueId === 1
+          ? 'text-[11.5px] font-medium text-[#f59e0b]'
+          : 'text-[11.5px] font-medium text-[#c084fc]';
+      }
+    }
+
+    // Mark Issue as Resolved / Reopen
+    function toggleResolve(issueId) {
+      state.resolved[issueId] = !state.resolved[issueId];
+      const isResolved = state.resolved[issueId];
+      const badge = document.getElementById(`issue-status-badge-${issueId}`);
+      const btn = document.getElementById(`resolve-btn-${issueId}`);
+
+      if (isResolved) {
+        badge.textContent = 'Resolved';
+        badge.className = 'px-2.5 py-1 rounded-md text-[11.5px] font-medium bg-[#16a34a]/15 text-[#4ade80] border border-[#22c55e]/35';
+        btn.innerHTML = '<span>Undo resolved</span>';
+        btn.className = 'inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1e2a3f] hover:bg-[#2a3954] text-slate-200 text-[12px] font-medium shrink-0 transition-colors cursor-pointer';
+        showToast(issueId === 1 ? 'Application updates marked as resolved' : 'Extension updates marked as resolved');
+      } else {
+        badge.textContent = 'Needs attention';
+        badge.className = issueId === 1
+          ? 'px-2.5 py-1 rounded-md text-[11.5px] font-medium bg-[#d97706]/15 text-[#f59e0b] border border-[#d97706]/35'
+          : 'px-2.5 py-1 rounded-md text-[11.5px] font-medium bg-[#8b5cf6]/15 text-[#c084fc] border border-[#8b5cf6]/35';
+        btn.innerHTML = `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg><span>Mark as resolved</span>`;
+        btn.className = 'inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#16a34a] hover:bg-[#15803d] text-white text-[12px] font-medium shrink-0 transition-colors cursor-pointer shadow-sm';
+        showToast('Issue reopened');
       }
 
-      function closeModal() {
-        backdrop.classList.remove('open');
-        pendingAction = null;
+      updateOutstandingCounters();
+    }
+
+    function updateOutstandingCounters() {
+      const remaining = Object.values(state.resolved).filter((v) => !v).length;
+      const countEl = document.getElementById('outstandingCount');
+      const labelEl = document.getElementById('outstandingLabel');
+      const subEl = document.getElementById('outstandingSubtext');
+      const cardEl = document.getElementById('statIssuesCard');
+      const headerBadge = document.getElementById('issuesHeaderBadge');
+
+      countEl.textContent = remaining;
+      headerBadge.textContent = remaining;
+
+      if (remaining === 0) {
+        countEl.className = 'text-[24px] font-bold text-[#22c55e] leading-none mb-1.5';
+        labelEl.textContent = 'All clear';
+        labelEl.className = 'text-[12.5px] font-semibold text-[#22c55e]';
+        subEl.textContent = 'No issues pending';
+        cardEl.className = 'green-policy-glow rounded-xl bg-[#0f1726] border border-[#22c55e]/50 px-4 py-3.5 min-w-[160px] transition-all';
+        headerBadge.className = 'inline-flex items-center justify-center min-w-[22px] h-[20px] px-1.5 rounded-full text-[11.5px] font-semibold bg-[#16a34a]/20 text-[#4ade80] border border-[#22c55e]/40';
+      } else {
+        countEl.className = 'text-[24px] font-bold text-[#f59e0b] leading-none mb-1.5';
+        labelEl.textContent = 'Outstanding issues';
+        labelEl.className = 'text-[12.5px] font-semibold text-[#f59e0b]';
+        subEl.textContent = 'Require attention';
+        cardEl.className = 'amber-glow rounded-xl bg-[#0f1726] border border-[#d97706]/50 px-4 py-3.5 min-w-[160px] transition-all';
+        headerBadge.className = 'inline-flex items-center justify-center min-w-[22px] h-[20px] px-1.5 rounded-full text-[11.5px] font-semibold bg-[#f59e0b]/15 text-[#f59e0b] border border-[#f59e0b]/35';
       }
+    }
 
-      function showToast(title, text) {
-        document.getElementById('toastTitle').textContent = title;
-        document.getElementById('toastText').textContent = text;
-        toast.classList.add('show');
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => toast.classList.remove('show'), 4200);
-      }
+    // Application Policy Selector
+    function selectPolicy(policyKey) {
+      state.policy = policyKey;
 
-      function applyAction(action) {
-        const item = messages[action];
-        document.getElementById('statusText').textContent = item.stateText;
-        document.getElementById('actionTaken').textContent = item.action;
-        const pill = document.getElementById('statusPill');
-        pill.style.borderColor = action === 'keep-throttled' ? 'rgba(245,158,11,.28)' : 'rgba(52,211,153,.28)';
-        pill.style.background = action === 'keep-throttled' ? 'rgba(245,158,11,.12)' : 'rgba(52,211,153,.10)';
-        pill.style.color = action === 'keep-throttled' ? '#fcd34d' : '#6ee7b7';
-        showToast(item.status, item.action);
-      }
+      const options = {
+        keep: {
+          title: 'Keep throttled',
+          subtext: 'Automatic restriction is active',
+          heroText: 'Currently throttled by NetGuard',
+          heroClass: 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-medium bg-[#0e2240] text-[#60a5fa] border border-[#1d4ed8]/40 transition-colors',
+          statColor: 'text-[#22c55e]',
+          cardSelectedClass: 'policy-card w-full text-left p-3.5 rounded-xl bg-[#0c2119] border border-[#22c55e]/60 green-policy-glow cursor-pointer',
+          iconHtml: `<svg class="w-5 h-5 text-[#22c55e]" viewBox="0 0 24 24" fill="#22c55e"><circle cx="12" cy="12" r="10"/><path d="M8 12.5l2.5 2.5 5.5-5.5" fill="none" stroke="#052e16" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+          inactiveIcon: `<svg class="w-5 h-5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 2.5L4.5 5.9v5.3c0 4.9 3.2 9.3 7.5 10.5 4.3-1.2 7.5-5.6 7.5-10.5V5.9L12 2.5z"/><path d="M9 12l2 2 4-4" stroke-linecap="round"/></svg>`,
+        },
+        temp: {
+          title: 'Temporarily allow',
+          subtext: 'Allowed for the next 60 minutes',
+          heroText: 'Temporarily allowed by NetGuard',
+          heroClass: 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-medium bg-[#1d74f5]/15 text-[#60a5fa] border border-[#1d74f5]/40 transition-colors',
+          statColor: 'text-[#60a5fa]',
+          cardSelectedClass: 'policy-card w-full text-left p-3.5 rounded-xl bg-[#0e1f38] border border-[#1d74f5]/60 cursor-pointer',
+          iconHtml: `<svg class="w-5 h-5 text-[#3b82f6]" viewBox="0 0 24 24" fill="#3b82f6"><circle cx="12" cy="12" r="10"/><path d="M8 12.5l2.5 2.5 5.5-5.5" fill="none" stroke="#081426" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+          inactiveIcon: `<svg class="w-5 h-5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
+        },
+        always: {
+          title: 'Always allow',
+          subtext: 'Excluded from throttling',
+          heroText: 'Allowed by NetGuard policy',
+          heroClass: 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-medium bg-[#16a34a]/15 text-[#4ade80] border border-[#22c55e]/35 transition-colors',
+          statColor: 'text-[#22c55e]',
+          cardSelectedClass: 'policy-card w-full text-left p-3.5 rounded-xl bg-[#0c2119] border border-[#22c55e]/60 green-policy-glow cursor-pointer',
+          iconHtml: `<svg class="w-5 h-5 text-[#22c55e]" viewBox="0 0 24 24" fill="#22c55e"><circle cx="12" cy="12" r="10"/><path d="M8 12.5l2.5 2.5 5.5-5.5" fill="none" stroke="#052e16" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+          inactiveIcon: `<svg class="w-5 h-5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 2.5L4.5 5.9v5.3c0 4.9 3.2 9.3 7.5 10.5 4.3-1.2 7.5-5.6 7.5-10.5V5.9L12 2.5z"/><path d="M9 12l2 2 4-4" stroke-linecap="round"/></svg>`,
+        },
+      };
 
-      document.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', () => openModal(button.dataset.action)));
-      document.getElementById('eventTypeSelector').addEventListener('change', event => renderEvidence(event.target.value));
-      document.getElementById('cancelModal').addEventListener('click', closeModal);
-      document.getElementById('confirmModal').addEventListener('click', () => { if (pendingAction) applyAction(pendingAction); closeModal(); });
-      backdrop.addEventListener('click', event => { if (event.target === backdrop) closeModal(); });
-      document.addEventListener('keydown', event => { if (event.key === 'Escape') closeModal(); });
-      document.getElementById('notificationButton').addEventListener('click', () => showToast('NetGuard intervention', 'Visual Studio Code is using background bandwidth and is currently throttled.'));
+      ['keep', 'temp', 'always'].forEach((key) => {
+        const card = document.getElementById(`policy-${key}`);
+        const badge = document.getElementById(`policy-badge-${key}`);
+        const icon = document.getElementById(`policy-icon-${key}`);
 
-      renderEvidence('spike');
-      if (window.lucide) lucide.createIcons();
-    })();
+        if (key === policyKey) {
+          card.className = options[key].cardSelectedClass;
+          badge.classList.remove('hidden');
+          icon.innerHTML = options[key].iconHtml;
+        } else {
+          card.className = 'policy-card w-full text-left p-3.5 rounded-xl bg-[#0b1220] border border-[#1e2a3f] hover:border-[#2e3f5c] cursor-pointer';
+          badge.classList.add('hidden');
+          icon.innerHTML = options[key].inactiveIcon;
+        }
+      });
+
+      // Update top summary stat card & hero badge
+      const chosen = options[policyKey];
+      document.getElementById('statPolicyTitle').textContent = chosen.title;
+      document.getElementById('statPolicyTitle').className = `text-[13.5px] font-semibold ${chosen.statColor}`;
+      document.getElementById('statPolicyIcon').className = `w-4 h-4 shrink-0 ${chosen.statColor}`;
+      document.getElementById('statPolicySubtext').textContent = chosen.subtext;
+
+      document.getElementById('heroStatusText').textContent = chosen.heroText;
+      document.getElementById('heroStatusBadge').className = chosen.heroClass;
+
+      showToast(`Application policy updated to "${chosen.title}"`);
+    }
   </script>
 </body>
 
