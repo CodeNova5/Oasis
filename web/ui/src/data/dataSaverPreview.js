@@ -211,6 +211,9 @@ export const PREVIEW_INTERVENTIONS = {
     "preview:spike:code.exe": {
       executable: "code.exe",
       domain: "update.code.visualstudio.com",
+      remoteAddress: "151.101.1.69",
+      remotePort: 443,
+      protocol: "TCP",
       activityCategory: "spike",
       activityEventId: "preview_evt_spike",
       activityVolumeBytes: Math.round(18.4 * MB),
@@ -235,6 +238,9 @@ export const PREVIEW_INTERVENTIONS = {
     "preview:extensions:code.exe": {
       executable: "code.exe",
       domain: "marketplace.visualstudio.com",
+      remoteAddress: "13.107.42.18",
+      remotePort: 443,
+      protocol: "TCP",
       activityCategory: "background",
       activityEventId: "preview_evt_extensions",
       activityVolumeBytes: Math.round(42.3 * MB),
@@ -258,6 +264,9 @@ export const PREVIEW_INTERVENTIONS = {
     },
     "preview:background:backup-agent.exe": {
       executable: "backup-agent.exe",
+      remoteAddress: "52.96.102.14",
+      remotePort: 443,
+      protocol: "TCP",
       activityCategory: "background",
       activityEventId: "preview_evt_background",
       activityVolumeBytes: Math.round(34.2 * MB),
@@ -279,6 +288,9 @@ export const PREVIEW_INTERVENTIONS = {
     "preview:high-bandwidth:chrome.exe": {
       executable: "chrome.exe",
       domain: "meet.google.com",
+      remoteAddress: "142.250.190.110",
+      remotePort: 443,
+      protocol: "TCP",
       activityCategory: "high-bandwidth",
       activityEventId: "preview_evt_high_bandwidth",
       activityVolumeBytes: Math.round(194 * MB),

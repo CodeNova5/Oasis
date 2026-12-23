@@ -6,6 +6,7 @@
 #include "datasavernotification.h"
 
 #include <QFileInfo>
+#include <QHostAddress>
 
 // The tray and the page render the window as whole minutes (`allowOnceTtlMinutes`).
 // A TTL that is not a multiple of 60 would silently truncate in that division.
@@ -65,6 +66,36 @@ QString directionToken(NetworkDirection direction)
     case NetworkDirection::Both:     return QStringLiteral("download and upload");
     }
     return QStringLiteral("download");
+}
+
+// Splits `ip:port` or `[ipv6]:port` into the remote address and port. Returns
+// false for anything that is not a valid endpoint, so the page omits the
+// destination instead of showing a broken value.
+bool splitRemoteEndpoint(const QString &endpoint, QString *address, int *port)
+{
+    const QString text = endpoint.trimmed();
+    QString host;
+    QString portText;
+    if (text.startsWith(QLatin1Char('['))) {
+        const int close = text.indexOf(QLatin1Char(']'));
+        if (close <= 1) return false;
+        host = text.mid(1, close - 1);
+        if (close + 1 >= text.size() || text.at(close + 1) != QLatin1Char(':')) return false;
+        portText = text.mid(close + 2);
+    } else {
+        const int colon = text.lastIndexOf(QLatin1Char(':'));
+        if (colon <= 0 || text.indexOf(QLatin1Char(':')) != colon) return false;
+        host = text.left(colon);
+        portText = text.mid(colon + 1);
+    }
+    bool portOk = false;
+    const int parsedPort = portText.toInt(&portOk);
+    if (!portOk || parsedPort < 0 || parsedPort > 65535) return false;
+    QHostAddress parsed;
+    if (!parsed.setAddress(host)) return false;
+    if (address) *address = host;
+    if (port) *port = parsedPort;
+    return true;
 }
 
 QString statusToken(EnforcementResult::Status status)
@@ -388,6 +419,17 @@ QJsonObject evidenceSummary(const DecisionNotice &notice)
         const QString domain = domainFor(notice);
         if (!domain.isEmpty()) summary.insert(QStringLiteral("domain"), domain);
     }
+    // The remote destination only: the local endpoint and executable path stay
+    // out of the summary. A missing or malformed endpoint is simply omitted.
+    QString remoteAddress;
+    int remotePort = 0;
+    if (splitRemoteEndpoint(notice.observation.flow.remoteEndpoint,
+                            &remoteAddress, &remotePort)) {
+        summary.insert(QStringLiteral("remoteAddress"), remoteAddress);
+        summary.insert(QStringLiteral("remotePort"), remotePort);
+    }
+    const QString protocol = notice.observation.flow.protocol.trimmed();
+    if (!protocol.isEmpty()) summary.insert(QStringLiteral("protocol"), protocol);
     summary.insert(QStringLiteral("activityCategory"),
                    notice.observation.trigger.activityCategory.isEmpty()
                        ? notice.decision.evidence.activityCategory

@@ -2598,6 +2598,14 @@ void testDataSaverNotifications()
     checkEqual(summary.value(QStringLiteral("domain")).toString(),
                QStringLiteral("update.googleapis.com"),
                QStringLiteral("the evidence summary names a confirmed domain"));
+    checkEqual(summary.value(QStringLiteral("remoteAddress")).toString(),
+               QStringLiteral("13.107.246.40"),
+               QStringLiteral("the evidence summary carries the remote destination address"));
+    checkEqual(summary.value(QStringLiteral("remotePort")).toInt(), 443,
+               QStringLiteral("the evidence summary carries the remote destination port"));
+    checkEqual(summary.value(QStringLiteral("protocol")).toString(),
+               QStringLiteral("TCP"),
+               QStringLiteral("the evidence summary carries the transport protocol"));
     checkEqual(summary.value(QStringLiteral("activityCategory")).toString(),
                QStringLiteral("background"),
                QStringLiteral("the evidence summary carries the Activity trigger"));

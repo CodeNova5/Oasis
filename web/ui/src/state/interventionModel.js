@@ -258,6 +258,14 @@ export function normalizeIntervention({ notice, evidence, displayName } = {}) {
     .map((token) => text(token))
     .filter((token) => token === 'allow_once' || token === 'always_allow' || token === 'inspect');
 
+  const remoteAddress = text(summary.remoteAddress);
+  const remotePortValue = finite(summary.remotePort);
+  const remotePort =
+    remotePortValue !== null && remotePortValue >= 0 && remotePortValue <= 65535
+      ? Math.trunc(remotePortValue)
+      : 0;
+  const protocol = text(summary.protocol);
+
   const reason = text(summary.reason);
   const nextSteps = (Array.isArray(summary.nextSteps) ? summary.nextSteps : [])
     .map((step) => text(step))
@@ -279,6 +287,11 @@ export function normalizeIntervention({ notice, evidence, displayName } = {}) {
       decisionId: text(summary.decisionId),
       observationId: text(summary.observationId),
       flowId: text(summary.flowId),
+    },
+    destination: {
+      address: remoteAddress,
+      port: remotePort,
+      protocol,
     },
     category,
     explanation: category.known

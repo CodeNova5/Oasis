@@ -69,6 +69,35 @@ const ACTION_STATES = {
   },
 };
 
+// Well-known ports shown next to the remote address, matching the native
+// packet service names. An unlisted port shows the transport protocol instead.
+const SERVICE_NAMES = {
+  80: "HTTP",
+  443: "HTTPS",
+  53: "DNS",
+  22: "SSH",
+  25: "SMTP",
+  587: "SMTP",
+  110: "POP3",
+  143: "IMAP",
+  993: "IMAP",
+  995: "POP3",
+  3306: "MySQL",
+  5432: "Postgres",
+  3389: "RDP",
+  445: "SMB",
+  8080: "HTTP-Alt",
+  8443: "HTTPS-Alt",
+};
+
+function destinationChipFor(destination) {
+  if (!destination) return "";
+  const port = destination.port || 0;
+  if (!port) return destination.protocol || "";
+  const service = SERVICE_NAMES[port] || destination.protocol || "Port";
+  return `${service} ${port}`;
+}
+
 const EVIDENCE_MESSAGES = {
   missing:
     "The native service did not report evidence for this issue. The notice and its actions are still current.",
@@ -200,6 +229,7 @@ export function DataSaverInterventionDetail({
         entry?.title || model.title || `${model.category.label} activity`,
       domain: domain || model.identity.executable || "Destination not reported",
       executable: model.identity.executable,
+      destination: model.destination,
       summary:
         entry?.summary ||
         model.explanation ||
@@ -674,10 +704,15 @@ export function DataSaverInterventionDetail({
                               <Globe size={15} strokeWidth={1.7} aria-hidden="true" />
                               <div>
                                 <div className="int-found-title">{item.domain}</div>
-                                {item.executable ? (
+                                {item.destination?.address ? (
                                   <div className="int-found-text">
-                                    {item.executable}
+                                    {item.destination.address}
                                   </div>
+                                ) : null}
+                                {destinationChipFor(item.destination) ? (
+                                  <span className="int-chip">
+                                    {destinationChipFor(item.destination)}
+                                  </span>
                                 ) : null}
                               </div>
                             </div>

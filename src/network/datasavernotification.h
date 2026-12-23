@@ -125,9 +125,10 @@ QJsonObject eventPayload(const AppNotification &notification, int suppressedCoun
                          const DecisionNotice *evidence = nullptr);
 
 /// Evidence behind a notice, for the Inspect action: the application, the
-/// attributed domain only when it may be named, the Activity trigger, the decision's
+/// attributed domain only when it may be named, the remote destination address,
+/// port, and transport protocol, the Activity trigger, the decision's
 /// action/direction/rate/reason, the real enforcement status, and the ids a
-/// reader can correlate with the audit log. Never a path or an endpoint.
+/// reader can correlate with the audit log. Never a path or the local endpoint.
 QJsonObject evidenceSummary(const DecisionNotice &notice);
 
 /// Adds a tier-2 session override that allows the flow (or, when the flow id is

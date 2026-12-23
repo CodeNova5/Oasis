@@ -27,6 +27,9 @@ const notice = (overrides = {}) => ({
 const summary = (overrides = {}) => ({
   executable: 'code.exe',
   domain: 'update.code.visualstudio.com',
+  remoteAddress: '151.101.1.69',
+  remotePort: 443,
+  protocol: 'TCP',
   activityCategory: 'spike',
   activityVolumeBytes: 18.4 * MIB,
   activityPeakBytesPerSecond: 1.8 * MIB,
@@ -66,6 +69,11 @@ test('Spike keeps observed evidence and makes no baseline claim', () => {
   assert.equal(model.peak.label, '1.8 MiB/s');
   assert.equal(model.foreground.label, 'Not reported');
   assert.equal(model.statusLabel, 'Throttled · 50 KiB/s');
+  assert.deepEqual(model.destination, {
+    address: '151.101.1.69',
+    port: 443,
+    protocol: 'TCP',
+  });
   assert.doesNotMatch(model.explanation, /baseline|multiplier|three of|3 of/i);
 });
 
@@ -115,6 +123,7 @@ test('missing evidence is explicit rather than guessed', () => {
   assert.equal(model.identity.executable, '');
   assert.equal(model.volume.label, '');
   assert.equal(model.peak.label, '');
+  assert.deepEqual(model.destination, { address: '', port: 0, protocol: '' });
   assert.equal(model.statusLabel, 'Status not reported');
 });
 
