@@ -166,6 +166,12 @@ export default function App() {
   const nativeAvailable = isAvailable();
   const { bridgeOk, telemetry, paused, togglePaused, icons } = useOverviewTelemetry();
   const [page, setPage] = useState("overview");
+  const [isDashboardPreview, setIsDashboardPreview] = useState(
+    () =>
+      import.meta.env.DEV &&
+      new URLSearchParams(window.location.search).get("preview") === "data-saver",
+  );
+  const [DashboardPreview, setDashboardPreview] = useState(null);
   // Notices pushed by the native coordinator. Only the three most recent are
   // kept: the coordinator already folds repeats, so this is a small stack of
   // distinct decisions rather than a feed.
@@ -188,11 +194,26 @@ export default function App() {
   // Development-only notices, loaded so the plain-browser preview can open the
   // full intervention page. A packaged build has the native bridge instead.
   const [previewActive, setPreviewActive] = useState(false);
-  const route = APP_ROUTES[page] || APP_ROUTES.overview;
+  const route = isDashboardPreview
+    ? APP_ROUTES.datasaver
+    : APP_ROUTES[page] || APP_ROUTES.overview;
 
   const interventionName = interventionKey
     ? evidenceByKey[interventionKey]?.executable || "Intervention"
     : "";
+
+  useEffect(() => {
+    if (!isDashboardPreview) return undefined;
+
+    let cancelled = false;
+    import("./components/DataSaverDashboardPreview.jsx").then((module) => {
+      if (!cancelled) setDashboardPreview(() => module.DataSaverDashboardPreview);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isDashboardPreview]);
 
   useEffect(() => {
     const title =
@@ -506,6 +527,12 @@ export default function App() {
 
   const navigateTo = (nextPage) => {
     if (!APP_ROUTES[nextPage]) return;
+    if (isDashboardPreview) {
+      setIsDashboardPreview(false);
+      const url = new URL(window.location.href);
+      url.searchParams.delete("preview");
+      window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+    }
     setApplicationView(null);
     setSelectedApplication(null);
     setInterventionKey("");
@@ -536,7 +563,9 @@ export default function App() {
         paused={paused}
         onTogglePause={togglePaused}
         activePage={
-          page === "application-detail"
+          isDashboardPreview
+            ? "datasaver"
+            : page === "application-detail"
             ? "applications"
             : page === "datasaver-history"
               ? "datasaver"
@@ -586,7 +615,13 @@ export default function App() {
             }
           >
             <span className="status-dot"></span>
-            {paused ? "Monitoring Paused" : bridgeOk ? "Monitoring Active" : "Preview Data"}
+            {isDashboardPreview
+              ? "Design Preview"
+              : paused
+                ? "Monitoring Paused"
+                : bridgeOk
+                  ? "Monitoring Active"
+                  : "Preview Data"}
           </span>
         </header>
 
@@ -611,7 +646,13 @@ export default function App() {
                 </p>
               ) : null}
 
-              {route.section === "overview" ? (
+              {isDashboardPreview ? (
+                DashboardPreview ? (
+                  <DashboardPreview telemetry={telemetry} onNavigate={navigateTo} />
+                ) : (
+                  <p role="status">Loading dashboard preview…</p>
+                )
+              ) : route.section === "overview" ? (
                 <OverviewPage telemetry={telemetry} icons={icons} />
               ) : route.section === "datasaver" ? (
                 <DataSaverPage
