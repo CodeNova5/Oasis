@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -6,6 +7,7 @@ import {
   ArrowUp,
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Clock3,
   Gauge,
@@ -67,9 +69,9 @@ const PENDING = [
 ];
 
 const INTERVENTIONS = [
-  { name: "Visual Studio Code", path: "C:\\Program Files\\Microsoft VS Code", rate: "48.6 KB/s", state: "Throttled", tone: "active", brand: "code", monogram: "VS" },
-  { name: "Google Chrome", path: "C:\\Program Files\\Google\\Chrome", rate: "120 KB/s", state: "Throttled", tone: "active", brand: "chrome", monogram: "C" },
-  { name: "OneDrive", path: "C:\\Users\\You\\AppData\\Local\\Microsoft\\OneDrive", rate: "32 KB/s", state: "Blocked", tone: "danger", brand: "cloud", monogram: "O" },
+  { name: "Visual Studio Code", path: "C:\\Program Files\\Microsoft VS Code", rate: "48.6 KB/s", consumed: "286 MB", age: "18", state: "Throttled", tone: "warning", brand: "code", monogram: "VS", reason: "Unusually high background bandwidth, possibly caused by an update download." },
+  { name: "Google Chrome", path: "C:\\Program Files\\Google\\Chrome", rate: "120 KB/s", consumed: "184 MB", age: "9", state: "Throttled", tone: "warning", brand: "chrome", monogram: "C", reason: "High background bandwidth from a long-running browser process." },
+  { name: "OneDrive", path: "C:\\Users\\You\\AppData\\Local\\Microsoft\\OneDrive", rate: "32 KB/s", consumed: "92 MB", age: "4", state: "Throttled", tone: "warning", brand: "cloud", monogram: "O", reason: "Background synchronization exceeded the data-saving threshold." },
 ];
 
 const ALLOWANCES = [
@@ -130,6 +132,7 @@ function SectionHeading({ icon: Icon, title, detail, badge, action }) {
 
 export function DataSaverDashboardPreview({ telemetry, onNavigate }) {
   const latest = telemetry.history.at(-1) || { downBps: 0, upBps: 0 };
+  const [expandedIntervention, setExpandedIntervention] = useState("Visual Studio Code");
   const sessionTotal = formatBytes(telemetry.summary.totalBytes);
 
   return (
@@ -190,15 +193,58 @@ export function DataSaverDashboardPreview({ telemetry, onNavigate }) {
               action={<Button variant="ghost" size="sm" onClick={() => onNavigate("rules")}>Manage Rules <ChevronRight size={15} /></Button>}
             />
             <div className="saver-preview-intervention-list">
-              {INTERVENTIONS.map((item) => (
-                <div className="saver-preview-intervention-row" key={item.name}>
-                  <AppMark brand={item.brand} monogram={item.monogram} />
-                  <div className="saver-preview-app-copy"><strong>{item.name}</strong><span title={item.path}>{item.path}</span></div>
-                  <div className="saver-preview-limit"><strong>{item.rate}</strong><span>Current limit</span></div>
-                  <span className={`saver-preview-state-pill ${item.tone}`}>{item.state}</span>
-                  <span className="saver-preview-row-end" aria-hidden="true">•••</span>
-                </div>
-              ))}
+              {INTERVENTIONS.map((item) => {
+                const expanded = expandedIntervention === item.name;
+                const panelId = `intervention-${item.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+
+                return (
+                  <article
+                    className={`saver-preview-intervention-row${expanded ? " is-expanded" : ""}`}
+                    key={item.name}
+                  >
+                    <button
+                      type="button"
+                      className="saver-preview-intervention-summary"
+                      aria-expanded={expanded}
+                      aria-controls={panelId}
+                      onClick={() => setExpandedIntervention(expanded ? null : item.name)}
+                    >
+                      <AppMark brand={item.brand} monogram={item.monogram} />
+                      <div className="saver-preview-app-copy">
+                        <strong>{item.name}</strong>
+                        <span>{item.age ? `Background update · ${item.age} min` : item.path}</span>
+                      </div>
+                      <span className={`saver-preview-state-pill ${item.tone}`}>{item.state}</span>
+                      <ChevronDown
+                        className="saver-preview-intervention-chevron"
+                        size={16}
+                        strokeWidth={2}
+                        aria-hidden="true"
+                      />
+                    </button>
+
+                    {expanded ? (
+                      <div className="saver-preview-intervention-details" id={panelId}>
+                        <div className="saver-preview-intervention-metrics">
+                          <div><span>Current bandwidth</span><strong>{item.rate}</strong></div>
+                          <div><span>Data consumed</span><strong>{item.consumed}</strong></div>
+                        </div>
+                        <p className="saver-preview-intervention-reason">
+                          <strong>Why was it throttled?</strong>
+                          <span>{item.reason}</span>
+                        </p>
+                        <Button className="saver-preview-intervention-details-button" variant="default" size="lg" onClick={() => onNavigate("datasaver")}>
+                          View Intervention details <ChevronRight size={17} />
+                        </Button>
+                        <div className="saver-preview-intervention-actions">
+                          <Button variant="outline" onClick={() => setExpandedIntervention(null)}>Allow temporarily</Button>
+                          <Button variant="outline" onClick={() => setExpandedIntervention(null)}>Keep throttled</Button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </article>
+                );
+              })}
             </div>
           </section>
         </div>
