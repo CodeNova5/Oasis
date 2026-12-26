@@ -52,6 +52,8 @@ private:
     static bool copyExe();
     static bool copyRuntimeFiles();
     static bool createDesktopShortcut();
+    /// Register the logon task that runs Oasis.exe --background silently.
+    static bool createStartupTask();
     static void writeVersionFile();
     static void setFullPermissions(const QString &path);
     static void launchInstalledAndExit();

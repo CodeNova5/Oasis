@@ -32,6 +32,8 @@
 #include <QMessageBox>
 #include <QPair>
 #include <QSharedMemory>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QFile>
 #include <QSettings>
 #include <QDir>
@@ -115,17 +117,33 @@ int main(int argc, char *argv[])
     if (!AppInstaller::run())
         return 0;
 
+    // -- Background mode ------------------------------------------------------
+    // The startup task (AppInstaller) runs Oasis.exe --background at logon:
+    // services and the tray icon start, but no window is created until the
+    // user opens Oasis from the tray or launches it again.
+    const bool startInBackground = app.arguments().contains(QStringLiteral("--background"));
+
     // -- Single-instance lock (QSharedMemory) ---------------------------------
+    // The first instance listens on a local socket. A second launch (for
+    // example the desktop shortcut while Oasis runs in the background) asks
+    // the first instance to show its window, then exits.
     QSharedMemory sharedMemory("Oasis_SharedMemory");
     if (!sharedMemory.create(1))
     {
-        // Another instance is already running
-        QString winTitle = QString("%1 Version %2").arg(APP_NAME, APP_VERSION_STR);
-        std::wstring wTitle = winTitle.toStdWString();
-        HWND hw = FindWindowW(nullptr, wTitle.c_str());
-        if (hw) { ShowWindow(hw, SW_RESTORE); SetForegroundWindow(hw); }
+        QLocalSocket socket;
+        socket.connectToServer(QStringLiteral("Oasis_ShowWindow"));
+        if (socket.waitForConnected(500)) {
+            socket.write("show");
+            socket.flush();
+            socket.waitForBytesWritten(500);
+            socket.disconnectFromServer();
+        }
         return 0;
     }
+
+    // Closing or hiding the window must not end the process: capture keeps
+    // running until Quit Oasis is chosen from the tray menu.
+    app.setQuitOnLastWindowClosed(false);
 
     // -- CRITICAL: Register custom types BEFORE any thread connections --------
     qRegisterMetaType<HardwareSnapshot>("HardwareSnapshot");
@@ -155,17 +173,6 @@ int main(int argc, char *argv[])
     ServiceHost services;
     services.start();
 
-    // -- Show the web UI ------------------------------------------------------
-    // The window hosts the single React bundle edge to edge; all visible
-    // application UI comes from web/ui.
-    WebUiWindow w(QStringLiteral("web/ui/dist"), QStringLiteral("index.html"),
-                  QStringLiteral("Oasis"), &services);
-    // The single-instance guard above finds the running window by this exact
-    // title, so it has to keep the "App Version x.y.z" form.
-    w.setWindowTitle(QStringLiteral("%1 Version %2").arg(APP_NAME, APP_VERSION_STR));
-    w.setWindowIcon(appIcon);
-    w.showMaximized();
-
     // -- Tray alert and Data Saver notice actions ------------------------------
     // The tray carries the passive alert (a Windows tray balloon has no
     // buttons) plus the actions of the latest notice in its menu; the page in
@@ -174,13 +181,53 @@ int main(int argc, char *argv[])
     SystemTrayIcon tray;
     tray.show();
 
-    auto bringWindowForward = [&w] {
-        w.showMaximized();
-        w.raise();
-        w.activateWindow();
+    // -- Web window, created on first use -------------------------------------
+    // The window hosts the single React bundle edge to edge; all visible
+    // application UI comes from web/ui. In background mode it is not created
+    // until the user opens Oasis, so no WebView2 process sits idle at logon.
+    WebUiWindow *window = nullptr;
+    auto bringWindowForward = [&] {
+        if (!window) {
+            window = new WebUiWindow(QStringLiteral("web/ui/dist"),
+                                     QStringLiteral("index.html"),
+                                     QStringLiteral("Oasis"), &services);
+            // The instance that runs in the background keeps this title so
+            // the window can be restored by the taskbar like any other.
+            window->setWindowTitle(QStringLiteral("%1 Version %2")
+                                       .arg(APP_NAME, APP_VERSION_STR));
+            window->setWindowIcon(appIcon);
+            QObject::connect(window, &WebUiWindow::hiddenToTray, &tray, [&tray] {
+                tray.showNotice(QStringLiteral("Oasis is still running"),
+                                QStringLiteral("Oasis keeps recording in the background. "
+                                               "Open it or quit from the tray icon."),
+                                false);
+            });
+        }
+        window->showMaximized();
+        window->raise();
+        window->activateWindow();
     };
-    QObject::connect(&tray, &SystemTrayIcon::showRequested, &w, bringWindowForward);
+
+    QObject::connect(&tray, &SystemTrayIcon::showRequested, &app, bringWindowForward);
     QObject::connect(&tray, &SystemTrayIcon::quitRequested, &app, [&app] { app.quit(); });
+
+    // -- Second-launch requests -----------------------------------------------
+    // A later launch of Oasis.exe connects to this socket and sends "show".
+    QLocalServer showServer;
+    QObject::connect(&showServer, &QLocalServer::newConnection, &app,
+                     [&showServer, &bringWindowForward] {
+        while (QLocalSocket *socket = showServer.nextPendingConnection()) {
+            QObject::connect(socket, &QLocalSocket::disconnected,
+                             socket, &QObject::deleteLater);
+            socket->readAll();
+            bringWindowForward();
+            socket->disconnectFromServer();
+        }
+    });
+    showServer.listen(QStringLiteral("Oasis_ShowWindow"));
+
+    if (!startInBackground)
+        bringWindowForward();
 
     QObject::connect(&services, &ServiceHost::notificationPosted, &tray,
                      [&tray](const AppNotification &notification, int suppressedCount) {
@@ -201,7 +248,7 @@ int main(int argc, char *argv[])
     });
 
     QObject::connect(&tray, &SystemTrayIcon::noticeActionRequested, &tray,
-                     [&services, &tray, &w, bringWindowForward](
+                     [&services, &tray, bringWindowForward](
                          const QString &noticeKey, const QString &token) {
         NetworkWidget *network = services.network();
         if (!network)
@@ -276,6 +323,11 @@ int main(int argc, char *argv[])
     });
 
     const int exitCode = app.exec();
+
+    // The window may never have been created (background mode); delete it
+    // before the services it reads from are stopped.
+    delete window;
+    window = nullptr;
 
     // The window is gone but the capture thread is still running; stop it while
     // the application object is alive so its workers shut down in order.

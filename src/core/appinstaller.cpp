@@ -275,6 +275,37 @@ bool AppInstaller::createDesktopShortcut()
 }
 
 // ============================================================================
+//  Startup task via Task Scheduler (at logon, highest privileges)
+// ============================================================================
+
+bool AppInstaller::createStartupTask()
+{
+    // The task runs Oasis.exe --background at every logon with the highest
+    // privileges available. Capture therefore starts with no window and no
+    // UAC prompt, and keeps recording when the user closes the window.
+    // Task Scheduler (not the Startup folder) is used because the app manifest
+    // requires administrator rights: a Startup shortcut would raise a UAC
+    // prompt at each logon.
+    const QString command = QStringLiteral("\"%1\" --background")
+                                .arg(QDir::toNativeSeparators(installedExePath()));
+    QProcess process;
+    process.start(QStringLiteral("schtasks"),
+                  {QStringLiteral("/Create"),
+                   QStringLiteral("/TN"), QStringLiteral("Oasis"),
+                   QStringLiteral("/TR"), command,
+                   QStringLiteral("/SC"), QStringLiteral("ONLOGON"),
+                   QStringLiteral("/RL"), QStringLiteral("HIGHEST"),
+                   QStringLiteral("/F")});
+    if (!process.waitForStarted(5000))
+        return false;
+    if (!process.waitForFinished(15000)) {
+        process.kill();
+        return false;
+    }
+    return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+}
+
+// ============================================================================
 //  Same-version re-sync  (local rebuilds)
 // ============================================================================
 
@@ -301,6 +332,7 @@ bool AppInstaller::syncStaleInstall()
     }
 
     writeVersionFile();
+    createStartupTask();
     return true;
 }
 
@@ -351,6 +383,7 @@ bool AppInstaller::performFirstInstall()
     // 4
     dlg.setStep(4, 5, "Creating desktop shortcut...");
     createDesktopShortcut();
+    createStartupTask();
     QThread::msleep(350);
     QCoreApplication::processEvents();
 
@@ -411,6 +444,7 @@ bool AppInstaller::performUpdate(const QString &oldVersion)
     // 5
     dlg.setStep(5, 6, "Updating shortcuts...");
     createDesktopShortcut();
+    createStartupTask();
     QThread::msleep(350);
     QCoreApplication::processEvents();
 
