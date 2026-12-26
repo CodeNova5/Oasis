@@ -653,7 +653,21 @@ export function DataSaverDashboard({
                     .filter(Boolean)
                     .join(" · ");
                   return (
-                    <article className="saver-preview-recent-row" key={decision.key}>
+                    <article
+                      className={`saver-preview-recent-row${decision.noticeKey ? " cursor-pointer" : ""}`}
+                      key={decision.key}
+                      role={decision.noticeKey ? "button" : undefined}
+                      tabIndex={decision.noticeKey ? 0 : undefined}
+                      onClick={() => {
+                        if (decision.noticeKey) onOpen?.(decision.noticeKey);
+                      }}
+                      onKeyDown={(event) => {
+                        if (decision.noticeKey && (event.key === "Enter" || event.key === " ")) {
+                          event.preventDefault();
+                          onOpen?.(decision.noticeKey);
+                        }
+                      }}
+                    >
                       <Icon
                         className={`tone-${outcome.tone}`}
                         size={19}

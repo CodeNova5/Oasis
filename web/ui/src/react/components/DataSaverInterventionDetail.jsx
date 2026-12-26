@@ -1039,13 +1039,13 @@ export function DataSaverInterventionDetail({
 
             <div className="int-card-footer">
               <Info size={15} strokeWidth={1.8} aria-hidden="true" />
-              <span>Resolved issues are moved to history.</span>
+              <span>Review decisions and notices from Data Saver.</span>
               <button
                 type="button"
                 className="int-link-btn"
                 onClick={onViewHistory}
               >
-                <span>View resolution history</span>
+                <span>View intervention history</span>
                 <ChevronRight size={14} strokeWidth={2} aria-hidden="true" />
               </button>
             </div>

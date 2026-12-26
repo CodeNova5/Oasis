@@ -64,6 +64,33 @@ export const DOMAIN_ISSUES = [
     ],
     note: "Data Saver does not change VS Code settings or block this domain.",
   },
+  {
+    id: "vscode-extension-downloads",
+    app: "Visual Studio Code",
+    domain: "gallerycdn.vsassets.io",
+    matchSubdomains: true,
+    icon: "blocks",
+    title: "Extension updates and installs",
+    summary: "VS Code is downloading an extension or extension update.",
+    whereItComesFrom:
+      "This address belongs to the VS Code extension download network. VS Code uses these CDN hosts to download extension packages.",
+    recommendedApproach:
+      "Stop VS Code from updating extensions on its own. Turn off automatic extension updates, then update extensions only when you choose.",
+    whyItMatters:
+      "Extension packages can be large, and automatic updates may download them in the background.",
+    steps: [
+      {
+        title: "Open Extensions view",
+        detail: "Press Ctrl+Shift+X to review the installed extensions.",
+      },
+      {
+        title: "Disable auto-update",
+        detail:
+          "Press Ctrl+, to open Settings, type Extensions: Auto Update in the search box, and clear the check box.",
+      },
+    ],
+    note: "Data Saver does not change VS Code settings or block this domain.",
+  },
 ];
 
 const BY_DOMAIN = new Map(
@@ -74,5 +101,13 @@ const BY_DOMAIN = new Map(
 export function domainIssueFor(domain) {
   const key = typeof domain === "string" ? domain.trim().toLowerCase() : "";
   if (!key) return null;
-  return BY_DOMAIN.get(key) || null;
+  const exactMatch = BY_DOMAIN.get(key);
+  if (exactMatch) return exactMatch;
+  return (
+    DOMAIN_ISSUES.find(
+      (entry) =>
+        entry.matchSubdomains &&
+        (key === entry.domain || key.endsWith(`.${entry.domain}`)),
+    ) || null
+  );
 }

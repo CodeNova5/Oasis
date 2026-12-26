@@ -26,7 +26,7 @@ import { allowOnceMinutes, formatBytesString, formatRate } from "../../utils/for
 import { normalizeIntervention } from "../../state/interventionModel.js";
 import { DataSaverDashboard } from "./DataSaverDashboardPreview.jsx";
 import { DataSaverInterventionDetail } from "./DataSaverInterventionDetail.jsx";
-import { ResolutionHistoryPage } from "./ResolutionHistoryPage.jsx";
+import { InterventionHistoryPage } from "./InterventionHistoryPage.jsx";
 
 /**
  * Data Saver surfaces.
@@ -552,14 +552,23 @@ function noticeIdentity(notice, evidence) {
 function InterventionDetailView({
   interventions,
   interventionKey,
+  decisions = [],
   onNavigate,
   processIcons = {},
 }) {
   const notices = interventions?.notices ?? [];
-  const notice = notices.find((item) => item.key === interventionKey) ?? null;
   const evidenceByKey = interventions?.evidenceByKey ?? {};
+  const notice = notices.find((item) => item.key === interventionKey) ?? null;
+  const decision =
+    notice || !interventionKey
+      ? null
+      : (Array.isArray(decisions) ? decisions : []).find(
+          (item) =>
+            (item.noticeKey && item.noticeKey === interventionKey) ||
+            item.key === interventionKey,
+        ) || null;
 
-  if (!notice) {
+  if (!notice && !decision) {
     return (
       <Card
         className="gap-0 overflow-hidden py-0 shadow-sm"
@@ -612,33 +621,85 @@ function InterventionDetailView({
   }
 
   // Every live notice for this application is shown as its own issue on the
-  // page, with the notice that opened the page first.
-  const identity = noticeIdentity(notice, evidenceByKey[notice.key]);
-  const sameApp = notices.filter(
-    (item) => noticeIdentity(item, evidenceByKey[item.key]) === identity,
-  );
-  const ordered = [
-    notice,
-    ...sameApp.filter((item) => item.key !== notice.key),
-  ];
-  const issues = ordered.map((item) => ({
-    key: item.key,
-    notice: item,
-    evidence: evidenceByKey[item.key] ?? null,
-    evidenceState: interventions?.evidenceStates?.[item.key] ?? "ready",
-    resolution: interventions?.resolutions?.[item.key] ?? null,
-  }));
+  // page, with the notice that opened the page first. A history row whose
+  // notice is no longer live still opens the application page from its
+  // recorded decision, together with any live notices for the same app.
+  let issues;
+  let currentKey;
+  let executable;
 
-  const executable = evidenceByKey[notice.key]?.executable || "";
+  if (notice) {
+    const identity = noticeIdentity(notice, evidenceByKey[notice.key]);
+    const sameApp = notices.filter(
+      (item) => noticeIdentity(item, evidenceByKey[item.key]) === identity,
+    );
+    const ordered = [
+      notice,
+      ...sameApp.filter((item) => item.key !== notice.key),
+    ];
+    issues = ordered.map((item) => ({
+      key: item.key,
+      notice: item,
+      evidence: evidenceByKey[item.key] ?? null,
+      evidenceState: interventions?.evidenceStates?.[item.key] ?? "ready",
+      resolution: interventions?.resolutions?.[item.key] ?? null,
+    }));
+    currentKey = notice.key;
+    executable = evidenceByKey[notice.key]?.executable || "";
+  } else {
+    const key = decision.noticeKey || decision.key;
+    const decisionExe = nameKey(decision.executable);
+    const sameAppLive = decisionExe
+      ? notices.filter(
+          (item) =>
+            nameKey(evidenceByKey[item.key]?.executable || "") === decisionExe,
+        )
+      : [];
+    issues = [
+      ...sameAppLive.map((item) => ({
+        key: item.key,
+        notice: item,
+        evidence: evidenceByKey[item.key] ?? null,
+        evidenceState: interventions?.evidenceStates?.[item.key] ?? "ready",
+        resolution: interventions?.resolutions?.[item.key] ?? null,
+      })),
+      {
+        key,
+        notice: {
+          key,
+          title: decision.reason || "",
+          message: decision.reason || "",
+          identityId: "",
+          actions: [],
+        },
+        evidence: {
+          executable: decision.executable,
+          domain: decision.domain,
+          activityCategory: decision.activityCategory,
+          action: decision.action,
+          direction: decision.direction,
+          status: decision.enforcement?.status || "",
+          enforcementMessage: decision.enforcement?.message || "",
+          rateBitsPerSecond: decision.rateBitsPerSecond,
+          reason: decision.reason,
+        },
+        evidenceState: "ready",
+        resolution: null,
+      },
+    ];
+    currentKey = key;
+    executable = decision.executable || "";
+  }
+
   const appIcon = executable
     ? pickIcon(indexIcons(processIcons), executable)
     : "";
 
   return (
     <DataSaverInterventionDetail
-      key={notice.key}
+      key={currentKey}
       issues={issues}
-      currentKey={notice.key}
+      currentKey={currentKey}
       appIcon={appIcon}
       resolutionHistory={interventions?.resolutionHistory ?? []}
       onAction={interventions?.onAction}
@@ -765,14 +826,17 @@ export function DataSaverPage({
         <InterventionDetailView
           interventions={interventions}
           interventionKey={interventionKey}
+          decisions={status.decisions}
           onNavigate={onNavigate}
           processIcons={processIcons}
         />
       ) : view === "history" ? (
-        <ResolutionHistoryPage
-          entries={interventions?.resolutionHistory ?? []}
+        <InterventionHistoryPage
+          decisions={status.decisions}
+          notices={interventions?.notices ?? []}
+          evidenceByKey={interventions?.evidenceByKey ?? {}}
           onBack={() => onNavigate?.("datasaver")}
-          onReopen={interventions?.onUndoResolved}
+          onOpen={onOpenIntervention}
         />
       ) : (
         <>
