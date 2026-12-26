@@ -22,6 +22,14 @@ import {
   Tag,
 } from "lucide-react";
 import { Button } from "./ui/button.jsx";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "./ui/dialog.jsx";
 import { domainIssueFor } from "../../data/domainLibrary.js";
 import {
   formatFirstDetected,
@@ -172,9 +180,13 @@ export function DataSaverInterventionDetail({
     return initial;
   });
   const [resolvingKey, setResolvingKey] = useState("");
+  const [policyDialogOpen, setPolicyDialogOpen] = useState(false);
   const [confirmAllow, setConfirmAllow] = useState(false);
   const [pendingToken, setPendingToken] = useState("");
   const [selectedPolicy, setSelectedPolicy] = useState(() =>
+    initialPolicyFor(issues),
+  );
+  const [pendingPolicy, setPendingPolicy] = useState(() =>
     initialPolicyFor(issues),
   );
   const [error, setError] = useState("");
@@ -199,15 +211,6 @@ export function DataSaverInterventionDetail({
       return changed ? next : previous;
     });
   }, [resolutionHistory]);
-
-  useEffect(() => {
-    if (!confirmAllow) return undefined;
-    const onKeyDown = (event) => {
-      if (event.key === "Escape") setConfirmAllow(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [confirmAllow]);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -308,7 +311,7 @@ export function DataSaverInterventionDetail({
 
   const policyMeta = {
     keep: {
-      title: throttleActive ? "Keep throttled" : "Keep current limit",
+      title: throttleActive ? "Keep throttled" : "Keep current policy",
       sub: throttleActive
         ? `Automatic restriction is active (${throttleLabel})`
         : "Current handling stays in place",
@@ -375,7 +378,7 @@ export function DataSaverInterventionDetail({
     );
     if (targets.length === 0) {
       setError("The native service did not offer this action for this issue.");
-      return;
+      return false;
     }
     setPendingToken(token);
     setError("");
@@ -391,32 +394,41 @@ export function DataSaverInterventionDetail({
           ? 'Application policy updated to "Always allow"'
           : 'Application policy updated to "Temporarily allow"',
       );
+      return true;
     } catch (actionError) {
       setError(actionError.message || "The action could not be applied.");
+      return false;
     } finally {
       setPendingToken("");
     }
   };
 
-  const choosePolicy = (token) => {
-    if (token === "keep") {
-      setSelectedPolicy("keep");
-      setError("");
-      setToast(
-        throttleActive
-          ? 'Application policy stays on "Keep throttled"'
-          : 'Application policy stays on "Keep current limit"',
-      );
+  const openPolicyDialog = () => {
+    setPendingPolicy(selectedPolicy);
+    setConfirmAllow(false);
+    setError("");
+    setPolicyDialogOpen(true);
+  };
+
+  const applyPolicySelection = async () => {
+    if (busy) return;
+    if (pendingPolicy === "keep") {
+      setPolicyDialogOpen(false);
+      setConfirmAllow(false);
+      setToast("Current policy unchanged");
       return;
     }
-    if (token === "always_allow") {
-      if (!canAlwaysAllow || busy) return;
-      setError("");
+    if (pendingPolicy === "always_allow" && !confirmAllow) {
       setConfirmAllow(true);
       return;
     }
-    if (token === "allow_once" && canAllowOnce && !busy) {
-      applyToken("allow_once");
+    if (pendingPolicy === "always_allow" && !canAlwaysAllow) return;
+    if (pendingPolicy === "allow_once" && !canAllowOnce) return;
+
+    const applied = await applyToken(pendingPolicy);
+    if (applied) {
+      setPolicyDialogOpen(false);
+      setConfirmAllow(false);
     }
   };
 
@@ -494,8 +506,7 @@ export function DataSaverInterventionDetail({
   };
 
   const confirmAlwaysAllowAction = () => {
-    setConfirmAllow(false);
-    applyToken("always_allow");
+    applyPolicySelection();
   };
 
   return (
@@ -1053,94 +1064,24 @@ export function DataSaverInterventionDetail({
               <div className="int-policy-list">
                 <button
                   type="button"
-                  className={`int-policy-option is-green${
-                    selectedPolicy === "keep" ? " is-selected" : ""
-                  }`}
-                  aria-pressed={selectedPolicy === "keep"}
+                  className={`int-policy-option ${
+                    selectedPolicy === "allow_once" ? "is-blue" : "is-green"
+                  } is-selected`}
+                  aria-haspopup="dialog"
+                  aria-label={`Current policy: ${currentPolicy.title}. Change policy`}
                   disabled={busy}
-                  onClick={() => choosePolicy("keep")}
+                  onClick={openPolicyDialog}
                 >
                   <span className="int-policy-top">
                     <span>
-                      <span className="int-policy-title">
-                        {throttleActive ? "Keep throttled" : "Keep current limit"}
-                      </span>
-                      <span className="int-policy-desc">
-                        {throttleActive
-                          ? "Continue applying the current automatic restriction."
-                          : "Keep the current Data Saver handling for this application."}
-                      </span>
+                      <span className="int-policy-title">{currentPolicy.title}</span>
+                      <span className="int-policy-desc">{currentPolicy.sub}</span>
                     </span>
                     <span className="int-policy-icon" aria-hidden="true">
-                      {selectedPolicy === "keep" ? (
-                        <CheckCircle2 size={20} strokeWidth={2} />
-                      ) : (
-                        <Gauge size={20} strokeWidth={1.8} />
-                      )}
+                      <CheckCircle2 size={20} strokeWidth={2} />
                     </span>
                   </span>
-                  {selectedPolicy === "keep" ? (
-                    <span className="int-policy-badge">Current policy</span>
-                  ) : null}
-                </button>
-
-                <button
-                  type="button"
-                  className={`int-policy-option is-blue${
-                    selectedPolicy === "allow_once" ? " is-selected" : ""
-                  }`}
-                  aria-pressed={selectedPolicy === "allow_once"}
-                  disabled={!canAllowOnce || busy}
-                  onClick={() => choosePolicy("allow_once")}
-                >
-                  <span className="int-policy-top">
-                    <span>
-                      <span className="int-policy-title">Temporarily allow</span>
-                      <span className="int-policy-desc">
-                        Allow normal network access for {allowOnceTtlMinutes}{" "}
-                        minutes.
-                      </span>
-                    </span>
-                    <span className="int-policy-icon" aria-hidden="true">
-                      {selectedPolicy === "allow_once" ? (
-                        <CheckCircle2 size={20} strokeWidth={2} />
-                      ) : (
-                        <Clock size={20} strokeWidth={1.8} />
-                      )}
-                    </span>
-                  </span>
-                  {selectedPolicy === "allow_once" ? (
-                    <span className="int-policy-badge">Current policy</span>
-                  ) : null}
-                </button>
-
-                <button
-                  type="button"
-                  className={`int-policy-option is-green${
-                    selectedPolicy === "always_allow" ? " is-selected" : ""
-                  }`}
-                  aria-pressed={selectedPolicy === "always_allow"}
-                  disabled={!canAlwaysAllow || busy}
-                  onClick={() => choosePolicy("always_allow")}
-                >
-                  <span className="int-policy-top">
-                    <span>
-                      <span className="int-policy-title">Always allow</span>
-                      <span className="int-policy-desc">
-                        Exclude this application from automatic throttling.
-                      </span>
-                    </span>
-                    <span className="int-policy-icon" aria-hidden="true">
-                      {selectedPolicy === "always_allow" ? (
-                        <CheckCircle2 size={20} strokeWidth={2} />
-                      ) : (
-                        <ShieldCheck size={20} strokeWidth={1.8} />
-                      )}
-                    </span>
-                  </span>
-                  {selectedPolicy === "always_allow" ? (
-                    <span className="int-policy-badge">Current policy</span>
-                  ) : null}
+                  <span className="int-policy-badge">Change policy</span>
                 </button>
               </div>
 
@@ -1195,49 +1136,178 @@ export function DataSaverInterventionDetail({
         </section>
       </article>
 
-      {confirmAllow ? (
-        <div
-          className="intervention-modal-backdrop"
-          role="presentation"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setConfirmAllow(false);
-          }}
-        >
-          <div
-            className="intervention-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="intervention-modal-title"
-          >
-            <h3 id="intervention-modal-title">Always allow this application?</h3>
-            <p>
-              Always allow writes a pinned rule that survives Data Saver Off and
-              takes precedence over automatic controls for every open issue on
-              this application.
-            </p>
-            <div className="intervention-modal-actions">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setConfirmAllow(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={confirmAlwaysAllowAction}
-                disabled={pendingToken === "always_allow"}
-              >
-                {pendingToken === "always_allow"
-                  ? "Saving…"
-                  : "Confirm always allow"}
-              </Button>
+      <Dialog
+        open={policyDialogOpen}
+        onOpenChange={(open) => {
+          setPolicyDialogOpen(open);
+          if (!open) setConfirmAllow(false);
+        }}
+      >
+        <DialogContent className="int-policy-dialog">
+          <DialogHeader>
+            <DialogTitle>
+              {confirmAllow ? "Always allow this application?" : "Application policy"}
+            </DialogTitle>
+            <DialogDescription>
+              {confirmAllow
+                ? "This writes a pinned allow rule that remains active when Data Saver is off and takes precedence over automatic controls."
+                : "Choose how Data Saver handles this application. Temporary access applies to this flow; Always allow writes a persistent application rule."}
+            </DialogDescription>
+          </DialogHeader>
+
+          {confirmAllow ? (
+            <div className="int-info-note">
+              <Info size={15} strokeWidth={1.8} aria-hidden="true" />
+              <span>This change is persistent and can be removed from Rules.</span>
             </div>
-          </div>
-        </div>
-      ) : null}
+          ) : (
+            <div className="int-policy-list">
+              <button
+                type="button"
+                className={`int-policy-option is-green${
+                  pendingPolicy === "keep" ? " is-selected" : ""
+                }`}
+                aria-pressed={pendingPolicy === "keep"}
+                disabled={busy}
+                onClick={() => {
+                  setPendingPolicy("keep");
+                  setConfirmAllow(false);
+                }}
+              >
+                <span className="int-policy-top">
+                  <span>
+                    <span className="int-policy-title">
+                      {throttleActive ? "Keep throttling" : "Keep current handling"}
+                    </span>
+                    <span className="int-policy-desc">
+                      Leave the current Data Saver policy unchanged.
+                    </span>
+                  </span>
+                  <span className="int-policy-icon" aria-hidden="true">
+                    {pendingPolicy === "keep" ? (
+                      <CheckCircle2 size={20} strokeWidth={2} />
+                    ) : (
+                      <Gauge size={20} strokeWidth={1.8} />
+                    )}
+                  </span>
+                </span>
+                {selectedPolicy === "keep" ? (
+                  <span className="int-policy-badge">Current policy</span>
+                ) : null}
+              </button>
+
+              <button
+                type="button"
+                className={`int-policy-option is-blue${
+                  pendingPolicy === "allow_once" ? " is-selected" : ""
+                }`}
+                aria-pressed={pendingPolicy === "allow_once"}
+                disabled={!canAllowOnce || busy}
+                onClick={() => {
+                  setPendingPolicy("allow_once");
+                  setConfirmAllow(false);
+                }}
+              >
+                <span className="int-policy-top">
+                  <span>
+                    <span className="int-policy-title">Temporarily allow</span>
+                    <span className="int-policy-desc">
+                      Allow this flow for {allowOnceTtlMinutes} minutes. Other
+                      transfers remain checked.
+                    </span>
+                  </span>
+                  <span className="int-policy-icon" aria-hidden="true">
+                    {pendingPolicy === "allow_once" ? (
+                      <CheckCircle2 size={20} strokeWidth={2} />
+                    ) : (
+                      <Clock size={20} strokeWidth={1.8} />
+                    )}
+                  </span>
+                </span>
+                {selectedPolicy === "allow_once" ? (
+                  <span className="int-policy-badge">Current policy</span>
+                ) : null}
+              </button>
+
+              <button
+                type="button"
+                className={`int-policy-option is-green${
+                  pendingPolicy === "always_allow" ? " is-selected" : ""
+                }`}
+                aria-pressed={pendingPolicy === "always_allow"}
+                disabled={!canAlwaysAllow || busy}
+                onClick={() => {
+                  setPendingPolicy("always_allow");
+                  setConfirmAllow(false);
+                }}
+              >
+                <span className="int-policy-top">
+                  <span>
+                    <span className="int-policy-title">Always allow</span>
+                    <span className="int-policy-desc">
+                      Write a pinned allow rule for this application.
+                    </span>
+                  </span>
+                  <span className="int-policy-icon" aria-hidden="true">
+                    {pendingPolicy === "always_allow" ? (
+                      <CheckCircle2 size={20} strokeWidth={2} />
+                    ) : (
+                      <ShieldCheck size={20} strokeWidth={1.8} />
+                    )}
+                  </span>
+                </span>
+                {selectedPolicy === "always_allow" ? (
+                  <span className="int-policy-badge">Current policy</span>
+                ) : null}
+              </button>
+            </div>
+          )}
+
+          {busy ? (
+            <p className="int-note" role="status">
+              Applying the action…
+            </p>
+          ) : null}
+          {error ? (
+            <p className="int-error" role="alert">
+              {error}
+            </p>
+          ) : null}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                setPolicyDialogOpen(false);
+                setConfirmAllow(false);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={confirmAlwaysAllowAction}
+              disabled={
+                busy ||
+                (pendingPolicy === "allow_once" && !canAllowOnce) ||
+                (pendingPolicy === "always_allow" && !canAlwaysAllow)
+              }
+            >
+              {busy
+                ? "Saving…"
+                : confirmAllow
+                  ? "Confirm always allow"
+                  : pendingPolicy === "keep"
+                    ? "Keep current policy"
+                    : pendingPolicy === "allow_once"
+                      ? `Allow for ${allowOnceTtlMinutes} minutes`
+                      : "Continue"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {toast ? (
         <div className="int-toast" role="status">

@@ -240,7 +240,7 @@ export function normalizeIntervention({ notice, evidence, displayName } = {}) {
   const peakLabel = formatThroughput(peakBytesPerSecond);
 
   const throttleLabel = formatThrottleRate(summary.rateBitsPerSecond);
-  const throttled = action === 'throttle';
+  const throttled = action === 'throttle' && enforcementStatus === 'applied';
 
   // Background usage is the one category that proves the app was unfocused.
   // Anything else is only shown when the native summary explicitly reports it.

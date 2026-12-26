@@ -104,6 +104,31 @@ test('High Bandwidth, Background Usage, and Data Consumption map their own copy'
   assert.equal(consumption.evidence[0].label, 'Consumed');
 });
 
+test('a throttle is active only when native enforcement reports it applied', () => {
+  for (const status of ['requested', 'not_applied', 'failed']) {
+    const model = normalizeIntervention({
+      notice: notice(),
+      evidence: summary({ status }),
+    });
+    assert.equal(model.throttle.active, false, `${status} must not appear active`);
+    assert.notEqual(model.statusLabel, 'Throttled · 50 KiB/s');
+  }
+
+  const partial = normalizeIntervention({
+    notice: notice(),
+    evidence: summary({ status: 'partial' }),
+  });
+  assert.equal(partial.throttle.active, false);
+  assert.equal(partial.statusLabel, 'Partially applied');
+
+  const advisory = normalizeIntervention({
+    notice: notice(),
+    evidence: summary({ action: 'notify', status: 'applied' }),
+  });
+  assert.equal(advisory.throttle.active, false);
+  assert.equal(advisory.statusLabel, 'Advisory notice');
+});
+
 test('an unknown category shows neutral evidence and no conclusion', () => {
   const model = normalizeIntervention({
     notice: notice(),
