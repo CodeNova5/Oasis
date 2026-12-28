@@ -27,6 +27,9 @@ public:
     /// Full path to the installed exe
     static QString installedExePath();
 
+    /// Full path to the installed recorder service exe
+    static QString installedServicePath();
+
     /// Is the *current* process running from the install directory?
     static bool isRunningFromInstallDir();
 
@@ -52,8 +55,14 @@ private:
     static bool copyExe();
     static bool copyRuntimeFiles();
     static bool createDesktopShortcut();
-    /// Register the logon task that runs Oasis.exe --background silently.
-    static bool createStartupTask();
+    /// Stops the recorder service and waits for it to exit (no-op when absent).
+    static bool stopService();
+    /// Creates or repairs the OasisService Windows service and starts it.
+    static bool installAndStartService();
+    /// Per-user Run entry that starts the UI in the tray at logon (no UAC).
+    static bool registerUiStartup();
+    /// Removes the Task Scheduler logon task older builds registered.
+    static void removeLegacyStartupTask();
     static void writeVersionFile();
     static void setFullPermissions(const QString &path);
     static void launchInstalledAndExit();

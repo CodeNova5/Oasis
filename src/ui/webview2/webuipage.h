@@ -11,7 +11,7 @@
 #include <WebView2.h>
 
 class QLabel;
-class ServiceHost;
+class ServiceClient;
 class WebUiBridge;
 
 /**
@@ -27,11 +27,12 @@ class WebUiPage final : public QWidget
 public:
     // pageDir is relative to the executable directory ("web/ui/dist") and
     // pageFile is the page inside it (normally "index.html").
-    // displayName is only used in fallback messages. services, when supplied,
-    // is what the page can read through the JSON message bridge; without it the
-    // page still loads and the bridge reports the services as unavailable.
+    // displayName is only used in fallback messages. client, when supplied, is
+    // the connection to the recorder service that the JSON message bridge
+    // forwards requests to; without it the bridge reports the services as
+    // unavailable.
     explicit WebUiPage(const QString &pageDir, const QString &pageFile,
-                       const QString &displayName, ServiceHost *services = nullptr,
+                       const QString &displayName, ServiceClient *client = nullptr,
                        QWidget *parent = nullptr);
     ~WebUiPage() override;
 
@@ -56,7 +57,7 @@ private:
     QString m_pagePath;
     QLibrary m_loader;
     QLabel *m_status = nullptr;
-    ServiceHost *m_services = nullptr;
+    ServiceClient *m_client = nullptr;
     WebUiBridge *m_bridge = nullptr;
     ICoreWebView2Environment *m_environment = nullptr;
     ICoreWebView2Controller *m_controller = nullptr;

@@ -5,6 +5,7 @@
 
 # ─── Build Output ──────────────────────────────────────────────────────────
 build/
+.service-build/
 release/
 debug/
 *.o

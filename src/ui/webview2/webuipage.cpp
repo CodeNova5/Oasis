@@ -105,11 +105,11 @@ QString errorText(HRESULT errorCode)
 } // namespace
 
 WebUiPage::WebUiPage(const QString &pageDir, const QString &pageFile,
-                     const QString &displayName, ServiceHost *services,
+                     const QString &displayName, ServiceClient *client,
                      QWidget *parent)
     : QWidget(parent)
     , m_displayName(displayName)
-    , m_services(services)
+    , m_client(client)
     , m_pagePath(QCoreApplication::applicationDirPath() + QLatin1Char('/')
                  + pageDir + QLatin1Char('/') + pageFile)
     , m_loader(QStringLiteral("WebView2Loader"))
@@ -232,7 +232,7 @@ void WebUiPage::onControllerCreated(HRESULT errorCode,
 
     // Register the message handler before the first navigation, so a page that
     // asks for status as soon as it loads is never missed.
-    m_bridge = new WebUiBridge(m_webView, m_services, this);
+    m_bridge = new WebUiBridge(m_webView, m_client, this);
 
     m_status->hide();
     m_webView->Navigate(QUrl::fromLocalFile(m_pagePath).toString().toStdWString().c_str());

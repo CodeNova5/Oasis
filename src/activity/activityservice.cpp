@@ -4,6 +4,7 @@
 
 #include "activityservice.h"
 
+#include "core/oasispaths.h"
 #include "network/auditeventstore.h"
 #include "network/networkwidget.h"
 #include "network/topconsumers.h"
@@ -19,7 +20,7 @@ ActivityService::ActivityService(NetworkWidget *network, QObject *parent)
     : QObject(parent)
     , m_network(network)
 {
-    QDir directory(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    QDir directory(OasisPaths::dataDir());
     if (!directory.exists())
         directory.mkpath(QStringLiteral("."));
     m_seriesFilePath = directory.absoluteFilePath(

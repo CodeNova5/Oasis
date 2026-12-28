@@ -194,6 +194,37 @@ if [[ ! -f "$APP_FILE" ]]; then
     exit 1
 fi
 
+# Build the recorder service. It shares backend.pri with the UI and is built
+# out of source so both targets can live in the same project folder.
+echo "Building the recorder service..."
+SERVICE_BUILD_DIR="$SCRIPT_DIR/.service-build"
+mkdir -p "$SERVICE_BUILD_DIR"
+if ! ( cd "$SERVICE_BUILD_DIR" && "$QMAKE" "$SCRIPT_DIR/OasisService.pro" CONFIG+=release && "$MAKE" -j"$JOBS" ); then
+    echo "The recorder service (OasisService.exe) failed to build." >&2
+    exit 1
+fi
+if [[ ! -f "$SCRIPT_DIR/bin/OasisService.exe" ]]; then
+    echo "Build completed, but $SCRIPT_DIR/bin/OasisService.exe was not created." >&2
+    exit 1
+fi
+
+# Put the Qt runtime and plugins next to both executables. The recorder service
+# runs as LocalSystem and does not see the user's PATH, so it needs its own copy.
+WINDEPLOYQT="$KIT/bin/windeployqt.exe"
+if [[ -x "$WINDEPLOYQT" ]]; then
+    echo "Deploying the Qt runtime..."
+    "$WINDEPLOYQT" --release --no-translations --compiler-runtime \
+        "$SCRIPT_DIR/bin/Oasis.exe" "$SCRIPT_DIR/bin/OasisService.exe" >/dev/null || {
+        echo "windeployqt failed." >&2
+        exit 1
+    }
+    # The service runs without a desktop session, so it uses the minimal
+    # platform plugin instead of the Windows display plugin.
+    if [[ -f "$KIT/plugins/platforms/qminimal.dll" ]]; then
+        cp -f "$KIT/plugins/platforms/qminimal.dll" "$SCRIPT_DIR/bin/platforms/"
+    fi
+fi
+
 # Keep the installed copy in sync with the build output. The installer also
 # repairs these files, but this makes the normal local run path deterministic.
 INSTALL_DIR="/c/Program Files/Oasis"

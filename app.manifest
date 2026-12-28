@@ -9,11 +9,12 @@
 
   <description>Oasis - Professional Network &amp; System Monitor</description>
 
-  <!-- UAC: require administrator privileges -->
+  <!-- UAC: the UI runs as the signed-in user with no prompt. Only the
+       install/update step elevates, and the recorder runs as a service. -->
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false"/>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
       </requestedPrivileges>
     </security>
   </trustInfo>

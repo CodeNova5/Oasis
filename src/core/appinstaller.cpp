@@ -13,6 +13,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QThread>
 #include <QVBoxLayout>
@@ -44,6 +45,32 @@ QString AppInstaller::installedExePath()
 {
     return installDir() + "\\Oasis.exe";
 }
+
+QString AppInstaller::installedServicePath()
+{
+    return installDir() + "\\OasisService.exe";
+}
+
+namespace {
+const wchar_t *kRecorderServiceName = L"OasisService";
+
+bool waitForServiceState(SC_HANDLE service, DWORD wantedState, DWORD timeoutMs)
+{
+    const ULONGLONG start = GetTickCount64();
+    SERVICE_STATUS_PROCESS status = {};
+    DWORD needed = 0;
+    while (GetTickCount64() - start < timeoutMs) {
+        if (!QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO,
+                                  reinterpret_cast<LPBYTE>(&status), sizeof(status),
+                                  &needed))
+            return false;
+        if (status.dwCurrentState == wantedState)
+            return true;
+        Sleep(200);
+    }
+    return false;
+}
+} // namespace
 
 bool AppInstaller::isRunningFromInstallDir()
 {
@@ -99,11 +126,9 @@ void AppInstaller::setFullPermissions(const QString &path)
 
 bool AppInstaller::run()
 {
-    // ── Already in Program Files → just make sure version.dat is current ──
-    if (isRunningFromInstallDir()) {
-        writeVersionFile();
-        return true;                   // continue normal startup
-    }
+    // ── Already in Program Files → normal startup, no elevation needed ──
+    if (isRunningFromInstallDir())
+        return true;
 
     // ── Running from elsewhere ──
     if (isAlreadyInstalled()) {
@@ -149,7 +174,8 @@ void AppInstaller::killOtherInstances()
             if (pe.th32ProcessID == myPid) continue;
 
             QString name = QString::fromWCharArray(pe.szExeFile);
-            if (name.compare("Oasis.exe", Qt::CaseInsensitive) == 0) {
+            if (name.compare("Oasis.exe", Qt::CaseInsensitive) == 0
+                || name.compare("OasisService.exe", Qt::CaseInsensitive) == 0) {
                 HANDLE hProc = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE,
                                            FALSE, pe.th32ProcessID);
                 if (hProc) {
@@ -169,40 +195,45 @@ void AppInstaller::killOtherInstances()
 
 bool AppInstaller::copyExe()
 {
-    QString src = QCoreApplication::applicationFilePath();
-    QString dst = installedExePath();
+    // Both executables live next to each other in the build output. The UI
+    // (Oasis.exe) is replaced here; the recorder service (OasisService.exe) is
+    // copied too, but may be absent when only the UI was built.
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QStringList executables{
+        QStringLiteral("Oasis.exe"), QStringLiteral("OasisService.exe")
+    };
+    for (const QString &name : executables) {
+        const QString src = QDir(appDir).filePath(name);
+        const QString dst = QDir(installDir()).filePath(name);
+        if (!QFile::exists(src)) {
+            if (name == QLatin1String("Oasis.exe"))
+                return false;
+            continue;
+        }
 
-    // Remove old copy if it exists
-    if (QFile::exists(dst)) {
-        setFullPermissions(dst);
-        QFile::remove(dst);
-        QThread::msleep(300);          // brief pause for handle release
-    }
+        // Remove old copy if it exists
+        if (QFile::exists(dst)) {
+            setFullPermissions(dst);
+            QFile::remove(dst);
+            QThread::msleep(300);          // brief pause for handle release
+        }
 
-    bool ok = QFile::copy(src, dst);
-    if (ok) {
+        if (!QFile::copy(src, dst))
+            return false;
         setFullPermissions(dst);
-        ok = copyRuntimeFiles();
     }
-    return ok;
+    return copyRuntimeFiles();
 }
 
 bool AppInstaller::copyRuntimeFiles()
 {
     const QString appDir = QCoreApplication::applicationDirPath();
-    const QStringList runtimeFiles{
-        QStringLiteral("WinDivert.dll"),
-        QStringLiteral("WinDivert64.sys"),
-        QStringLiteral("WinDivert32.sys"),
-        QStringLiteral("WebView2Loader.dll")
-    };
+    const QString targetDir = installDir();
+    if (QDir::cleanPath(appDir).compare(QDir::cleanPath(targetDir),
+                                        Qt::CaseInsensitive) == 0)
+        return true;
 
-    for (const QString &fileName : runtimeFiles) {
-        const QString source = QDir(appDir).filePath(fileName);
-        if (!QFile::exists(source))
-            continue;
-
-        const QString destination = QDir(installDir()).filePath(fileName);
+    auto copyReplacing = [](const QString &source, const QString &destination) {
         if (QFile::exists(destination)) {
             setFullPermissions(destination);
             QFile::remove(destination);
@@ -210,23 +241,64 @@ bool AppInstaller::copyRuntimeFiles()
         if (!QFile::copy(source, destination))
             return false;
         setFullPermissions(destination);
+        return true;
+    };
+
+    // Top-level runtime files next to the executable: the Qt runtime and
+    // compiler DLLs that windeployqt placed there, plus WinDivert and the
+    // WebView2 loader. The service runs as LocalSystem, which does not see the
+    // user's PATH, so these files must live in the install folder.
+    const QStringList runtimeFiles{
+        QStringLiteral("WinDivert.dll"),
+        QStringLiteral("WinDivert64.sys"),
+        QStringLiteral("WinDivert32.sys"),
+        QStringLiteral("WebView2Loader.dll")
+    };
+    for (const QString &fileName : runtimeFiles)
+        if (QFile::exists(QDir(appDir).filePath(fileName))
+            && !copyReplacing(QDir(appDir).filePath(fileName),
+                              QDir(targetDir).filePath(fileName)))
+            return false;
+
+    const QFileInfoList dlls = QDir(appDir).entryInfoList(
+        QStringList() << QStringLiteral("*.dll"), QDir::Files, QDir::Name);
+    for (const QFileInfo &dll : dlls)
+        if (!copyReplacing(dll.absoluteFilePath(),
+                           QDir(targetDir).filePath(dll.fileName())))
+            return false;
+
+    // Plugin folders created by windeployqt (platform plugin, styles, image
+    // formats, TLS backends, ...).
+    const QStringList pluginDirs{
+        QStringLiteral("platforms"), QStringLiteral("styles"),
+        QStringLiteral("imageformats"), QStringLiteral("iconengines"),
+        QStringLiteral("generic"), QStringLiteral("networkinformation"),
+        QStringLiteral("tls")
+    };
+    for (const QString &folder : pluginDirs) {
+        const QString sourceFolder = QDir(appDir).filePath(folder);
+        if (!QDir(sourceFolder).exists())
+            continue;
+        QDir().mkpath(QDir(targetDir).filePath(folder));
+        const QFileInfoList entries = QDir(sourceFolder).entryInfoList(
+            QDir::Files, QDir::Name);
+        for (const QFileInfo &entry : entries)
+            if (!copyReplacing(entry.absoluteFilePath(),
+                               QDir(targetDir).filePath(folder + QLatin1Char('/')
+                                                        + entry.fileName())))
+                return false;
     }
 
     const QString sourceWebDir = QDir(appDir).filePath(QStringLiteral("web/ui/dist"));
-    const QString destinationWebDir = QDir(installDir()).filePath(QStringLiteral("web/ui/dist"));
+    const QString destinationWebDir = QDir(targetDir).filePath(QStringLiteral("web/ui/dist"));
     if (QDir(sourceWebDir).exists()) {
         QDir().mkpath(destinationWebDir);
         const QFileInfoList webAssets = QDir(sourceWebDir).entryInfoList(
             QDir::Files, QDir::Name);
         for (const QFileInfo &asset : webAssets) {
-            const QString destination = QDir(destinationWebDir).filePath(asset.fileName());
-            if (QFile::exists(destination)) {
-                setFullPermissions(destination);
-                QFile::remove(destination);
-            }
-            if (!QFile::copy(asset.absoluteFilePath(), destination))
+            if (!copyReplacing(asset.absoluteFilePath(),
+                               QDir(destinationWebDir).filePath(asset.fileName())))
                 return false;
-            setFullPermissions(destination);
         }
     }
 
@@ -275,34 +347,129 @@ bool AppInstaller::createDesktopShortcut()
 }
 
 // ============================================================================
-//  Startup task via Task Scheduler (at logon, highest privileges)
+//  Recorder service control (Windows Service Control Manager)
 // ============================================================================
 
-bool AppInstaller::createStartupTask()
+bool AppInstaller::stopService()
 {
-    // The task runs Oasis.exe --background at every logon with the highest
-    // privileges available. Capture therefore starts with no window and no
-    // UAC prompt, and keeps recording when the user closes the window.
-    // Task Scheduler (not the Startup folder) is used because the app manifest
-    // requires administrator rights: a Startup shortcut would raise a UAC
-    // prompt at each logon.
-    const QString command = QStringLiteral("\"%1\" --background")
-                                .arg(QDir::toNativeSeparators(installedExePath()));
-    QProcess process;
-    process.start(QStringLiteral("schtasks"),
-                  {QStringLiteral("/Create"),
-                   QStringLiteral("/TN"), QStringLiteral("Oasis"),
-                   QStringLiteral("/TR"), command,
-                   QStringLiteral("/SC"), QStringLiteral("ONLOGON"),
-                   QStringLiteral("/RL"), QStringLiteral("HIGHEST"),
-                   QStringLiteral("/F")});
-    if (!process.waitForStarted(5000))
-        return false;
-    if (!process.waitForFinished(15000)) {
-        process.kill();
-        return false;
+    SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+    if (!manager)
+        return true;
+    SC_HANDLE service = OpenServiceW(manager, kRecorderServiceName,
+                                     SERVICE_STOP | SERVICE_QUERY_STATUS);
+    if (!service) {
+        // Not installed yet (first install or an older build): nothing to stop.
+        CloseServiceHandle(manager);
+        return true;
     }
-    return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+
+    bool stopped = true;
+    SERVICE_STATUS status = {};
+    if (ControlService(service, SERVICE_CONTROL_STOP, &status)) {
+        stopped = waitForServiceState(service, SERVICE_STOPPED, 20000);
+    } else if (GetLastError() == ERROR_SERVICE_NOT_ACTIVE) {
+        stopped = true;
+    } else {
+        stopped = waitForServiceState(service, SERVICE_STOPPED, 20000);
+    }
+    CloseServiceHandle(service);
+    CloseServiceHandle(manager);
+    return stopped;
+}
+
+bool AppInstaller::installAndStartService()
+{
+    SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr,
+                                       SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE);
+    if (!manager)
+        return false;
+
+    const std::wstring image =
+        QStringLiteral("\"%1\"").arg(QDir::toNativeSeparators(installedServicePath()))
+            .toStdWString();
+
+    SC_HANDLE service = OpenServiceW(
+        manager, kRecorderServiceName,
+        SERVICE_QUERY_STATUS | SERVICE_CHANGE_CONFIG | SERVICE_START);
+    if (!service) {
+        service = CreateServiceW(
+            manager, kRecorderServiceName, L"Oasis Recorder",
+            SERVICE_ALL_ACCESS, SERVICE_WIN32_OWN_PROCESS, SERVICE_AUTO_START,
+            SERVICE_ERROR_NORMAL, image.c_str(), nullptr, nullptr, nullptr,
+            L"LocalSystem", nullptr);
+        if (!service) {
+            CloseServiceHandle(manager);
+            return false;
+        }
+    } else {
+        ChangeServiceConfigW(service, SERVICE_WIN32_OWN_PROCESS, SERVICE_AUTO_START,
+                             SERVICE_ERROR_NORMAL, image.c_str(), nullptr, nullptr,
+                             nullptr, L"LocalSystem", nullptr, L"Oasis Recorder");
+    }
+
+    // Description shown in services.msc (best effort).
+    const wchar_t description[] =
+        L"Records network usage for Oasis, including per-application traffic and history.";
+    SERVICE_DESCRIPTIONW info = {};
+    info.lpDescription = const_cast<LPWSTR>(description);
+    ChangeServiceConfig2W(service, SERVICE_CONFIG_DESCRIPTION, &info);
+
+    bool ok = true;
+    SERVICE_STATUS_PROCESS status = {};
+    DWORD needed = 0;
+    if (QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO,
+                             reinterpret_cast<LPBYTE>(&status), sizeof(status), &needed)) {
+        if (status.dwCurrentState == SERVICE_STOP_PENDING)
+            waitForServiceState(service, SERVICE_STOPPED, 20000);
+        if (status.dwCurrentState != SERVICE_RUNNING) {
+            if (!StartServiceW(service, 0, nullptr)) {
+                if (GetLastError() != ERROR_SERVICE_ALREADY_RUNNING)
+                    ok = false;
+            } else {
+                ok = waitForServiceState(service, SERVICE_RUNNING, 20000);
+            }
+        }
+    } else {
+        ok = false;
+    }
+
+    CloseServiceHandle(service);
+    CloseServiceHandle(manager);
+    return ok;
+}
+
+// ============================================================================
+//  UI startup at logon (per-user Run key, no administrator rights)
+// ============================================================================
+
+bool AppInstaller::registerUiStartup()
+{
+    // The UI only shows a tray icon at logon; the recorder is the service.
+    // Task Manager -> Startup shows this entry, and because it runs as the
+    // signed-in user it never raises a UAC prompt.
+    QSettings run(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
+                  QSettings::NativeFormat);
+    run.setValue(QStringLiteral("Oasis"),
+                 QStringLiteral("\"%1\" --tray")
+                     .arg(QDir::toNativeSeparators(installedExePath())));
+    run.sync();
+    return run.status() == QSettings::NoError;
+}
+
+void AppInstaller::removeLegacyStartupTask()
+{
+    // Builds before the service split registered a Task Scheduler task named
+    // "Oasis". The UI now starts from the per-user Run key, so remove the old
+    // task when it exists (a missing task is not an error).
+    QProcess process;
+    process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *args) {
+        args->flags |= CREATE_NO_WINDOW;
+    });
+    process.start(QStringLiteral("schtasks"),
+                  {QStringLiteral("/Delete"), QStringLiteral("/TN"), QStringLiteral("Oasis"),
+                   QStringLiteral("/F")});
+    if (process.waitForStarted(5000))
+        process.waitForFinished(8000);
 }
 
 // ============================================================================
@@ -317,22 +484,40 @@ bool AppInstaller::syncStaleInstall()
     if (!src.exists() || !dst.exists())
         return false;
 
-    // Repair runtime files even when the executable itself is current.
-    if (src.lastModified() <= dst.lastModified()) {
-        return copyRuntimeFiles();
+    const QFileInfo srcService(QDir(QCoreApplication::applicationDirPath())
+                                   .filePath(QStringLiteral("OasisService.exe")));
+    const QFileInfo dstService(installedServicePath());
+    const bool uiStale = src.lastModified() > dst.lastModified();
+    const bool serviceStale = srcService.exists()
+                              && (!dstService.exists()
+                                  || srcService.lastModified() > dstService.lastModified());
+
+    // Any rebuild may change the recorder or the startup wiring, so the service
+    // is stopped for the copy and started again afterwards.
+    stopService();
+
+    if (!uiStale && !serviceStale) {
+        const bool ok = copyRuntimeFiles();
+        installAndStartService();
+        registerUiStartup();
+        removeLegacyStartupTask();
+        return ok;
     }
 
-    // The installed instance may still be running and holding the file open.
+    // The installed instance may still be running and holding the files open.
     killOtherInstances();
 
     if (!copyExe()) {
-        qWarning() << "Oasis: could not replace stale installed exe at"
-                   << installedExePath();
+        qWarning() << "Oasis: could not replace stale installed files at"
+                   << installDir();
+        installAndStartService();
         return false;
     }
 
     writeVersionFile();
-    createStartupTask();
+    installAndStartService();
+    registerUiStartup();
+    removeLegacyStartupTask();
     return true;
 }
 
@@ -357,13 +542,19 @@ bool AppInstaller::performFirstInstall()
     QCoreApplication::processEvents();
 
     // 1
-    dlg.setStep(1, 5, "Creating installation directory...");
+    dlg.setStep(1, 6, "Creating installation directory...");
     QDir().mkpath(installDir());
     QThread::msleep(400);
     QCoreApplication::processEvents();
 
     // 2
-    dlg.setStep(2, 5, "Copying application files...");
+    dlg.setStep(2, 6, "Stopping the previous recorder...");
+    stopService();
+    QThread::msleep(300);
+    QCoreApplication::processEvents();
+
+    // 3
+    dlg.setStep(3, 6, "Copying application files...");
     bool ok = copyExe();
     QThread::msleep(400);
     QCoreApplication::processEvents();
@@ -374,21 +565,22 @@ bool AppInstaller::performFirstInstall()
         return false;
     }
 
-    // 3
-    dlg.setStep(3, 5, "Setting file permissions...");
-    setFullPermissions(installedExePath());
-    QThread::msleep(350);
-    QCoreApplication::processEvents();
-
     // 4
-    dlg.setStep(4, 5, "Creating desktop shortcut...");
-    createDesktopShortcut();
-    createStartupTask();
-    QThread::msleep(350);
+    dlg.setStep(4, 6, "Installing the Oasis recorder service...");
+    installAndStartService();
+    QThread::msleep(400);
     QCoreApplication::processEvents();
 
     // 5
-    dlg.setStep(5, 5, "Writing version data...");
+    dlg.setStep(5, 6, "Creating shortcuts and startup entry...");
+    createDesktopShortcut();
+    registerUiStartup();
+    removeLegacyStartupTask();
+    QThread::msleep(350);
+    QCoreApplication::processEvents();
+
+    // 6
+    dlg.setStep(6, 6, "Writing version data...");
     writeVersionFile();
     QThread::msleep(300);
     QCoreApplication::processEvents();
@@ -412,6 +604,7 @@ bool AppInstaller::performUpdate(const QString &oldVersion)
 
     // 1
     dlg.setStep(1, 6, "Closing previous version...");
+    stopService();
     killOtherInstances();
     QThread::msleep(700);
     QCoreApplication::processEvents();
@@ -420,6 +613,10 @@ bool AppInstaller::performUpdate(const QString &oldVersion)
     dlg.setStep(2, 6, "Removing old version...");
     setFullPermissions(installedExePath());
     QFile::remove(installedExePath());
+    if (QFile::exists(installedServicePath())) {
+        setFullPermissions(installedServicePath());
+        QFile::remove(installedServicePath());
+    }
     QThread::msleep(400);
     QCoreApplication::processEvents();
 
@@ -436,15 +633,16 @@ bool AppInstaller::performUpdate(const QString &oldVersion)
     }
 
     // 4
-    dlg.setStep(4, 6, "Setting file permissions...");
-    setFullPermissions(installedExePath());
-    QThread::msleep(350);
+    dlg.setStep(4, 6, "Installing the Oasis recorder service...");
+    installAndStartService();
+    QThread::msleep(400);
     QCoreApplication::processEvents();
 
     // 5
-    dlg.setStep(5, 6, "Updating shortcuts...");
+    dlg.setStep(5, 6, "Updating shortcuts and startup entry...");
     createDesktopShortcut();
-    createStartupTask();
+    registerUiStartup();
+    removeLegacyStartupTask();
     QThread::msleep(350);
     QCoreApplication::processEvents();
 
