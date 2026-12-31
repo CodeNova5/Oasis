@@ -65,6 +65,34 @@ export const DOMAIN_ISSUES = [
     note: "Data Saver does not change VS Code settings or block this domain.",
   },
   {
+    id: "youtube-media-streaming",
+    app: "YouTube",
+    domain: "googlevideo.com",
+    matchSubdomains: true,
+    icon: "play",
+    title: "YouTube video streaming or downloads",
+    summary: "YouTube is streaming or downloading video and audio media.",
+    whereItComesFrom:
+      "This address is a YouTube media delivery host. YouTube uses these hosts to deliver playable video, audio, previews, and downloaded offline videos.",
+    recommendedApproach:
+      "Use a lower playback quality and turn off automatic or background downloads. In the YouTube app, review Downloads and Storage settings before reconnecting to a limited network.",
+    whyItMatters:
+      "Video can consume much more traffic than normal web pages, especially at high quality or in the background.",
+    steps: [
+      {
+        title: "Reduce YouTube playback quality",
+        detail:
+          "Open the YouTube player, select Settings, then Quality, and choose a lower resolution for the current video.",
+      },
+      {
+        title: "Review offline downloads",
+        detail:
+          "In the YouTube app, open Settings, Downloads, and remove saved videos or disable Smart Downloads and automatic downloads.",
+      },
+    ],
+    note: "Data Saver does not change YouTube quality or remove downloaded videos.",
+  },
+  {
     id: "vscode-extension-downloads",
     app: "Visual Studio Code",
     domain: "gallerycdn.vsassets.io",

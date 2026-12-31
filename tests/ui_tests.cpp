@@ -1586,6 +1586,7 @@ void testActivitySeries()
 void testActivityDetector()
 {
     Activity::DetectorSettings settings;
+    settings.recordSpikes = true;
     settings.absoluteFloorBytesPerSecond = 1000;
     settings.baselineMultiplier = 3.0;
     settings.sustainSeconds = 3;
@@ -1636,6 +1637,17 @@ void testActivityDetector()
     for (int i = 0; i < 4; ++i)
         events += detector.observe(start.addSecs(10 + i), { spike }, 0);
     checkEqual(int(events.size()), 1, QStringLiteral("the spike cooldown prevents duplicates"));
+
+    Activity::DetectorSettings noSpikes(settings);
+    noSpikes.recordSpikes = false;
+    Activity::Detector filtered(noSpikes);
+    for (int i = 0; i < 5; ++i)
+        filtered.observe(start.addSecs(i), { calm }, 0);
+    QList<Activity::Event> filteredEvents;
+    for (int i = 0; i < 3; ++i)
+        filteredEvents += filtered.observe(start.addSecs(5 + i), { spike }, 0);
+    checkEqual(int(filteredEvents.size()), 0,
+               QStringLiteral("recordSpikes=false excludes spike events"));
 
     Activity::Detector brief(settings);
     brief.observe(start, { calm }, 0);

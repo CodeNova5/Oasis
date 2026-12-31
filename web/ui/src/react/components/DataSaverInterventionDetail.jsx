@@ -16,6 +16,7 @@ import {
   Info,
   MoreHorizontal,
   Package,
+  Play,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -57,6 +58,7 @@ const CATEGORY_ICONS = {
 const LIBRARY_ICONS = {
   package: Package,
   blocks: Blocks,
+  play: Play,
 };
 
 const CATEGORY_TONES = {

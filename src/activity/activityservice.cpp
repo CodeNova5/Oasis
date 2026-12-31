@@ -20,6 +20,10 @@ ActivityService::ActivityService(NetworkWidget *network, QObject *parent)
     : QObject(parent)
     , m_network(network)
 {
+    Activity::DetectorSettings settings = m_detector.settings();
+    settings.recordSpikes = false;
+    m_detector.setSettings(settings);
+
     QDir directory(OasisPaths::dataDir());
     if (!directory.exists())
         directory.mkpath(QStringLiteral("."));

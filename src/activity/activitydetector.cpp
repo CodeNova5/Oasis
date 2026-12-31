@@ -171,7 +171,8 @@ QList<Event> Detector::observe(const QDateTime &at, const QList<ProcessRate> &ra
         const bool cooledDown = track.lastEventMs == 0
             || nowMs - track.lastEventMs
                    >= static_cast<qint64>(m_settings.cooldownSeconds) * 1000;
-        if (!track.ongoing
+        if (m_settings.recordSpikes
+            && !track.ongoing
             && qualifying >= m_settings.sustainSeconds
             && cooledDown) {
             events.append(makeSpikeEvent(at, rate, track));

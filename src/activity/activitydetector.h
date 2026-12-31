@@ -58,6 +58,10 @@ namespace Activity {
 /// threshold from here.
 struct DetectorSettings
 {
+    /// Whether spike events are emitted. Set false to keep spike evidence out
+    /// of the Activity feed and out of Data Saver evaluation triggers.
+    bool recordSpikes = true;
+
     /// A spike is relative first, absolute second: turning this too far down
     /// would flag every ordinary page load.
     quint64 absoluteFloorBytesPerSecond = 512 * 1024; // ~4 Mbit/s
