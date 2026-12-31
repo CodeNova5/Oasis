@@ -164,7 +164,7 @@ export const PREVIEW_INTERVENTIONS = {
       message:
         "Data Saver limited code.exe to 50 KiB/s for download.\nTrigger: Spike (18.4 MiB)",
       priority: "warning",
-      actions: ["allow_once", "always_allow"],
+      actions: ["throttle", "allow_once", "always_allow"],
       allowOnceTtlMinutes: 60,
       suppressedCount: 2,
       identityId: "preview_id_code",
@@ -176,7 +176,7 @@ export const PREVIEW_INTERVENTIONS = {
       message:
         "Data Saver limited code.exe to 50 KiB/s for download.\nTrigger: Background Usage (42.3 MiB)",
       priority: "warning",
-      actions: ["allow_once", "always_allow"],
+      actions: ["throttle", "allow_once", "always_allow"],
       allowOnceTtlMinutes: 60,
       suppressedCount: 0,
       identityId: "preview_id_code",
@@ -188,7 +188,7 @@ export const PREVIEW_INTERVENTIONS = {
       message:
         "Data Saver noticed a background upload from backup-agent.exe and asked before limiting it.\nTrigger: Background Usage (34.2 MiB)",
       priority: "info",
-      actions: ["allow_once", "always_allow"],
+      actions: ["throttle", "allow_once", "always_allow"],
       allowOnceTtlMinutes: 60,
       suppressedCount: 0,
       identityId: "preview_id_backup",
@@ -200,7 +200,7 @@ export const PREVIEW_INTERVENTIONS = {
       message:
         "Data Saver noticed a sustained transfer from chrome.exe.\nTrigger: High Bandwidth (194 MiB)",
       priority: "info",
-      actions: ["allow_once", "always_allow"],
+      actions: ["throttle", "allow_once", "always_allow"],
       allowOnceTtlMinutes: 60,
       suppressedCount: 0,
       identityId: "preview_id_chrome",

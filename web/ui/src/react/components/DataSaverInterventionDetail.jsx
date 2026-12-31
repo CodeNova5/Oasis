@@ -32,6 +32,8 @@ import {
 } from "./ui/dialog.jsx";
 import { domainIssueFor } from "../../data/domainLibrary.js";
 import {
+  GENTLE_THROTTLE_LABEL,
+  deriveRuleState,
   formatFirstDetected,
   normalizeIntervention,
 } from "../../state/interventionModel.js";
@@ -127,6 +129,9 @@ function resolutionMessage(resolution, allowOnceTtlMinutes) {
   if (resolution.action === "always_allow") {
     return "Always allowed. A pinned rule now covers this application.";
   }
+  if (resolution.action === "throttle") {
+    return "Throttled to 50 KiB/s while you resolve this issue.";
+  }
   return `Allowed for ${allowOnceTtlMinutes} minutes. This flow is paused; other transfers are still checked.`;
 }
 
@@ -136,19 +141,6 @@ function applicationName(executable) {
   const base = raw.split(/[\\/]/).pop().replace(/\.exe$/i, "").trim();
   if (!base) return "Application";
   return base.charAt(0).toUpperCase() + base.slice(1);
-}
-
-function initialPolicyFor(issues) {
-  for (const issue of issues || []) {
-    const resolution = issue?.resolution;
-    if (
-      resolution?.phase === "resolved" &&
-      (resolution.action === "allow_once" || resolution.action === "always_allow")
-    ) {
-      return resolution.action;
-    }
-  }
-  return "keep";
 }
 
 export function DataSaverInterventionDetail({
@@ -180,15 +172,8 @@ export function DataSaverInterventionDetail({
     return initial;
   });
   const [resolvingKey, setResolvingKey] = useState("");
-  const [policyDialogOpen, setPolicyDialogOpen] = useState(false);
-  const [confirmAllow, setConfirmAllow] = useState(false);
+  const [confirmAlwaysAllow, setConfirmAlwaysAllow] = useState(false);
   const [pendingToken, setPendingToken] = useState("");
-  const [selectedPolicy, setSelectedPolicy] = useState(() =>
-    initialPolicyFor(issues),
-  );
-  const [pendingPolicy, setPendingPolicy] = useState(() =>
-    initialPolicyFor(issues),
-  );
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -299,38 +284,93 @@ export function DataSaverInterventionDetail({
       .allowOnceTtlMinutes ||
     primaryItem.model.allowOnceTtlMinutes ||
     60;
+  const canThrottle = items.some(
+    (item) => !item.marked && item.model.actions.includes("throttle"),
+  );
   const canAlwaysAllow = items.some(
     (item) => !item.marked && item.model.actions.includes("always_allow"),
   );
   const canAllowOnce = items.some(
     (item) => !item.marked && item.model.actions.includes("allow_once"),
   );
-  const throttleActive = primaryItem.model.throttle.active;
-  const throttleLabel = primaryItem.model.throttle.label;
+  const throttleLabel = primaryItem.model.throttle.label || GENTLE_THROTTLE_LABEL;
   const busy = Boolean(pendingToken);
+  const activeState = deriveRuleState(items);
+  const alwaysAllowed = activeState === "always_allow";
 
-  const policyMeta = {
-    keep: {
-      title: throttleActive ? "Keep throttled" : "Keep current policy",
-      sub: throttleActive
-        ? `Automatic restriction is active (${throttleLabel})`
-        : "Current handling stays in place",
-      hero: throttleActive
-        ? "Currently throttled by NetGuard"
-        : "Kept under the current policy",
+  const stateMeta = {
+    advisory: {
+      title: "Advisory notice",
+      sub: "Does not change traffic",
+      hero: "Advisory notice only",
+      heading: "Advisory only",
+    },
+    throttle: {
+      title: "Throttled",
+      sub: `Held to ${throttleLabel} while you resolve the issue`,
+      hero: "Throttled by NetGuard",
+      heading: "Throttled",
     },
     allow_once: {
-      title: "Temporarily allow",
-      sub: `Allowed for the next ${allowOnceTtlMinutes} minutes`,
-      hero: "Temporarily allowed by NetGuard",
+      title: `Allowed for ${allowOnceTtlMinutes} minutes`,
+      sub: "Temporary allowance, then checked again",
+      hero: `Allowed for ${allowOnceTtlMinutes} minutes`,
+      heading: `Allowed · ${allowOnceTtlMinutes} min`,
     },
     always_allow: {
       title: "Always allow",
-      sub: "Excluded from throttling",
-      hero: "Allowed by NetGuard policy",
+      sub: "A pinned rule covers this application",
+      hero: "Always allowed by NetGuard",
+      heading: "Always allowed",
     },
   };
-  const currentPolicy = policyMeta[selectedPolicy] || policyMeta.keep;
+  const currentState = stateMeta[activeState] || {
+    title: "No active state",
+    sub: "Review the issues below",
+    hero: "No state reported",
+    heading: "No active state",
+  };
+
+  const ruleCards = [
+    {
+      id: "advisory",
+      title: "Advisory notice",
+      desc: "Does nothing to traffic. NetGuard only tells you about this activity.",
+      icon: Info,
+      actionLabel: "",
+    },
+    {
+      id: "throttle",
+      title: "Throttle",
+      desc: `Hold traffic to ${throttleLabel} while you resolve this issue.`,
+      icon: Gauge,
+      actionLabel: "Throttle now",
+    },
+    {
+      id: "allow_once",
+      title: `Allow for ${allowOnceTtlMinutes} minutes`,
+      desc: `Let traffic through for ${allowOnceTtlMinutes} minutes, then check again.`,
+      icon: Clock,
+      actionLabel: `Allow for ${allowOnceTtlMinutes} minutes`,
+    },
+    {
+      id: "always_allow",
+      title: "Always allow",
+      desc: "Write a pinned allow rule for this application.",
+      icon: ShieldCheck,
+      actionLabel: "Always allow",
+    },
+  ];
+  const activeCard = ruleCards.find((card) => card.id === activeState) || null;
+  const ActiveRuleIcon = activeCard ? activeCard.icon : null;
+  const otherCards = ruleCards.filter((card) => card.id !== activeState);
+  const canChooseRule = (id) => {
+    if (busy || alwaysAllowed) return false;
+    if (id === "throttle") return canThrottle;
+    if (id === "allow_once") return canAllowOnce;
+    if (id === "always_allow") return canAlwaysAllow;
+    return false;
+  };
 
   const contextItems = [
     {
@@ -388,12 +428,12 @@ export function DataSaverInterventionDetail({
           confirmed: token === "always_allow",
         });
       }
-      setSelectedPolicy(token);
-      setToast(
-        token === "always_allow"
-          ? 'Application policy updated to "Always allow"'
-          : 'Application policy updated to "Temporarily allow"',
-      );
+      const stateTitles = {
+        throttle: "Throttle",
+        allow_once: `Allow for ${allowOnceTtlMinutes} minutes`,
+        always_allow: "Always allow",
+      };
+      setToast(`Application state set to "${stateTitles[token] || token}"`);
       return true;
     } catch (actionError) {
       setError(actionError.message || "The action could not be applied.");
@@ -403,33 +443,16 @@ export function DataSaverInterventionDetail({
     }
   };
 
-  const openPolicyDialog = () => {
-    setPendingPolicy(selectedPolicy);
-    setConfirmAllow(false);
-    setError("");
-    setPolicyDialogOpen(true);
-  };
-
-  const applyPolicySelection = async () => {
+  const chooseRuleState = (id) => {
     if (busy) return;
-    if (pendingPolicy === "keep") {
-      setPolicyDialogOpen(false);
-      setConfirmAllow(false);
-      setToast("Current policy unchanged");
+    if (id === "always_allow") {
+      setError("");
+      setConfirmAlwaysAllow(true);
       return;
     }
-    if (pendingPolicy === "always_allow" && !confirmAllow) {
-      setConfirmAllow(true);
+    if ((id === "throttle" && !canThrottle) || (id === "allow_once" && !canAllowOnce))
       return;
-    }
-    if (pendingPolicy === "always_allow" && !canAlwaysAllow) return;
-    if (pendingPolicy === "allow_once" && !canAllowOnce) return;
-
-    const applied = await applyToken(pendingPolicy);
-    if (applied) {
-      setPolicyDialogOpen(false);
-      setConfirmAllow(false);
-    }
+    applyToken(id);
   };
 
   const retryIssue = async (item, token) => {
@@ -439,7 +462,6 @@ export function DataSaverInterventionDetail({
       await onAction?.(item.key, token, {
         confirmed: token === "always_allow",
       });
-      setSelectedPolicy(token);
     } catch (actionError) {
       setError(actionError.message || "The action could not be applied.");
     } finally {
@@ -505,8 +527,10 @@ export function DataSaverInterventionDetail({
     }
   };
 
-  const confirmAlwaysAllowAction = () => {
-    applyPolicySelection();
+  const confirmAlwaysAllowAction = async () => {
+    if (busy || !canAlwaysAllow) return;
+    const applied = await applyToken("always_allow");
+    if (applied) setConfirmAlwaysAllow(false);
   };
 
   return (
@@ -594,8 +618,12 @@ export function DataSaverInterventionDetail({
                 {appName}
               </h2>
               <div className="int-hero-badge-row">
-                <span className={`int-hero-badge is-${selectedPolicy}`}>
-                  {currentPolicy.hero}
+                <span
+                  className={`int-hero-badge${
+                    activeState ? ` is-${activeState}` : ""
+                  }`}
+                >
+                  {currentState.hero}
                   <Info size={13} strokeWidth={2} aria-hidden="true" />
                 </span>
               </div>
@@ -621,12 +649,16 @@ export function DataSaverInterventionDetail({
             </div>
 
             <div className="int-stat">
-              <div className={`int-stat-heading is-${selectedPolicy}`}>
+              <div
+                className={`int-stat-heading${
+                  activeState ? ` is-${activeState}` : ""
+                }`}
+              >
                 <ShieldCheck size={15} strokeWidth={1.9} aria-hidden="true" />
-                <span>{currentPolicy.title}</span>
+                <span>{currentState.title}</span>
               </div>
-              <div className="int-stat-label">Current policy</div>
-              <div className="int-stat-sub">{currentPolicy.sub}</div>
+              <div className="int-stat-label">Current state</div>
+              <div className="int-stat-sub">{currentState.sub}</div>
             </div>
 
             <div className="int-stat">
@@ -647,6 +679,120 @@ export function DataSaverInterventionDetail({
 
         <section className="int-layout">
           <div className="int-main-card">
+            <section className="int-rules" aria-label="Application rule state">
+              <div className="int-rules-head">
+                <div>
+                  <h3 className="int-main-title">Application rule state</h3>
+                  <p className="int-main-sub">
+                    Choose how Data Saver handles this application.
+                  </p>
+                </div>
+                {busy ? (
+                  <span className="int-rules-busy" role="status">
+                    Applying…
+                  </span>
+                ) : null}
+              </div>
+
+              {activeCard ? (
+                <div className={`int-rule-active is-${activeCard.id}`}>
+                  <span className="int-rule-active-icon" aria-hidden="true">
+                    {ActiveRuleIcon ? (
+                      <ActiveRuleIcon size={24} strokeWidth={1.8} />
+                    ) : null}
+                  </span>
+                  <div className="int-rule-active-copy">
+                    <span className="int-rule-eyebrow">Current state</span>
+                    <span className="int-rule-active-title">
+                      {activeCard.title}
+                    </span>
+                    <span className="int-rule-active-desc">
+                      {activeCard.desc}
+                    </span>
+                  </div>
+                  <span className="int-rule-current-badge">
+                    <CheckCircle2
+                      size={13}
+                      strokeWidth={2.2}
+                      aria-hidden="true"
+                    />
+                    Active
+                  </span>
+                </div>
+              ) : null}
+
+              <div className="int-rule-options">
+                {otherCards.map((card) => {
+                  const RuleIcon = card.icon;
+                  if (card.id === "advisory") {
+                    return (
+                      <div
+                        className="int-rule-card is-advisory is-static"
+                        key={card.id}
+                      >
+                        <span
+                          className="int-rule-card-icon"
+                          aria-hidden="true"
+                        >
+                          <RuleIcon size={17} strokeWidth={1.8} />
+                        </span>
+                        <span className="int-rule-card-copy">
+                          <span className="int-rule-card-title">
+                            {card.title}
+                          </span>
+                          <span className="int-rule-card-desc">
+                            {card.desc}
+                          </span>
+                        </span>
+                      </div>
+                    );
+                  }
+                  return (
+                    <button
+                      type="button"
+                      key={card.id}
+                      className={`int-rule-card is-${card.id}`}
+                      disabled={!canChooseRule(card.id)}
+                      aria-label={`${card.title}: ${card.actionLabel}`}
+                      onClick={() => chooseRuleState(card.id)}
+                    >
+                      <span
+                        className="int-rule-card-icon"
+                        aria-hidden="true"
+                      >
+                        <RuleIcon size={17} strokeWidth={1.8} />
+                      </span>
+                      <span className="int-rule-card-copy">
+                        <span className="int-rule-card-title">
+                          {card.title}
+                        </span>
+                        <span className="int-rule-card-desc">
+                          {card.desc}
+                        </span>
+                      </span>
+                      <span className="int-rule-card-action">
+                        {pendingToken === card.id
+                          ? "Applying…"
+                          : card.actionLabel}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {alwaysAllowed ? (
+                <p className="int-note">
+                  A pinned allow rule covers this application. Remove it in
+                  Rules to change this state.
+                </p>
+              ) : null}
+              {error ? (
+                <p className="int-error" role="alert">
+                  {error}
+                </p>
+              ) : null}
+            </section>
+
             <div className="int-main-head">
               <div>
                 <div className="int-main-title-row">
@@ -1052,59 +1198,6 @@ export function DataSaverInterventionDetail({
           </div>
 
           <aside className="int-side">
-            <section className="int-side-card" aria-label="Application policy">
-              <h3>Application policy</h3>
-              <p className="int-side-intro">
-                <span>
-                  Choose how NetGuard handles network access for this application.
-                </span>
-                <Info size={14} strokeWidth={2} aria-hidden="true" />
-              </p>
-
-              <div className="int-policy-list">
-                <button
-                  type="button"
-                  className={`int-policy-option ${
-                    selectedPolicy === "allow_once" ? "is-blue" : "is-green"
-                  } is-selected`}
-                  aria-haspopup="dialog"
-                  aria-label={`Current policy: ${currentPolicy.title}. Change policy`}
-                  disabled={busy}
-                  onClick={openPolicyDialog}
-                >
-                  <span className="int-policy-top">
-                    <span>
-                      <span className="int-policy-title">{currentPolicy.title}</span>
-                      <span className="int-policy-desc">{currentPolicy.sub}</span>
-                    </span>
-                    <span className="int-policy-icon" aria-hidden="true">
-                      <CheckCircle2 size={20} strokeWidth={2} />
-                    </span>
-                  </span>
-                  <span className="int-policy-badge">Change policy</span>
-                </button>
-              </div>
-
-              {busy ? (
-                <p className="int-note" role="status">
-                  Applying the action…
-                </p>
-              ) : null}
-              {error ? (
-                <p className="int-error" role="alert">
-                  {error}
-                </p>
-              ) : null}
-
-              <div className="int-info-note">
-                <Info size={15} strokeWidth={1.8} aria-hidden="true" />
-                <span>
-                  Policy changes apply to the entire application, not individual
-                  destinations.
-                </span>
-              </div>
-            </section>
-
             <section className="int-side-card" aria-label="Context">
               <h3>Context</h3>
               <div className="int-context-list">
@@ -1137,131 +1230,25 @@ export function DataSaverInterventionDetail({
       </article>
 
       <Dialog
-        open={policyDialogOpen}
+        open={confirmAlwaysAllow}
         onOpenChange={(open) => {
-          setPolicyDialogOpen(open);
-          if (!open) setConfirmAllow(false);
+          setConfirmAlwaysAllow(open);
+          if (!open) setError("");
         }}
       >
         <DialogContent className="int-policy-dialog">
           <DialogHeader>
-            <DialogTitle>
-              {confirmAllow ? "Always allow this application?" : "Application policy"}
-            </DialogTitle>
+            <DialogTitle>Always allow this application?</DialogTitle>
             <DialogDescription>
-              {confirmAllow
-                ? "This writes a pinned allow rule that remains active when Data Saver is off and takes precedence over automatic controls."
-                : "Choose how Data Saver handles this application. Temporary access applies to this flow; Always allow writes a persistent application rule."}
+              This writes a pinned allow rule that remains active when Data
+              Saver is off and takes precedence over automatic controls.
             </DialogDescription>
           </DialogHeader>
 
-          {confirmAllow ? (
-            <div className="int-info-note">
-              <Info size={15} strokeWidth={1.8} aria-hidden="true" />
-              <span>This change is persistent and can be removed from Rules.</span>
-            </div>
-          ) : (
-            <div className="int-policy-list">
-              <button
-                type="button"
-                className={`int-policy-option is-green${
-                  pendingPolicy === "keep" ? " is-selected" : ""
-                }`}
-                aria-pressed={pendingPolicy === "keep"}
-                disabled={busy}
-                onClick={() => {
-                  setPendingPolicy("keep");
-                  setConfirmAllow(false);
-                }}
-              >
-                <span className="int-policy-top">
-                  <span>
-                    <span className="int-policy-title">
-                      {throttleActive ? "Keep throttling" : "Keep current handling"}
-                    </span>
-                    <span className="int-policy-desc">
-                      Leave the current Data Saver policy unchanged.
-                    </span>
-                  </span>
-                  <span className="int-policy-icon" aria-hidden="true">
-                    {pendingPolicy === "keep" ? (
-                      <CheckCircle2 size={20} strokeWidth={2} />
-                    ) : (
-                      <Gauge size={20} strokeWidth={1.8} />
-                    )}
-                  </span>
-                </span>
-                {selectedPolicy === "keep" ? (
-                  <span className="int-policy-badge">Current policy</span>
-                ) : null}
-              </button>
-
-              <button
-                type="button"
-                className={`int-policy-option is-blue${
-                  pendingPolicy === "allow_once" ? " is-selected" : ""
-                }`}
-                aria-pressed={pendingPolicy === "allow_once"}
-                disabled={!canAllowOnce || busy}
-                onClick={() => {
-                  setPendingPolicy("allow_once");
-                  setConfirmAllow(false);
-                }}
-              >
-                <span className="int-policy-top">
-                  <span>
-                    <span className="int-policy-title">Temporarily allow</span>
-                    <span className="int-policy-desc">
-                      Allow this flow for {allowOnceTtlMinutes} minutes. Other
-                      transfers remain checked.
-                    </span>
-                  </span>
-                  <span className="int-policy-icon" aria-hidden="true">
-                    {pendingPolicy === "allow_once" ? (
-                      <CheckCircle2 size={20} strokeWidth={2} />
-                    ) : (
-                      <Clock size={20} strokeWidth={1.8} />
-                    )}
-                  </span>
-                </span>
-                {selectedPolicy === "allow_once" ? (
-                  <span className="int-policy-badge">Current policy</span>
-                ) : null}
-              </button>
-
-              <button
-                type="button"
-                className={`int-policy-option is-green${
-                  pendingPolicy === "always_allow" ? " is-selected" : ""
-                }`}
-                aria-pressed={pendingPolicy === "always_allow"}
-                disabled={!canAlwaysAllow || busy}
-                onClick={() => {
-                  setPendingPolicy("always_allow");
-                  setConfirmAllow(false);
-                }}
-              >
-                <span className="int-policy-top">
-                  <span>
-                    <span className="int-policy-title">Always allow</span>
-                    <span className="int-policy-desc">
-                      Write a pinned allow rule for this application.
-                    </span>
-                  </span>
-                  <span className="int-policy-icon" aria-hidden="true">
-                    {pendingPolicy === "always_allow" ? (
-                      <CheckCircle2 size={20} strokeWidth={2} />
-                    ) : (
-                      <ShieldCheck size={20} strokeWidth={1.8} />
-                    )}
-                  </span>
-                </span>
-                {selectedPolicy === "always_allow" ? (
-                  <span className="int-policy-badge">Current policy</span>
-                ) : null}
-              </button>
-            </div>
-          )}
+          <div className="int-info-note">
+            <Info size={15} strokeWidth={1.8} aria-hidden="true" />
+            <span>This change is persistent and can be removed from Rules.</span>
+          </div>
 
           {busy ? (
             <p className="int-note" role="status">
@@ -1280,8 +1267,8 @@ export function DataSaverInterventionDetail({
               variant="outline"
               disabled={busy}
               onClick={() => {
-                setPolicyDialogOpen(false);
-                setConfirmAllow(false);
+                setConfirmAlwaysAllow(false);
+                setError("");
               }}
             >
               Cancel
@@ -1289,21 +1276,9 @@ export function DataSaverInterventionDetail({
             <Button
               type="button"
               onClick={confirmAlwaysAllowAction}
-              disabled={
-                busy ||
-                (pendingPolicy === "allow_once" && !canAllowOnce) ||
-                (pendingPolicy === "always_allow" && !canAlwaysAllow)
-              }
+              disabled={busy || !canAlwaysAllow}
             >
-              {busy
-                ? "Saving…"
-                : confirmAllow
-                  ? "Confirm always allow"
-                  : pendingPolicy === "keep"
-                    ? "Keep current policy"
-                    : pendingPolicy === "allow_once"
-                      ? `Allow for ${allowOnceTtlMinutes} minutes`
-                      : "Continue"}
+              {busy ? "Saving…" : "Confirm always allow"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -22,6 +22,7 @@ static_assert(DataSaverNotifications::kAllowOnceTtlSeconds % 60 == 0,
 
 namespace {
 
+const QString kThrottleToken = QStringLiteral("throttle");
 const QString kAllowOnceToken = QStringLiteral("allow_once");
 const QString kAlwaysAllowToken = QStringLiteral("always_allow");
 const QString kInspectToken = QStringLiteral("inspect");
@@ -279,7 +280,8 @@ QString messageFor(const DataSaverNotifications::DecisionNotice &notice)
                                   ? notice.observation.observationId
                                   : decision.observationId,
                               64));
-    lines << QStringLiteral("Actions: Allow for %1 minutes (this flow only); "
+    lines << QStringLiteral("Actions: Throttle now (limits traffic while you resolve "
+                            "the issue); Allow for %1 minutes (this flow only); "
                             "Always allow (asks for confirmation); Inspect application")
                  .arg(DataSaverNotifications::kAllowOnceTtlSeconds / 60);
 
@@ -295,12 +297,14 @@ namespace DataSaverNotifications {
 // harness' checkEqual takes its arguments by const reference).
 constexpr int NoticeLedger::kMaxEntries;
 
+QString throttleActionToken() { return kThrottleToken; }
 QString allowOnceActionToken() { return kAllowOnceToken; }
 QString alwaysAllowActionToken() { return kAlwaysAllowToken; }
 QString inspectActionToken() { return kInspectToken; }
 
 QString actionLabel(const QString &token)
 {
+    if (token == kThrottleToken) return QStringLiteral("Throttle now");
     if (token == kAllowOnceToken)
         return QStringLiteral("Allow for %1 minutes")
             .arg(kAllowOnceTtlSeconds / 60);
@@ -377,7 +381,8 @@ AppNotification forDecision(const DecisionNotice &notice)
     notification.policyId = notice.enforcementPolicyId.isEmpty()
                                 ? notice.decision.decisionId
                                 : notice.enforcementPolicyId;
-    notification.actions = QStringList() << allowOnceActionToken()
+    notification.actions = QStringList() << throttleActionToken()
+                                         << allowOnceActionToken()
                                          << alwaysAllowActionToken()
                                          << inspectActionToken();
     return notification;
@@ -569,6 +574,9 @@ bool allowOnce(const FlowObservation &observation, const PolicyDecision &decisio
     }
 
     const QDateTime reference = now.isValid() ? now.toUTC() : QDateTime::currentDateTimeUtc();
+    const QString executableKey = RuleResolver::normalizeExecutable(
+        observation.process.exeName.isEmpty() ? decision.target.executable
+                                              : observation.process.exeName);
     SessionOverride override;
     override.action = NetworkPolicy::Action::Allow;
     override.direction = NetworkDirection::Both;
@@ -581,9 +589,7 @@ bool allowOnce(const FlowObservation &observation, const PolicyDecision &decisio
         override.flowId = flowId;
     } else {
         override.scope = SessionScope::ExecutableDomain;
-        override.executable = RuleResolver::normalizeExecutable(
-            observation.process.exeName.isEmpty() ? decision.target.executable
-                                                  : observation.process.exeName);
+        override.executable = executableKey;
         if (override.executable.isEmpty()) {
             if (error) *error = QStringLiteral("the observation has no executable identity");
             return false;
@@ -594,6 +600,80 @@ bool allowOnce(const FlowObservation &observation, const PolicyDecision &decisio
         const QString pattern = domainFor(lookup);
         override.domainPattern = pattern.isEmpty() ? QStringLiteral("*") : pattern;
     }
+
+    // The latest chosen state wins: replace a matching Allow override so its
+    // window refreshes, and drop an application-wide Throttle override that
+    // would otherwise sit at the same tier.
+    const QList<SessionOverride> existing = store->all();
+    for (const SessionOverride &present : existing) {
+        if (present.action == NetworkPolicy::Action::Throttle
+            && present.scope != SessionScope::Flow
+            && RuleResolver::normalizeExecutable(present.executable) == executableKey) {
+            store->remove(present.id);
+            continue;
+        }
+        if (present.action != NetworkPolicy::Action::Allow) continue;
+        const bool sameTarget =
+            override.scope == SessionScope::Flow
+                ? (present.scope == SessionScope::Flow
+                   && present.flowId == override.flowId)
+                : (present.scope != SessionScope::Flow
+                   && RuleResolver::normalizeExecutable(present.executable) == executableKey
+                   && RuleResolver::normalizeDomainPattern(present.domainPattern)
+                          == RuleResolver::normalizeDomainPattern(override.domainPattern));
+        if (sameTarget) store->remove(present.id);
+    }
+
+    if (!store->add(override, error))
+        return false;
+    if (created) *created = override;
+    return true;
+}
+
+bool throttleNow(const FlowObservation &observation, const PolicyDecision &decision,
+                 SessionOverrideStore *store, const QDateTime &now,
+                 SessionOverride *created, QString *error)
+{
+    if (!store) {
+        if (error) *error = QStringLiteral("no session override store");
+        return false;
+    }
+
+    const QDateTime reference = now.isValid() ? now.toUTC() : QDateTime::currentDateTimeUtc();
+    const QString executableKey = RuleResolver::normalizeExecutable(
+        observation.process.exeName.isEmpty() ? decision.target.executable
+                                              : observation.process.exeName);
+    if (executableKey.isEmpty()) {
+        if (error) *error = QStringLiteral("the observation has no executable identity");
+        return false;
+    }
+
+    // Application-wide (`*`), so an Allow Once override stays more specific and
+    // a pinned Allow rule still wins. Any earlier Allow or Throttle session
+    // override for this application is replaced by the newly chosen state.
+    const QList<SessionOverride> existing = store->all();
+    for (const SessionOverride &present : existing) {
+        const bool sameApplication =
+            (present.scope == SessionScope::Flow
+             && !observation.flow.flowId.isEmpty()
+             && present.flowId == observation.flow.flowId)
+            || (present.scope != SessionScope::Flow
+                && RuleResolver::normalizeExecutable(present.executable) == executableKey);
+        if (!sameApplication) continue;
+        if (present.action == NetworkPolicy::Action::Allow
+            || present.action == NetworkPolicy::Action::Throttle)
+            store->remove(present.id);
+    }
+
+    SessionOverride override;
+    override.action = NetworkPolicy::Action::Throttle;
+    override.direction = NetworkDirection::Both;
+    override.createdAt = reference;
+    override.expiresAt = QDateTime();
+    override.scope = SessionScope::ExecutableDomain;
+    override.executable = executableKey;
+    override.domainPattern = QStringLiteral("*");
+    override.rateBitsPerSecond = DataSaverDecision::kGentleThrottleBitsPerSecond;
 
     if (!store->add(override, error))
         return false;
@@ -654,9 +734,8 @@ bool applyAllowOnce(NoticeLedger *ledger, const QString &notificationKey,
 
     if (actionToken) *actionToken = allowOnceActionToken();
     if (appliedId) *appliedId = created.id;
-    // Forgetting before returning means a surface reading the ledger after the
-    // action cannot still find the entry it just applied.
-    ledger->forget(notificationKey);
+    // The evidence stays in the ledger so another state can still be chosen for
+    // this notice until retention evicts it or the surface dismisses it.
     return true;
 }
 
@@ -681,7 +760,30 @@ bool applyAlwaysAllow(NoticeLedger *ledger, const QString &notificationKey,
 
     if (actionToken) *actionToken = alwaysAllowActionToken();
     if (appliedId) *appliedId = created.id;
-    ledger->forget(notificationKey);
+    return true;
+}
+
+bool applyThrottle(NoticeLedger *ledger, const QString &notificationKey,
+                   SessionOverrideStore *store, const QDateTime &now,
+                   QString *actionToken, QString *appliedId, QString *error)
+{
+    if (!ledger) {
+        if (error) *error = QStringLiteral("no retained notice ledger");
+        return false;
+    }
+
+    DecisionNotice notice;
+    if (!ledger->evidence(notificationKey, &notice)) {
+        if (error) *error = QStringLiteral("the notice is no longer available");
+        return false;
+    }
+
+    SessionOverride created;
+    if (!throttleNow(notice.observation, notice.decision, store, now, &created, error))
+        return false;
+
+    if (actionToken) *actionToken = throttleActionToken();
+    if (appliedId) *appliedId = created.id;
     return true;
 }
 

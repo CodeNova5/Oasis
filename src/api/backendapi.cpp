@@ -1462,7 +1462,9 @@ QJsonObject dispatch(const QJsonObject &request, ServiceHost *services)
         const bool confirmed = noticeParams.value(QStringLiteral("confirmed")).toBool(false);
         QString error;
         bool applied = false;
-        if (action == DataSaverNotifications::allowOnceActionToken()) {
+        if (action == DataSaverNotifications::throttleActionToken()) {
+            applied = network->throttleForNotice(key, &error);
+        } else if (action == DataSaverNotifications::allowOnceActionToken()) {
             applied = network->allowOnceForNotice(key, &error);
         } else if (action == DataSaverNotifications::alwaysAllowActionToken()) {
             applied = network->alwaysAllowForNotice(key, confirmed, &error);
@@ -1481,11 +1483,14 @@ QJsonObject dispatch(const QJsonObject &request, ServiceHost *services)
         QJsonObject result;
         result.insert(QStringLiteral("action"), action);
         result.insert(QStringLiteral("message"),
-                      action == DataSaverNotifications::allowOnceActionToken()
-                          ? QStringLiteral("Allowed for 60 minutes. This flow is paused; "
-                                           "other transfers are still checked.")
-                          : QStringLiteral("Always allowed. A pinned rule now covers this "
-                                           "application."));
+                      action == DataSaverNotifications::throttleActionToken()
+                          ? QStringLiteral("Throttled to 50 KiB/s while you resolve this "
+                                           "issue.")
+                          : action == DataSaverNotifications::allowOnceActionToken()
+                                ? QStringLiteral("Allowed for 60 minutes. This flow is paused; "
+                                                 "other transfers are still checked.")
+                                : QStringLiteral("Always allowed. A pinned rule now covers "
+                                                 "this application."));
         return okReply(id, result);
     }
 

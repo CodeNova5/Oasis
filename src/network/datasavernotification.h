@@ -15,6 +15,8 @@
  * applied, and a failure says the control could not be applied.
  *
  * Actions offered by a notice:
+ *  - Throttle: a tier-2 `SessionOverride` that holds the application at the
+ *    canonical gentle cap until session end or another state replaces it;
  *  - Allow Once: a tier-2 `SessionOverride` that expires after
  *    `kAllowOnceTtlSeconds` even if the application keeps running;
  *  - Always Allow: a tier-1 `PinnedRule`, created only after explicit
@@ -50,6 +52,7 @@ constexpr int kAllowOnceTtlSeconds = 60 * 60;
 
 /// Stable action tokens carried by `AppNotification::actions`, so a tray or
 /// WebView surface can bind a control without parsing the message.
+QString throttleActionToken();
 QString allowOnceActionToken();
 QString alwaysAllowActionToken();
 QString inspectActionToken();
@@ -149,10 +152,20 @@ QJsonObject evidenceSummary(const DecisionNotice &notice);
 
 /// Adds a tier-2 session override that allows the flow (or, when the flow id is
 /// unusable, the executable and attributed domain) until it expires. Returns
-/// false with `error` when the store rejects the override.
+/// false with `error` when the store rejects the override. Matching Allow and
+/// Throttle session overrides for the same target are replaced so the latest
+/// chosen state wins.
 bool allowOnce(const FlowObservation &observation, const PolicyDecision &decision,
                SessionOverrideStore *store, const QDateTime &now = QDateTime(),
                SessionOverride *created = nullptr, QString *error = nullptr);
+
+/// Adds a tier-2 session override that throttles the application to the
+/// canonical gentle cap until session end. It is application-wide (`*`), so an
+/// Allow Once flow or executable/domain override stays more specific and a
+/// pinned Allow rule still wins. Returns false when the store rejects it.
+bool throttleNow(const FlowObservation &observation, const PolicyDecision &decision,
+                 SessionOverrideStore *store, const QDateTime &now = QDateTime(),
+                 SessionOverride *created = nullptr, QString *error = nullptr);
 
 /// Adds a tier-1 pinned allow rule. `confirmed` must be true; the pinned store
 /// refuses the write otherwise. Returns false with `error` when it cannot be
@@ -161,11 +174,17 @@ bool alwaysAllow(const FlowObservation &observation, const PolicyDecision &decis
                  bool confirmed, const QDateTime &now = QDateTime(),
                  PinnedRule *created = nullptr, QString *error = nullptr);
 
-/// The two reversal actions applied to a retained notice. On success the entry
-/// is forgotten before returning and `actionToken` receives the token a surface
-/// treats as resolved; `appliedId` is the session-override or pinned-rule id the
-/// action wrote, so an audit record can link the result. Any refusal leaves the
-/// evidence in place for a retry or an inspection.
+/// The state actions applied to a retained notice. On success `actionToken`
+/// receives the token a surface treats as resolved and `appliedId` is the
+/// session-override or pinned-rule id the action wrote, so an audit record can
+/// link the result. The evidence stays in the ledger so another state can be
+/// chosen for the same notice until it is evicted or dismissed. Any refusal
+/// leaves the evidence in place for a retry or an inspection.
+bool applyThrottle(NoticeLedger *ledger, const QString &notificationKey,
+                   SessionOverrideStore *store, const QDateTime &now = QDateTime(),
+                   QString *actionToken = nullptr, QString *appliedId = nullptr,
+                   QString *error = nullptr);
+
 bool applyAllowOnce(NoticeLedger *ledger, const QString &notificationKey,
                     SessionOverrideStore *store, const QDateTime &now = QDateTime(),
                     QString *actionToken = nullptr, QString *appliedId = nullptr,

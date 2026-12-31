@@ -336,7 +336,9 @@ export default function App() {
       const message =
         token === "always_allow"
           ? "Always allowed. A pinned rule now covers this application."
-          : "Allowed for 60 minutes. This flow is paused; other transfers are still checked.";
+          : token === "throttle"
+            ? "Throttled to 50 KiB/s while you resolve this issue."
+            : "Allowed for 60 minutes. This flow is paused; other transfers are still checked.";
       setResolutions((previous) => ({
         ...previous,
         [key]: { phase: "resolved", action: token, message, ...allowance },

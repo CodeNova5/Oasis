@@ -432,8 +432,8 @@ Enforcement outcomes reuse the shipped vocabulary `EnforcementResult::Status`
   carries the application, domain when the confidence allows naming it, the Activity trigger and
   its volume, direction/rate, reason, the enforcement status, and `allowOnceTtlMinutes` (§6.1). A
   notice never claims an action the channel did not confirm.
-  Its retained evidence is dropped once an action succeeds, so a resolved notice can no longer be
-  offered again from the tray or the page.
+  Its retained evidence stays in the bounded ledger until it is evicted, so the user can choose
+  another state for the same notice. The tray clears its menu once an action succeeds.
 
 ### 6.1 Allow once is a 60-minute, flow-scoped pause
 
@@ -457,7 +457,7 @@ field. With the shipped window the copy renders as:
 | Surface | Copy |
 | --- | --- |
 | Action label (`DataSaverNotifications::actionLabel()`, tray menu and notice card) | `Allow for 60 minutes` |
-| Notice actions line | `Actions: Allow for 60 minutes (this flow only); Always allow (asks for confirmation); Inspect application` |
+| Notice actions line | `Actions: Throttle now (limits traffic while you resolve the issue); Allow for 60 minutes (this flow only); Always allow (asks for confirmation); Inspect application` |
 | Bridge result after applying | `Allowed for 60 minutes. This flow is paused; other transfers are still checked.` |
 | Tray toast | title `Allowed for 60 minutes`; body `This flow is paused; other transfers are still checked.` |
 | Data Saver page confirmation | `Allow this flow for 60 minutes? The session allowance covers only this flow, expires on its own, and other transfers are still checked.` |

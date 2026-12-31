@@ -935,6 +935,18 @@
   color: var(--status-active);
 }
 
+.int-hero-badge.is-throttle {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.14);
+  color: var(--status-warning);
+}
+
+.int-hero-badge.is-advisory {
+  border-color: var(--border-subtle);
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+}
+
 .int-hero-text {
   max-width: 48ch;
   color: var(--text-muted);
@@ -1005,6 +1017,14 @@
   color: var(--accent-lavender);
 }
 
+.int-stat-heading.is-throttle {
+  color: var(--status-warning);
+}
+
+.int-stat-heading.is-advisory {
+  color: var(--text-secondary);
+}
+
 .int-stat-label {
   color: var(--text-secondary);
   font-size: 11.5px;
@@ -1031,6 +1051,238 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background: var(--bg-surface);
+}
+
+/* Application rule states: the active state is shown first and larger */
+.int-rules {
+  padding: var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.int-rules-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.int-rules-busy {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+}
+
+.int-rule-active {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding: 16px 18px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface-subtle);
+}
+
+.int-rule-active.is-throttle {
+  border-color: rgba(245, 158, 11, 0.5);
+  background: rgba(245, 158, 11, 0.08);
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25);
+}
+
+.int-rule-active.is-allow_once {
+  border-color: rgba(29, 116, 245, 0.55);
+  background: rgba(29, 116, 245, 0.08);
+  box-shadow: 0 0 0 1px rgba(29, 116, 245, 0.25);
+}
+
+.int-rule-active.is-always_allow {
+  border-color: var(--status-active-border);
+  background: var(--status-active-bg);
+  box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.28);
+}
+
+.int-rule-active.is-advisory {
+  border-color: var(--border-accent);
+  background: var(--accent-primary-glow);
+}
+
+.int-rule-active-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+}
+
+.int-rule-active.is-throttle .int-rule-active-icon {
+  color: var(--status-warning);
+}
+
+.int-rule-active.is-allow_once .int-rule-active-icon {
+  color: var(--accent-primary);
+}
+
+.int-rule-active.is-always_allow .int-rule-active-icon {
+  color: var(--status-active);
+}
+
+.int-rule-active.is-advisory .int-rule-active-icon {
+  color: var(--accent-lavender);
+}
+
+.int-rule-active-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.int-rule-eyebrow {
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.int-rule-active-title {
+  color: var(--text-strong);
+  font-size: 18px;
+  font-weight: var(--weight-bold);
+  line-height: 1.25;
+}
+
+.int-rule-active-desc {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+.int-rule-current-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 3px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+}
+
+.int-rule-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.int-rule-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface-subtle);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.int-rule-card {
+  cursor: pointer;
+  transition: border-color var(--transition-fast),
+    background-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+button.int-rule-card:hover:not(:disabled) {
+  border-color: var(--border-hover);
+  background: var(--bg-surface-hover);
+}
+
+button.int-rule-card:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.int-rule-card:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.int-rule-card.is-static {
+  opacity: 0.8;
+}
+
+.int-rule-card-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+}
+
+.int-rule-card.is-throttle .int-rule-card-icon {
+  color: var(--status-warning);
+}
+
+.int-rule-card.is-allow_once .int-rule-card-icon {
+  color: var(--accent-primary);
+}
+
+.int-rule-card.is-always_allow .int-rule-card-icon {
+  color: var(--status-active);
+}
+
+.int-rule-card-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.int-rule-card-title {
+  color: var(--text-strong);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+}
+
+.int-rule-card-desc {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.int-rule-card-action {
+  margin-top: 2px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+}
+
+button.int-rule-card.is-throttle .int-rule-card-action {
+  color: var(--status-warning);
+}
+
+button.int-rule-card.is-allow_once .int-rule-card-action {
+  color: var(--accent-lavender);
+}
+
+button.int-rule-card.is-always_allow .int-rule-card-action {
+  color: var(--status-active);
 }
 
 .int-main-head {
@@ -2003,5 +2255,13 @@
   .int-topbar-actions {
     flex-wrap: wrap;
     width: 100%;
+  }
+
+  .int-rule-options {
+    grid-template-columns: 1fr;
+  }
+
+  .int-rule-active {
+    flex-wrap: wrap;
   }
 }

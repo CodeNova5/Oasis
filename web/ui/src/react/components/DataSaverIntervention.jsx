@@ -20,6 +20,7 @@ import { normalizeIntervention } from "../../state/interventionModel.js";
  * caller owns the bridge call, mirroring how the tray and the page stay in sync.
  */
 function actionLabel(token, allowOnceTtlMinutes) {
+  if (token === "throttle") return "Throttle now";
   if (token === "allow_once") return `Allow for ${allowOnceTtlMinutes} minutes`;
   if (token === "always_allow") return "Always allow";
   if (token === "inspect") return "Inspect application";
@@ -31,6 +32,9 @@ function resolutionMessage(resolution, allowOnceTtlMinutes) {
   if (resolution.message) return resolution.message;
   if (resolution.action === "always_allow") {
     return "Always allowed. A pinned rule now covers this application.";
+  }
+  if (resolution.action === "throttle") {
+    return "Throttled to 50 KiB/s while you resolve this issue.";
   }
   return `Allowed for ${allowOnceTtlMinutes} minutes. This flow is paused; other transfers are still checked.`;
 }

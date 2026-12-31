@@ -2505,8 +2505,8 @@ void testDataSaverNotifications()
               && applied.message.contains(QStringLiteral("Inspect application")),
           QStringLiteral("the notice offers the three reversal actions"));
     checkEqual(applied.actions,
-               QStringList() << allowOnceActionToken() << alwaysAllowActionToken()
-                             << inspectActionToken(),
+               QStringList() << throttleActionToken() << allowOnceActionToken()
+                             << alwaysAllowActionToken() << inspectActionToken(),
                QStringLiteral("the notice carries stable action tokens"));
     checkEqual(applied.identityId, QStringLiteral("id_chromeupdate"),
                QStringLiteral("the notice links the decision identity"));
@@ -2548,10 +2548,11 @@ void testDataSaverNotifications()
                kAllowOnceTtlSeconds / 60,
                QStringLiteral("the event payload carries the Allow once window"));
     const QJsonArray payloadActions = payload.value(QStringLiteral("actions")).toArray();
-    check(payloadActions.size() == 3
-              && payloadActions.at(0).toString() == allowOnceActionToken()
-              && payloadActions.at(1).toString() == alwaysAllowActionToken()
-              && payloadActions.at(2).toString() == inspectActionToken(),
+    check(payloadActions.size() == 4
+              && payloadActions.at(0).toString() == throttleActionToken()
+              && payloadActions.at(1).toString() == allowOnceActionToken()
+              && payloadActions.at(2).toString() == alwaysAllowActionToken()
+              && payloadActions.at(3).toString() == inspectActionToken(),
           QStringLiteral("the event payload carries the action tokens"));
     // The live push may carry the Inspect summary directly, so the page needs no
     // second round-trip. The two-argument form stays evidence-free, which is what
@@ -2968,8 +2969,8 @@ void testDataSaverNoticeLedger()
                QStringLiteral("notice_newest"),
                QStringLiteral("the evicting retain keeps the new decision mapping"));
 
-    // Allow Once writes a session override and forgets the evidence, so the
-    // action cannot be offered or applied a second time.
+    // Allow Once writes a session override and keeps the evidence, so another
+    // state can still be chosen for the same notice.
     NoticeLedger actions;
     actions.retain(QStringLiteral("notice_allow_once"), notice);
     SessionOverrideStore overrides;
@@ -2985,10 +2986,44 @@ void testDataSaverNoticeLedger()
           QStringLiteral("the applied action reports the session override id"));
     checkEqual(overrides.count(), 1,
                QStringLiteral("Allow Once writes one session override"));
-    check(!actions.evidence(QStringLiteral("notice_allow_once")),
-          QStringLiteral("applying Allow Once forgets the notice evidence"));
-    check(actions.keyForDecision(decision.decisionId).isEmpty(),
-          QStringLiteral("a resolved notice no longer maps to its decision"));
+    check(actions.evidence(QStringLiteral("notice_allow_once")),
+          QStringLiteral("applying Allow Once keeps the notice evidence"));
+    checkEqual(actions.keyForDecision(decision.decisionId),
+               QStringLiteral("notice_allow_once"),
+               QStringLiteral("the notice keeps mapping to its decision"));
+
+    // Choosing Throttle replaces the Allow Once override with one application-
+    // wide gentle-cap throttle override until session end.
+    QString throttleId;
+    check(applyThrottle(&actions, QStringLiteral("notice_allow_once"), &overrides, now,
+                        &token, &throttleId, &error),
+          QStringLiteral("Throttle applies to a retained notice"));
+    checkEqual(token, throttleActionToken(),
+               QStringLiteral("the throttle action reports its token"));
+    check(!throttleId.isEmpty(),
+          QStringLiteral("the throttle action reports the session override id"));
+    checkEqual(overrides.count(), 1,
+               QStringLiteral("choosing Throttle replaces the Allow Once override"));
+    const SessionOverride throttled = overrides.all().constFirst();
+    check(throttled.action == NetworkPolicy::Action::Throttle,
+          QStringLiteral("the stored override throttles"));
+    check(throttled.rateBitsPerSecond == DataSaverDecision::kGentleThrottleBitsPerSecond,
+          QStringLiteral("the throttling override uses the gentle cap"));
+    check(throttled.scope == SessionScope::ExecutableDomain
+              && throttled.domainPattern == QStringLiteral("*"),
+          QStringLiteral("the throttling override covers the application"));
+    check(actions.evidence(QStringLiteral("notice_allow_once")),
+          QStringLiteral("the notice evidence stays after choosing Throttle"));
+
+    // Choosing Allow Once again replaces the Throttle override and starts a new
+    // 60-minute window.
+    check(applyAllowOnce(&actions, QStringLiteral("notice_allow_once"), &overrides, now,
+                         &token, &allowOnceId, &error),
+          QStringLiteral("Allow Once applies after Throttle"));
+    checkEqual(overrides.count(), 1,
+               QStringLiteral("choosing Allow Once replaces the Throttle override"));
+    check(overrides.all().constFirst().action == NetworkPolicy::Action::Allow,
+          QStringLiteral("the stored override allows the flow again"));
 
     // An unconfirmed Always Allow is refused by the pinned store, and the
     // evidence stays available so the user can confirm.
@@ -3008,8 +3043,8 @@ void testDataSaverNoticeLedger()
                QStringLiteral("the pinned action reports its token"));
     check(!pinnedId.isEmpty(),
           QStringLiteral("the pinned action reports the rule id it wrote"));
-    check(!pinned.evidence(QStringLiteral("notice_always")),
-          QStringLiteral("applying Always Allow forgets the notice evidence"));
+    check(pinned.evidence(QStringLiteral("notice_always")),
+          QStringLiteral("applying Always Allow keeps the notice evidence"));
 
     // Missing evidence is refused without disturbing the ledger.
     pinned.retain(QStringLiteral("notice_kept"), notice);

@@ -279,7 +279,13 @@ export function normalizeIntervention({ notice, evidence, displayName } = {}) {
 
   const actions = (Array.isArray(pushed.actions) ? pushed.actions : [])
     .map((token) => text(token))
-    .filter((token) => token === 'allow_once' || token === 'always_allow' || token === 'inspect');
+    .filter(
+      (token) =>
+        token === 'throttle' ||
+        token === 'allow_once' ||
+        token === 'always_allow' ||
+        token === 'inspect',
+    );
 
   const remoteAddress = text(summary.remoteAddress);
   const remotePortValue = finite(summary.remotePort);
@@ -346,4 +352,49 @@ export function normalizeIntervention({ notice, evidence, displayName } = {}) {
     foreground: { token: foregroundToken, label: foregroundLabel },
     evidence: evidenceItems,
   };
+}
+
+/** True when a resolved notice action still describes the current state. */
+export function resolutionActive(resolution, now = Date.now()) {
+  if (!resolution || resolution.phase !== 'resolved') return false;
+  if (resolution.action === 'allow_once') {
+    const decided = Number(resolution.decidedAt);
+    if (!Number.isFinite(decided)) return false;
+    const ttl = allowOnceMinutes(resolution.ttlMinutes) * 60 * 1000;
+    return decided + ttl > now;
+  }
+  return true;
+}
+
+/**
+ * The one application rule state shown for a set of issues. A chosen
+ * resolution wins over the automatic decision, in this order: Always allow,
+ * Allow for 60 minutes, Throttle, then the advisory notice from the evidence.
+ * An unknown or blocked notice has no active state (empty string).
+ */
+export function deriveRuleState(issues = [], now = Date.now()) {
+  let alwaysAllow = false;
+  let allowOnce = false;
+  let throttle = false;
+  let advisory = false;
+  for (const issue of issues) {
+    const model = issue?.model || null;
+    const resolution = issue?.resolution || null;
+    if (resolution) {
+      if (resolutionActive(resolution, now)) {
+        if (resolution.action === 'always_allow') alwaysAllow = true;
+        else if (resolution.action === 'allow_once') allowOnce = true;
+        else if (resolution.action === 'throttle') throttle = true;
+      }
+    }
+    if (model) {
+      if (model.throttle?.active) throttle = true;
+      if (model.action?.token === 'notify') advisory = true;
+    }
+  }
+  if (alwaysAllow) return 'always_allow';
+  if (allowOnce) return 'allow_once';
+  if (throttle) return 'throttle';
+  if (advisory) return 'advisory';
+  return '';
 }

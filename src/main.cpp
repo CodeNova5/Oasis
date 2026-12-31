@@ -282,26 +282,40 @@ int main(int argc, char *argv[])
                             true);
         };
 
-        if (token == DataSaverNotifications::allowOnceActionToken()) {
+        if (token == DataSaverNotifications::allowOnceActionToken()
+            || token == DataSaverNotifications::throttleActionToken()) {
+            const bool isThrottle =
+                token == DataSaverNotifications::throttleActionToken();
             QJsonObject params;
             params.insert(QStringLiteral("key"), noticeKey);
             params.insert(QStringLiteral("action"), token);
             QJsonObject request;
-            request.insert(QStringLiteral("id"), QStringLiteral("tray-allow-once"));
+            request.insert(QStringLiteral("id"), isThrottle
+                                                   ? QStringLiteral("tray-throttle")
+                                                   : QStringLiteral("tray-allow-once"));
             request.insert(QStringLiteral("method"), QStringLiteral("datasaver.notice.action"));
             request.insert(QStringLiteral("params"), params);
-            client.call(request, [&tray, noticeKey, showFailure](const QJsonObject &reply) {
+            client.call(request, [&tray, noticeKey, isThrottle,
+                                  showFailure](const QJsonObject &reply) {
                 if (!reply.value(QStringLiteral("ok")).toBool()) {
-                    showFailure(QStringLiteral("Could not allow the flow"), reply);
+                    showFailure(isThrottle ? QStringLiteral("Could not throttle the application")
+                                           : QStringLiteral("Could not allow the flow"),
+                                reply);
                     return;
                 }
-                // The notice is resolved now; do not offer the same reversal
-                // again from a stale menu.
+                // Do not offer the same action again from a stale menu.
                 tray.setNoticeActions(noticeKey, QList<QPair<QString, QString>>());
-                tray.showNotice(QStringLiteral("Allowed for 60 minutes"),
-                                QStringLiteral("This flow is paused; other transfers are "
-                                               "still checked."),
-                                false);
+                if (isThrottle) {
+                    tray.showNotice(QStringLiteral("Throttled"),
+                                    QStringLiteral("Traffic is limited to 50 KiB/s while you "
+                                                   "resolve the issue."),
+                                    false);
+                } else {
+                    tray.showNotice(QStringLiteral("Allowed for 60 minutes"),
+                                    QStringLiteral("This flow is paused; other transfers are "
+                                                   "still checked."),
+                                    false);
+                }
             });
             return;
         }

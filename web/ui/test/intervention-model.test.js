@@ -6,9 +6,11 @@ import {
   formatThrottleRate,
   formatThroughput,
   formatVolume,
+  deriveRuleState,
   normalizeIntervention,
   noticeFailurePhase,
   payloadEvidence,
+  resolutionActive,
 } from '../src/state/interventionModel.js';
 import { PREVIEW_INTERVENTIONS } from '../src/data/dataSaverPreview.js';
 
@@ -238,4 +240,82 @@ test('failed enforcement is marked as a failure', () => {
   assert.equal(model.enforcement.failed, true);
   assert.equal(model.enforcement.message, 'The adapter refused the cap.');
   assert.equal(model.statusLabel, 'Enforcement failed');
+});
+
+
+test('the rule state comes from the action in force', () => {
+  const issueFor = (evidenceOverrides, resolution = null) => ({
+    model: normalizeIntervention({
+      notice: notice(),
+      evidence: summary(evidenceOverrides),
+    }),
+    resolution,
+  });
+
+  assert.equal(deriveRuleState([issueFor({ action: 'notify', status: 'not_applied' })]), 'advisory');
+  assert.equal(deriveRuleState([issueFor({ action: 'notify', status: 'applied' })]), 'advisory');
+  assert.equal(deriveRuleState([issueFor({ action: 'throttle', status: 'applied' })]), 'throttle');
+  for (const status of ['requested', 'not_applied', 'failed', 'partial']) {
+    assert.equal(
+      deriveRuleState([issueFor({ action: 'throttle', status })]),
+      '',
+      `${status} throttle has no active state`,
+    );
+  }
+  assert.equal(deriveRuleState([issueFor({ action: 'block', status: 'applied' })]), '');
+});
+
+test('a chosen resolution wins over the automatic decision', () => {
+  const now = 1_800_000_000_000;
+  const throttled = {
+    model: normalizeIntervention({
+      notice: notice(),
+      evidence: summary({ action: 'throttle', status: 'applied' }),
+    }),
+    resolution: null,
+  };
+  const advisory = {
+    model: normalizeIntervention({
+      notice: notice(),
+      evidence: summary({ action: 'notify', status: 'not_applied' }),
+    }),
+    resolution: null,
+  };
+
+  assert.equal(
+    deriveRuleState(
+      [{ ...throttled, resolution: { phase: 'resolved', action: 'allow_once', decidedAt: now - 10 * 60000, ttlMinutes: 60 } }],
+      now,
+    ),
+    'allow_once',
+  );
+  assert.equal(
+    deriveRuleState(
+      [{ ...advisory, resolution: { phase: 'resolved', action: 'throttle', decidedAt: now } }],
+      now,
+    ),
+    'throttle',
+  );
+  assert.equal(
+    deriveRuleState(
+      [{ ...throttled, resolution: { phase: 'resolved', action: 'always_allow', decidedAt: now } }],
+      now,
+    ),
+    'always_allow',
+  );
+
+  const expiredAllow = { phase: 'resolved', action: 'allow_once', decidedAt: now - 61 * 60000, ttlMinutes: 60 };
+  assert.equal(resolutionActive(expiredAllow, now), false);
+  assert.equal(deriveRuleState([{ ...throttled, resolution: expiredAllow }], now), 'throttle');
+  assert.equal(deriveRuleState([{ ...advisory, resolution: expiredAllow }], now), 'advisory');
+  assert.equal(resolutionActive({ phase: 'failed', action: 'throttle' }, now), false);
+  assert.equal(resolutionActive({ phase: 'resolved', action: 'always_allow' }, now), true);
+});
+
+test('throttle is an accepted notice action', () => {
+  const model = normalizeIntervention({
+    notice: notice({ actions: ['throttle', 'allow_once', 'always_allow', 'inspect'] }),
+    evidence: summary(),
+  });
+  assert.deepEqual(model.actions, ['throttle', 'allow_once', 'always_allow', 'inspect']);
 });

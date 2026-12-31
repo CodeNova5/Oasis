@@ -189,8 +189,11 @@ public:
     // notice carried. Allow Once writes a tier-2 session override that expires
     // on its own; Always Allow writes a tier-1 pinned rule and therefore needs
     // `confirmed`. Each returns false with a reason when the notice is no longer
-    // held or the store refuses the write. Nothing is enforced here: the next
-    // notable Activity event resolves the new rule through the normal path.
+    // held or the store refuses the write. Throttle writes a tier-2 session
+    // override and is refused while a pinned Allow rule covers the application.
+    // Nothing is enforced here: the next notable Activity event resolves the
+    // new rule through the normal path.
+    bool throttleForNotice(const QString &notificationKey, QString *error = nullptr);
     bool allowOnceForNotice(const QString &notificationKey, QString *error = nullptr);
     bool alwaysAllowForNotice(const QString &notificationKey, bool confirmed,
                               QString *error = nullptr);

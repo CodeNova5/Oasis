@@ -67,6 +67,43 @@ QString NetworkWidget::noticeKeyForDecision(const QString &decisionId) const
     return m_noticeLedger.keyForDecision(decisionId);
 }
 
+bool NetworkWidget::throttleForNotice(const QString &notificationKey, QString *error)
+{
+    DataSaverNotifications::DecisionNotice evidence;
+    if (!noticeEvidence(notificationKey, &evidence)) {
+        if (error) *error = QStringLiteral("the notice is no longer available");
+        return false;
+    }
+
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    // A pinned Allow rule is tier 1 and always wins, so a throttle chosen below
+    // it would not change traffic. Refuse instead of claiming a state that is
+    // not in force.
+    const RuleResolution pinned = RuleResolver::resolve(
+        evidence.observation, PinnedRuleStore::load().rules,
+        QList<SessionOverride>(), now);
+    if (pinned.matched && pinned.winner.tier == 1
+        && pinned.winner.action == NetworkPolicy::Action::Allow) {
+        if (error)
+            *error = QStringLiteral("A pinned allow rule covers this application. "
+                                    "Remove it in Rules first.");
+        return false;
+    }
+
+    QString token;
+    QString appliedId;
+    // Tier 2: an application-wide throttle at the canonical gentle cap until
+    // session end. Allow Once stays more specific and replaces it when chosen.
+    if (!DataSaverNotifications::applyThrottle(&m_noticeLedger, notificationKey,
+                                               &m_sessionOverrides, now, &token,
+                                               &appliedId, error)) {
+        return false;
+    }
+    recordNoticeAction(evidence, token, appliedId);
+    emit dataSaverNoticeResolved(notificationKey, token);
+    return true;
+}
+
 bool NetworkWidget::allowOnceForNotice(const QString &notificationKey, QString *error)
 {
     // The evidence is read before the action forgets it, so the audit record can
